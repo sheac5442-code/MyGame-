@@ -1,0 +1,135 @@
+import { SocialPost } from '../types/game';
+import { ILLUSTRATED_2D_SPRITES } from './illustratedCharacterSprites';
+import imgGrandFoyerB2B from '../assets/images/grand_foyer_b2b_1795614892389.webp';
+import imgAuditionStageB2B from '../assets/images/audition_stage_b2b_1795614896484.webp';
+
+export const INITIAL_SOCIAL_POSTS: SocialPost[] = [
+  {
+    id: 'post_1',
+    platformStyle: 'tiktok_reel',
+    authorId: 'carmen',
+    authorName: 'Carmen',
+    authorHandle: '@CarmenTheBoss',
+    authorAvatar: ILLUSTRATED_2D_SPRITES.carmen,
+    venueTag: 'Grand Foyer · S1: The House Always Wins',
+    mediaUrl: imgGrandFoyerB2B,
+    caption:
+      'Brochure promised luxury cabanas and we walked straight into painter’s tape, plastic closets, and Rider D! Watch how Generation 1 flips this broke-ass production into our first million!',
+    hashtags: ['#BaddiesToBoardrooms', '#BoardroomTea', '#Gen1Builders', '#EquityFirst'],
+    likes: 162400,
+    likedByPlayer: false,
+    timestampLabel: '4m ago',
+    comments: [
+      {
+        id: 'c_101',
+        authorId: 'nyx',
+        authorName: 'Nyx',
+        authorAvatar: ILLUSTRATED_2D_SPRITES.nyx,
+        text: 'My bedroom closet literally has a tarp and two wire hangers—somebody call OSHA and a damn comedian!!',
+        likes: 34910,
+      },
+      {
+        id: 'c_102',
+        authorId: 'saige',
+        authorName: 'Saige',
+        authorAvatar: ILLUSTRATED_2D_SPRITES.saige,
+        text: 'Stop complaining and read Rider D. Production accidentally left backend event rights wide open.',
+        likes: 21450,
+      },
+    ],
+  },
+  {
+    id: 'post_2',
+    platformStyle: 'insta_snap',
+    authorId: 'tiana',
+    authorName: 'Tiana',
+    authorHandle: '@TianaInglewoodCEO',
+    authorAvatar: ILLUSTRATED_2D_SPRITES.tiana,
+    venueTag: 'Skyline Incubator · Gen 2 Inheritors',
+    mediaUrl: '/assets/bgm3d/env_penthouse_apt.webp',
+    caption:
+      'Generation Two didn’t move in to be anybody’s students—we’re running Club Onyx, graduating Business School, and tracing every damn dollar without begging the Originals for a bailout.',
+    hashtags: ['#Gen2Pressure', '#BossesNotJustBadGirls', '#InglewoodCEO'],
+    likes: 198300,
+    likedByPlayer: false,
+    timestampLabel: '16m ago',
+    comments: [
+      {
+        id: 'c_201',
+        authorId: 'monique',
+        authorName: 'Tyshea',
+        authorAvatar: ILLUSTRATED_2D_SPRITES.monique,
+        text: 'Proud to see y’all standing on your own two feet—just keep those quarterly margins clean, sweetheart.',
+        likes: 47200,
+      },
+      {
+        id: 'c_202',
+        authorId: 'lexi',
+        authorName: 'Lexi',
+        authorAvatar: ILLUSTRATED_2D_SPRITES.lexi,
+        text: 'Wait till Episode 9 when Cross-Examination starts—nobody’s ready for my highlighter to tear their shit apart!',
+        likes: 26800,
+      },
+    ],
+  },
+  {
+    id: 'post_3',
+    platformStyle: 'fb_status',
+    authorId: 'zuri',
+    authorName: 'Zuri',
+    authorHandle: '@ZuriNextChapter',
+    authorAvatar: ILLUSTRATED_2D_SPRITES.zuri,
+    venueTag: 'Creator Studio · Gen 3 Architects',
+    mediaUrl: imgAuditionStageB2B,
+    caption:
+      'Auditioned under my middle name so nobody handed me a damn favor! Generation Three wrote a brand-new House Constitution and next we’re buying the whole distribution company!',
+    hashtags: ['#TheNextChapter', '#CreatorHouse', '#NoFreePasses'],
+    likes: 231900,
+    likedByPlayer: false,
+    timestampLabel: '31m ago',
+    comments: [
+      {
+        id: 'c_301',
+        authorId: 'chanel',
+        authorName: 'Chanel',
+        authorAvatar: ILLUSTRATED_2D_SPRITES.chanel,
+        text: 'Article 4 of that Constitution is getting tested tonight—make sure everyone read the copyright clause.',
+        likes: 38120,
+      },
+      {
+        id: 'c_302',
+        authorId: 'zena',
+        authorName: 'Zena',
+        authorAvatar: ILLUSTRATED_2D_SPRITES.zena,
+        text: 'Keep the cameras honest and spotlight the crew—Generation 3 got next!',
+        likes: 22900,
+      },
+    ],
+  },
+  {
+    id: 'post_4',
+    platformStyle: 'tiktok_reel',
+    authorId: 'priya',
+    authorName: 'Priya',
+    authorHandle: '@PriyaGlobalCreative',
+    authorAvatar: ILLUSTRATED_2D_SPRITES.priya,
+    venueTag: 'Harbor Showcase · S17–S18: Global & Harbor Showcase',
+    mediaUrl: '/assets/bgm3d/env_international_yacht.webp',
+    caption:
+      'From Harlem to the international harbor showcase—turns out mansion catchphrases translate VERY differently overseas, but real creative vision travels everywhere!',
+    hashtags: ['#BaddiesToBoardrooms', '#BoardroomTea', '#GlobalShowcase', '#Gen3Creative'],
+    likes: 184600,
+    likedByPlayer: false,
+    timestampLabel: '54m ago',
+    comments: [
+      {
+        id: 'c_401',
+        authorId: 'amara',
+        authorName: 'Nylah "Nyny"',
+        authorAvatar: ILLUSTRATED_2D_SPRITES.amara,
+        text: 'Just make sure you check the currency exchange rate on the lighting invoice!! Big motion!',
+        likes: 31050,
+      },
+    ],
+  },
+];

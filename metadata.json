@@ -1,0 +1,6 @@
+{
+  "name": "Baddies to Boardrooms (B2B.TV)",
+  "description": "Interactive 3D reality-TV story game—from the mansion to the C-suite—with episodic branching stories, character voices, cast eliminations, and boardroom empires.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
