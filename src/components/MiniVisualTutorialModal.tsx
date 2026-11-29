@@ -185,11 +185,11 @@ export const MiniVisualTutorialModal: React.FC<MiniVisualTutorialModalProps> = (
                       Carmen · Season 1, Ep 1
                     </span>
                     <span className="text-[10px] font-mono-num text-emerald-400 font-bold">
-                      LIVE VOICE ON
+                      SFX ON
                     </span>
                   </div>
                   <p className="text-xs sm:text-sm font-semibold text-white leading-snug">
-                    “Welcome to Baddies to Boardrooms—swipe up for the next episode, or control every line right here.”
+                    “Welcome to Baddies to Boardrooms—swipe up for the next episode, or tap any line to pace the drama.”
                   </p>
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ec4899] text-white text-[11px] font-extrabold shadow">
@@ -198,7 +198,7 @@ export const MiniVisualTutorialModal: React.FC<MiniVisualTutorialModalProps> = (
                     </span>
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1d142e] border border-white/20 text-slate-100 text-[11px] font-bold">
                       <RotateCcw className="w-3.5 h-3.5 text-sky-300" />
-                      <span>Replay Voice</span>
+                      <span>Replay Episode</span>
                     </span>
                   </div>
                 </div>
@@ -206,12 +206,11 @@ export const MiniVisualTutorialModal: React.FC<MiniVisualTutorialModalProps> = (
 
               <div className="space-y-1.5">
                 <h3 className="text-base sm:text-lg font-extrabold text-white">
-                  1. Dialogue, Replay &amp; Auto Play
+                  1. Dialogue, Tap-to-Advance &amp; Auto Play
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  Every castmate speaks automatically in her own voice. Tap{' '}
-                  <strong className="text-[#f472b6]">Next Line</strong> to advance at your own speed, tap{' '}
-                  <strong className="text-sky-300">Replay</strong> to re-hear any iconic clapback, or flip{' '}
+                  Every castmate line animates smoothly with context-aware sound effects. Tap the dialogue card or{' '}
+                  <strong className="text-[#f472b6]">Next Line</strong> to advance at your own speed, or flip{' '}
                   <strong className="text-emerald-400">Auto Play</strong> in the top bar to lean back and binge episodes hands-free.
                 </p>
               </div>

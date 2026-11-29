@@ -130,7 +130,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
   const [theaterStep, setTheaterStep] = useState<ComedyTheaterStep>('lobby');
   const [beatIndex, setBeatIndex] = useState(0);
   const [activeCutawayIdx, setActiveCutawayIdx] = useState<number | null>(null);
-  const [autoAdvance, setAutoAdvance] = useState(true);
+  const autoAdvance = false;
   const [archiveEntries, setArchiveEntries] = useState<ComedyArchiveEntry[]>(() =>
     loadComedyArchive()
   );
@@ -248,8 +248,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
     setSelectedBackdrop(matchedReunionRoutine.backdropId);
     loggedRunRef.current = null;
     if (autoStartTheater) {
-      setAutoAdvance(true);
-      autoAdvanceRef.current = true;
+      autoAdvanceRef.current = false;
       setActiveRoutineId(matchedReunionRoutine.id);
       setBeatIndex(0);
       setActiveCutawayIdx(null);
@@ -1268,24 +1267,6 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                     {/* Compact Inline Theater Stepper & Action Controls */}
                     <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-white/10">
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAutoAdvance((v) => {
-                              if (v) clearScheduledAdvance();
-                              return !v;
-                            });
-                          }}
-                          className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap ${
-                            autoAdvance
-                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                              : 'bg-white/10 border-white/15 text-slate-300'
-                          }`}
-                        >
-                          {autoAdvance ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                          <span>{autoAdvance ? 'Auto Play' : 'Manual'}</span>
-                        </button>
-
                         <button
                           type="button"
                           onClick={(e) => {

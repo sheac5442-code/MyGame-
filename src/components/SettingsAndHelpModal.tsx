@@ -40,7 +40,6 @@ interface SettingsAndHelpModalProps {
   bgmVolume: number;
   sfxVolume: number;
   subtitlesEnabled: boolean;
-  autoPlayEnabled: boolean;
   onToggleMasterMute: () => void;
   onToggleVoicesEnabled: () => void;
   onChangeVoiceVolume: (val: number) => void;
@@ -48,7 +47,6 @@ interface SettingsAndHelpModalProps {
   onChangeBgmVolume: (val: number) => void;
   onChangeSfxVolume: (val: number) => void;
   onToggleSubtitles: () => void;
-  onToggleAutoPlay: () => void;
 
   // Save Backup & Restore Data
   saveSnapshot: Omit<SaveBackupPayload, 'v' | 'exportedAt'>;
@@ -74,7 +72,6 @@ export const SettingsAndHelpModal: React.FC<SettingsAndHelpModalProps> = ({
   bgmVolume,
   sfxVolume,
   subtitlesEnabled,
-  autoPlayEnabled,
   onToggleMasterMute,
   onToggleVoicesEnabled,
   onChangeVoiceVolume,
@@ -82,7 +79,6 @@ export const SettingsAndHelpModal: React.FC<SettingsAndHelpModalProps> = ({
   onChangeBgmVolume,
   onChangeSfxVolume,
   onToggleSubtitles,
-  onToggleAutoPlay,
   saveSnapshot,
   currentEpisodeCode,
   selectedNewGirlName,
@@ -329,24 +325,7 @@ export const SettingsAndHelpModal: React.FC<SettingsAndHelpModalProps> = ({
             </div>
 
             {/* Playback Quick Toggles + Quick SFX Test */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={onToggleAutoPlay}
-                className={`min-h-[38px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
-                  autoPlayEnabled
-                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                    : 'bg-[#181028] border-white/15 text-slate-300 hover:text-white'
-                }`}
-              >
-                {autoPlayEnabled ? (
-                  <Play className="w-3.5 h-3.5 fill-emerald-400 text-emerald-400" />
-                ) : (
-                  <Pause className="w-3.5 h-3.5 text-amber-300" />
-                )}
-                <span>Auto Play: {autoPlayEnabled ? 'ON' : 'OFF'}</span>
-              </button>
-
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={onToggleSubtitles}
@@ -363,7 +342,7 @@ export const SettingsAndHelpModal: React.FC<SettingsAndHelpModalProps> = ({
               <button
                 type="button"
                 onClick={() => audioEngine.playSfx('dramatic_sting', musicSfxEnabled ? sfxVolume : 0)}
-                className="col-span-2 sm:col-span-1 min-h-[38px] px-3 py-2 rounded-xl bg-[#181028] hover:bg-[#24183b] border border-white/15 text-xs font-bold text-slate-200 flex items-center justify-center gap-1.5 transition-colors"
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-[#181028] hover:bg-[#24183b] border border-white/15 text-xs font-bold text-slate-200 flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Volume2 className="w-3.5 h-3.5 text-amber-300" />
                 <span>Test SFX</span>

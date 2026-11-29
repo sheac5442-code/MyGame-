@@ -13,6 +13,11 @@ import { getEffectivePortrait } from '../services/customPortraitStorage';
 import { subscribeMouthCalibration } from '../services/mouthCalibrationStore';
 import { resolveActiveSceneWardrobe } from '../services/wardrobeEngine';
 import {
+  getTypewriterLipSyncState,
+  subscribeTypewriterLipSync,
+  TypewriterLipSyncState,
+} from './AnimatedDialogueText';
+import {
   CharacterId,
   DialogueBeat,
   EmotionState,
@@ -111,6 +116,80 @@ function normalizeSpeakerAlias(id: CharacterId | null | undefined): string {
   return stripped;
 }
 
+type ExpressiveBodyTone = 'angry' | 'shocked' | 'confused' | 'laugh' | 'sad' | null;
+
+function classifyExpressiveBodyTone(
+  emotion: EmotionState,
+  gesture: GestureState,
+  text?: string | null
+): ExpressiveBodyTone {
+  const raw = (text || '').trim();
+  const lower = raw.toLowerCase();
+
+  // 1. Shocked / Gasping / Betrayed (?!, WHAT, gasp/betrayal cues, shocked emotion)
+  if (
+    emotion === 'shocked' ||
+    /\?!|\!\?/.test(raw) ||
+    /\b(what\?!|wait a minute|hold on|gasp|gasps|betrayed|betrayal|no way|are you serious|excuse me\?!|how dare you|lied to me|exposed|caught red-handed|shocked)\b/i.test(
+      lower
+    )
+  ) {
+    return 'shocked';
+  }
+
+  // 2. Sad / Defeated / Guilty (apology, hurt, crying, defeated, guilty, eliminated tone)
+  if (
+    /\b(i'm sorry|i am sorry|apologize|forgive me|heartbroken|hurt me|crying|tears|defeated|guilty|i messed up|my fault|i lost|eliminated|packing my bags|can't do this|give up|ashamed|regret)\b/i.test(
+      lower
+    )
+  ) {
+    return 'sad';
+  }
+
+  // 3. Arguing / Angry / Clapback (!, curse words, heated tone, angry emotion, clapping_back)
+  if (
+    emotion === 'angry' ||
+    gesture === 'clapping_back' ||
+    /\b(bitch|bitches|hell|damn|ass|shit|fuck|tf|wtf|bs|shut up|watch your mouth|step up|try me|square up|don't play with me|get out of my face|check yourself|fake|liar|snake|clown)\b/i.test(
+      lower
+    ) ||
+    (raw.includes('!') && (gesture === 'pointing' || gesture === 'leaning_in'))
+  ) {
+    return 'angry';
+  }
+
+  // 4. Confused / Shady / Suspicious (?, side-eye, questioning lines, suspicious/scheming emotion)
+  if (
+    emotion === 'suspicious' ||
+    emotion === 'scheming' ||
+    raw.includes('?') ||
+    /\b(really|supposedly|interesting|side-eye|shady|hmm|wait|who said|make it make sense)\b/i.test(
+      lower
+    )
+  ) {
+    return 'confused';
+  }
+
+  // 5. Laughing / Excited / Triumphant
+  if (
+    emotion === 'laughing' ||
+    emotion === 'amused' ||
+    /\b(haha|hahaha|lmao|lmfao|hilarious|cheers|celebrate|winner|won|crowned|queen|yesss|periodt|period!|iconic|boss move|we did it)\b/i.test(
+      lower
+    ) ||
+    /[😂💀🤣👑🥂🎉]/.test(raw)
+  ) {
+    return 'laugh';
+  }
+
+  // Fallback exclamation clapback / assertive energy
+  if (raw.includes('!')) {
+    return 'angry';
+  }
+
+  return null;
+}
+
 export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
   characterId,
   stageSlot,
@@ -135,6 +214,7 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
   venueAccentHex,
   compactPreview = false,
   isSceneActive = true,
+  dialogueText,
   rigIdOverride,
   portraitUrlOverride,
   displayNameOverride,
@@ -214,6 +294,78 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
   const [microPulseClass, setMicroPulseClass] = useState<string>('');
   const microPulseTimerRef = useRef<number | null>(null);
 
+  // Real-time 60fps Typewriter Lip-Sync ref (zero React re-renders while characters type!)
+  const typewriterLipSyncRef = useRef<TypewriterLipSyncState>(getTypewriterLipSyncState());
+  const [bodyReactionClass, setBodyReactionClass] = useState<string>('');
+  const bodyReactionTimerRef = useRef<number | null>(null);
+  const lastReactedLineKeyRef = useRef<string>('');
+
+  // Per-character staggered breathing rhythm (3.8s - 4.5s ease-in-out, feet planted at 50% 100%)
+  const breathingStyle = useMemo<React.CSSProperties>(() => {
+    const dur = (3.8 + ((charSeed * 0.37) % 0.7)).toFixed(2);
+    const delay = (-((charSeed * 0.83) % 3.9)).toFixed(2);
+    return {
+      ['--b2b-breath-dur' as string]: `${dur}s`,
+      ['--b2b-breath-delay' as string]: `${delay}s`,
+    };
+  }, [charSeed]);
+
+  // Helper to trigger a smooth, direction-aware expressive body reaction for the active speaker
+  const triggerExpressiveBodyReaction = (
+    tone: ExpressiveBodyTone,
+    slot: StageSlot,
+    tgtSlot: StageSlot | null
+  ) => {
+    if (!tone || compactPreview) return;
+    // Determine forward direction toward the other character on stage
+    const facesRight =
+      tgtSlot === 'right'
+        ? true
+        : tgtSlot === 'left'
+          ? false
+          : slot === 'left'
+            ? true
+            : slot === 'right'
+              ? false
+              : true;
+
+    let nextClass = '';
+    const st = smoothStateRef.current;
+    const nowSec = performance.now() / 1000;
+
+    if (tone === 'angry') {
+      nextClass = facesRight ? 'b2b-react-angry-right' : 'b2b-react-angry-left';
+      // Synced sharp assertive head nod inside Canvas head layer
+      st.bodyNodPulseUntil = nowSec + 0.45;
+      st.bodyNodPulseAmp = 4.6;
+    } else if (tone === 'shocked') {
+      // Recoil backward (opposite of facing direction) + briefly pause blinking for wide-eyed shock
+      nextClass = facesRight ? 'b2b-react-shocked-left' : 'b2b-react-shocked-right';
+      st.shockPauseBlinkUntil = nowSec + 1.65;
+    } else if (tone === 'confused') {
+      nextClass = facesRight ? 'b2b-react-confused-right' : 'b2b-react-confused-left';
+    } else if (tone === 'laugh') {
+      nextClass = 'b2b-react-laugh';
+      st.bodySwayPulseUntil = nowSec + 0.95;
+    } else if (tone === 'sad') {
+      nextClass = 'b2b-react-sad';
+    }
+
+    if (!nextClass) return;
+    if (bodyReactionTimerRef.current !== null) {
+      window.clearTimeout(bodyReactionTimerRef.current);
+    }
+    // Restart animation cleanly even when two lines share the same reaction tone
+    setBodyReactionClass('');
+    window.requestAnimationFrame(() => {
+      setBodyReactionClass(nextClass);
+    });
+    bodyReactionTimerRef.current = window.setTimeout(() => {
+      setBodyReactionClass('');
+      bodyReactionTimerRef.current = null;
+    }, 1450);
+  };
+
   useEffect(() => {
     if (!isSceneActive) {
       liveMouthRef.current = { speakerId: null, level: 0, viseme: 'rest' };
@@ -223,10 +375,50 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
     if (existingSpeaker && !liveMouthRef.current.speakerId) {
       liveMouthRef.current = { speakerId: existingSpeaker, level: 0, viseme: 'rest' };
     }
-    return audioEngine.subscribeMouthLevel((lvl, viseme, speaker) => {
+    const unsubAudio = audioEngine.subscribeMouthLevel((lvl, viseme, speaker) => {
       liveMouthRef.current = { speakerId: speaker, level: lvl, viseme };
     });
-  }, [isSceneActive]);
+    const unsubType = subscribeTypewriterLipSync((state) => {
+      typewriterLipSyncRef.current = state;
+      const inp = animInputRef.current;
+      if (
+        state.isTyping &&
+        inp.isFocusSpeaker &&
+        state.speakerId &&
+        (state.speakerId === characterId ||
+          normalizeSpeakerAlias(state.speakerId) === normalizedLookupId) &&
+        state.identityKey !== lastReactedLineKeyRef.current
+      ) {
+        lastReactedLineKeyRef.current = state.identityKey;
+        const tone = classifyExpressiveBodyTone(
+          inp.emotion,
+          inp.gesture,
+          state.currentText || inp.dialogueText
+        );
+        triggerExpressiveBodyReaction(tone, inp.stageSlot, inp.targetSlot);
+      }
+    });
+    return () => {
+      unsubAudio();
+      unsubType();
+      if (bodyReactionTimerRef.current !== null) {
+        window.clearTimeout(bodyReactionTimerRef.current);
+        bodyReactionTimerRef.current = null;
+      }
+    };
+  }, [isSceneActive, characterId, normalizedLookupId]);
+
+  // Also trigger expressive body reaction when dialogueText / beat changes on the active speaker
+  const activeLineText = dialogueText || beat?.text || '';
+  const activeLineKey = `${beat?.id || ''}|${activeLineText.slice(0, 48)}|${emotion}`;
+  useEffect(() => {
+    if (!isSceneActive || !isFocusSpeaker || compactPreview) return;
+    if (!activeLineText && emotion === 'confident' && gesture === 'idle') return;
+    if (lastReactedLineKeyRef.current === activeLineKey) return;
+    lastReactedLineKeyRef.current = activeLineKey;
+    const tone = classifyExpressiveBodyTone(emotion, gesture, activeLineText);
+    triggerExpressiveBodyReaction(tone, stageSlot, targetSlot);
+  }, [isSceneActive, isFocusSpeaker, compactPreview, activeLineKey, emotion, gesture, activeLineText, stageSlot, targetSlot]);
 
   useEffect(() => {
     if (!isSceneActive) {
@@ -307,6 +499,7 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
     eliminated,
     venueAccentHex,
     normalizedRigOverrideId,
+    dialogueText: dialogueText || beat?.text || '',
   });
   animInputRef.current = {
     stageSlot,
@@ -323,6 +516,7 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
     eliminated,
     venueAccentHex,
     normalizedRigOverrideId,
+    dialogueText: dialogueText || beat?.text || '',
   };
 
   // Smooth interpolated state across frames so turns, weight shifts & lip-sync never snap
@@ -343,8 +537,13 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
     speechEnergySlow: 0,
     shoulderLiftY: 0,
     gestureLeanX: 0,
-    nextBlinkAt: 1.8 + (charSeed % 2.4),
+    nextBlinkAt: 1.4 + ((charSeed * 0.91) % 3.4) + Math.random() * 1.1,
     blinkEndAt: 0,
+    pendingDoubleBlink: false,
+    shockPauseBlinkUntil: 0,
+    bodyNodPulseUntil: 0,
+    bodyNodPulseAmp: 0,
+    bodySwayPulseUntil: 0,
     eyeRollUntil: 0,
     lastEmotion: emotion,
     // Coordinated conversational eye contact & natural glance-away
@@ -500,43 +699,40 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
       }
       const t = nowMs / 1000;
       const inp = animInputRef.current;
-      const liveMouth = liveMouthRef.current;
-      const liveNorm = normalizeSpeakerAlias(liveMouth.speakerId);
-      const anyoneSpeakingAudio = Boolean(liveMouth.speakerId);
-      const matchesSpeaker =
-        anyoneSpeakingAudio &&
-        (liveMouth.speakerId === characterId ||
-          liveNorm === normalizedLookupId ||
-          (Boolean(inp.normalizedRigOverrideId) && liveNorm === inp.normalizedRigOverrideId));
+      const lipSync = typewriterLipSyncRef.current;
 
-      // Strict Active-Speaker Audio Isolation:
-      // Mouth animation is driven EXCLUSIVELY by live audio output for this exact speaking character.
-      // When another character is speaking, non-speaking idle characters stay 100% locked closed.
-      const propFallbackActive =
-        !anyoneSpeakingAudio &&
-        inp.isActivelySpeakingAudio &&
-        (inp.mouthLevel ?? 0) > 0.015;
-      const isActiveAudioSpeaker = matchesSpeaker || propFallbackActive;
-      const effectiveMouthLevel = matchesSpeaker
-        ? liveMouth.level
-        : propFallbackActive
-          ? (inp.mouthLevel ?? 0)
-          : 0;
-      const effectiveViseme: MouthViseme = matchesSpeaker
-        ? liveMouth.viseme
-        : propFallbackActive
-          ? inp.mouthViseme !== 'rest'
-            ? inp.mouthViseme
-            : effectiveMouthLevel > 0.62
-              ? 'wide'
-              : effectiveMouthLevel > 0.34
-                ? 'mid'
-                : effectiveMouthLevel > 0.16
-                  ? 'round'
-                  : 'slight'
-          : 'rest';
-      const isSpeakingNow =
-        isActiveAudioSpeaker && effectiveMouthLevel > 0.015 && effectiveViseme !== 'rest';
+      // LAYER 1: Natural Lip-Sync (Active Speaker ONLY, synced to live typewriter typing & instant punctuation/end shut)
+      const lipSpeakerMatches =
+        Boolean(lipSync.speakerId) &&
+        (lipSync.speakerId === characterId ||
+          normalizeSpeakerAlias(lipSync.speakerId) === normalizedLookupId);
+      const isTypewriterSpeakingMe = Boolean(
+        inp.isFocusSpeaker &&
+          lipSpeakerMatches &&
+          lipSync.isTyping &&
+          !lipSync.isPausedAtPunctuation
+      );
+      const isSpeakingNow = Boolean(
+        isTypewriterSpeakingMe || (inp.isFocusSpeaker && inp.isActivelySpeakingAudio)
+      );
+      const isActiveAudioSpeaker = isSpeakingNow;
+      const typedCharLower = (lipSync.currentChar || '').toLowerCase();
+      const isOpenVowel = /[aeo!]/.test(typedCharLower);
+      const isBilabialClose = /[mbp\s]/.test(typedCharLower);
+      const effectiveMouthLevel = isSpeakingNow
+        ? isBilabialClose
+          ? 0.08
+          : isOpenVowel
+            ? 0.72
+            : 0.42
+        : 0;
+      const effectiveViseme: MouthViseme = isSpeakingNow
+        ? isBilabialClose
+          ? 'rest'
+          : isOpenVowel
+            ? 'wide'
+            : 'mid'
+        : 'rest';
       const sm = smoothStateRef.current;
 
       // === REALISTIC FACE-TO-FACE CONVERSATIONAL LOOK DIRECTION ===
@@ -717,22 +913,24 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
       sm.speechEnergySlow += (rawSpeakEnergy - sm.speechEnergySlow) * 0.08;
       const syllableAccent = Math.max(0, sm.speechEnergy - sm.speechEnergySlow);
 
-      // Subtle natural breathing (calm idle for listeners, gently enriched chest/shoulder breath for active speaker)
-      const breathFreq = isActiveAudioSpeaker ? 1.85 : 1.45;
-      const breathWave = Math.sin(t * breathFreq + seed);
-      const speakingBreathBoost = isActiveAudioSpeaker
-        ? 0.0055 + sm.speechEnergy * 0.005
-        : 0;
-      const chestScaleX =
-        1 + breathWave * (0.0065 + speakingBreathBoost) + cueChestScale;
+      // LAYER 3: Subtle Breathing Idle Motions (smooth 3.8s-4.5s sine wave with 1px-2px chest/shoulder lift, feet locked!)
+      const breathPeriodSec = 3.8 + ((seed * 0.37) % 0.7);
+      const breathWave = Math.sin(((t + seed * 0.83) / breathPeriodSec) * Math.PI * 2);
+      const speakingBreathBoost = isActiveAudioSpeaker ? 0.004 + sm.speechEnergy * 0.004 : 0;
+      const chestScaleX = 1 + breathWave * (0.006 + speakingBreathBoost) + cueChestScale;
+      // Gentle 1.5px upward chest/shoulder lift synchronized to the breathing wave
       let targetShoulderLift =
-        breathWave * (isActiveAudioSpeaker ? -1.45 : -0.85) + cueShoulderLift;
+        ((breathWave + 1) * 0.5) * -1.6 + cueShoulderLift;
+      if (t < sm.bodySwayPulseUntil) {
+        const swayEnv = Math.sin(((sm.bodySwayPulseUntil - t) / 0.95) * Math.PI);
+        targetShoulderLift += Math.sin(t * 11.5) * 1.8 * swayEnv;
+      }
       if (isActiveAudioSpeaker && inp.gesture === 'shrugging') {
         targetShoulderLift = -3.6 + Math.sin(t * 2.4 + seed) * 1.2 + cueShoulderLift;
       } else if (isActiveAudioSpeaker && inp.emotion === 'laughing') {
         targetShoulderLift = Math.sin(t * 7.8) * 2.0 - 0.9 + cueShoulderLift;
       } else if (isActiveAudioSpeaker) {
-        targetShoulderLift += -syllableAccent * 1.65;
+        targetShoulderLift += -syllableAccent * 1.35;
       }
       sm.shoulderLiftY += (targetShoulderLift - sm.shoulderLiftY) * 0.18;
 
@@ -740,19 +938,25 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
       let targetHeadDeg = sm.lookDir * 9.5 + Math.sin(t * 1.1 + seed) * 0.42 + cueHeadDeg;
       let targetNodY = Math.sin(t * 1.55 + seed) * 0.38 + cueNodY;
 
+      // Synced assertive head nod during angry/clapback body reaction
+      if (t < sm.bodyNodPulseUntil) {
+        const nodProgress = 1 - (sm.bodyNodPulseUntil - t) / 0.45;
+        targetNodY += Math.sin(nodProgress * Math.PI) * sm.bodyNodPulseAmp;
+      }
+
       if (isActiveAudioSpeaker) {
         // Organic micro-head nod coupled directly to live speech cadence & syllable emphasis
         const phraseTilt =
-          Math.sin(t * 2.15 + seed) * (0.45 + sm.speechEnergy * 1.15);
+          Math.sin(t * 2.15 + seed) * (0.45 + sm.speechEnergy * 1.05);
         const microNod =
-          syllableAccent * 2.35 +
-          sm.speechEnergy * 0.95 +
-          Math.sin(t * 2.85 + seed * 0.7) * (0.28 + sm.speechEnergy * 0.45);
+          syllableAccent * 2.1 +
+          sm.speechEnergy * 0.85 +
+          Math.sin(t * 2.85 + seed * 0.7) * (0.25 + sm.speechEnergy * 0.4);
         targetHeadDeg += phraseTilt;
         targetNodY += microNod;
 
         if (inp.emotion === 'angry') {
-          targetHeadDeg += Math.sin(t * 4.6) * (0.65 + sm.speechEnergy * 0.8);
+          targetHeadDeg += Math.sin(t * 4.6) * (0.65 + sm.speechEnergy * 0.75);
         } else if (inp.emotion === 'amused' || inp.emotion === 'scheming') {
           targetHeadDeg += 1.6 * (sm.lookDir >= 0 ? 1 : -1);
         }
@@ -771,8 +975,8 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
       sm.headAngle += (targetHeadRad - sm.headAngle) * 0.22;
       sm.headNodY += (targetNodY - sm.headNodY) * 0.24;
 
-      // === SUBTLE 3-FRAME CONVERSATIONAL MOUTH CADENCE (6–8 Hz, ACTIVE SPEAKER ONLY, INSTANT CLOSED SNAP) ===
-      // State 0 = Closed (original untouched artwork), State 1 = Slightly Open, State 2 = Medium Open.
+      // LAYER 1: Natural 3-State Conversational Lip-Sync (Closed / Slightly Open / Medium Open)
+      // Active speaker ONLY; snaps cleanly shut the instant typing finishes or pauses at punctuation.
       if (!isSpeakingNow) {
         sm.mouthFrame = 0;
         sm.mouthOpen = 0;
@@ -782,63 +986,65 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
         sm.mouthStepIndex = 0;
       } else {
         const strongSyllable =
-          effectiveMouthLevel > 0.44 ||
-          effectiveViseme === 'wide' ||
-          effectiveViseme === 'mid';
+          effectiveMouthLevel > 0.52 || effectiveViseme === 'wide';
 
         if (sm.nextMouthStepAt === 0) {
-          // Immediate crisp onset on the first spoken syllable
           sm.mouthFrame = strongSyllable ? 2 : 1;
           sm.mouthStepIndex = 1;
-          sm.nextMouthStepAt = t + 0.135;
+          sm.nextMouthStepAt = t + 0.115;
         } else if (t >= sm.nextMouthStepAt) {
           sm.mouthStepIndex += 1;
-          // Natural 6.25–7.7 transitions/sec conversational cadence (130ms–160ms per step)
-          const jitterMs = ((sm.mouthStepIndex * 37 + Math.round(seed * 19)) % 4) * 0.01;
-          sm.nextMouthStepAt = t + 0.13 + jitterMs;
+          // Natural conversational cadence (~105ms–145ms per mouth state transition)
+          const jitterSec = ((sm.mouthStepIndex * 37 + Math.round(seed * 19)) % 4) * 0.01;
+          sm.nextMouthStepAt = t + 0.105 + jitterSec;
 
-          const cycleSlot = sm.mouthStepIndex % 7;
-          if (sm.mouthFrame === 0) {
-            sm.mouthFrame = strongSyllable && cycleSlot % 2 === 1 ? 2 : 1;
-          } else if (cycleSlot === 0 || cycleSlot === 4) {
-            // Brief natural consonant closure between syllables
-            sm.mouthFrame = 0;
+          const cycleSlot = sm.mouthStepIndex % 6;
+          if (effectiveViseme === 'rest' || cycleSlot === 0) {
+            sm.mouthFrame = 0; // Brief natural lip closure on consonants/spaces
           } else if (strongSyllable) {
-            sm.mouthFrame = sm.mouthFrame === 2 ? 1 : 2;
+            sm.mouthFrame = sm.mouthFrame === 2 ? 1 : 2; // Medium Open <-> Slightly Open
           } else {
-            sm.mouthFrame = sm.mouthFrame === 1 && cycleSlot === 2 ? 0 : 1;
+            sm.mouthFrame = cycleSlot === 3 ? 2 : 1; // Slightly Open conversational pulse
           }
         }
 
-        const targetOpen = sm.mouthFrame === 2 ? 1.0 : sm.mouthFrame === 1 ? 0.52 : 0;
-        const targetRound = effectiveViseme === 'round' ? 0.85 : 0.08;
-        const targetWide =
-          effectiveViseme === 'wide' ? 0.85 : effectiveViseme === 'round' ? 0.25 : 0.62;
-
+        const targetOpen = sm.mouthFrame === 2 ? 0.92 : sm.mouthFrame === 1 ? 0.45 : 0;
         if (sm.mouthFrame === 0) {
           sm.mouthOpen = 0;
         } else {
-          sm.mouthOpen += (targetOpen - sm.mouthOpen) * 0.72;
+          sm.mouthOpen += (targetOpen - sm.mouthOpen) * 0.78;
         }
-        sm.mouthWide += (targetWide - sm.mouthWide) * 0.42;
-        sm.mouthRound += (targetRound - sm.mouthRound) * 0.42;
+        sm.mouthWide = 0.6;
+        sm.mouthRound = 0.12;
       }
       sm.upperLipLift = 0;
 
-      // Blink scheduler (independent natural human blink every 2.4s - 5.4s)
-      if (t >= sm.nextBlinkAt) {
-        sm.blinkEndAt = t + 0.145;
-        // Occasional sassy double-blink when speaking or amused
-        const doDouble =
-          (isSpeakingNow || inp.emotion === 'amused') &&
-          Math.sin(t * 17.3 + seed) > 0.68;
-        sm.nextBlinkAt = doDouble
-          ? t + 0.28
-          : t + 2.5 + ((Math.sin(t * 7.1 + seed) + 1) * 1.45);
+      // LAYER 2: Independent Eye Blinking (120ms close-and-open cycle every 3.0s–6.0s per character,
+      // occasional realistic double-blink, paused briefly during wide-eyed shocked reactions)
+      const isWideEyedShocked = inp.emotion === 'shocked' || t < sm.shockPauseBlinkUntil;
+      const BLINK_DURATION_SEC = 0.12; // Crisp 120ms eyelid blink
+      if (isWideEyedShocked) {
+        sm.blinkEndAt = 0;
+        sm.pendingDoubleBlink = false;
+        if (sm.nextBlinkAt < t + 0.9) {
+          sm.nextBlinkAt = t + 1.1 + Math.random() * 1.4;
+        }
+      } else if (t >= sm.nextBlinkAt) {
+        sm.blinkEndAt = t + BLINK_DURATION_SEC;
+        if (sm.pendingDoubleBlink) {
+          sm.pendingDoubleBlink = false;
+          sm.nextBlinkAt = t + 3.0 + Math.random() * 3.0;
+        } else if (Math.random() < 0.18) {
+          // Occasional realistic double-blink (~18% chance, single follow-up 210ms later)
+          sm.pendingDoubleBlink = true;
+          sm.nextBlinkAt = t + 0.21;
+        } else {
+          sm.nextBlinkAt = t + 3.0 + Math.random() * 3.0;
+        }
       }
-      let blinkAmount = cueEyeRollLid;
-      if (t < sm.blinkEndAt) {
-        const rem = (sm.blinkEndAt - t) / 0.145;
+      let blinkAmount = isWideEyedShocked ? 0 : cueEyeRollLid;
+      if (!isWideEyedShocked && t < sm.blinkEndAt) {
+        const rem = (sm.blinkEndAt - t) / BLINK_DURATION_SEC;
         blinkAmount = Math.max(blinkAmount, Math.sin(rem * Math.PI));
       }
 
@@ -1110,11 +1316,14 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
           : undefined
       }
       aria-label={onSelectCharacter ? `Interact with ${displayName}` : displayName}
+      style={!compactPreview && isSceneActive ? breathingStyle : undefined}
       className={`relative flex items-end justify-center select-none w-full h-full overflow-visible origin-bottom outline-none ring-0 focus:outline-none focus-visible:outline-none focus-visible:ring-0 ${
         onSelectCharacter ? 'cursor-pointer' : ''
       } transition-transform duration-300 ${
         isFocusSpeaker && !compactPreview ? 'z-20' : 'z-10'
-      } ${!compactPreview && microPulseClass ? microPulseClass : ''}`}
+      } ${!compactPreview && isSceneActive ? 'b2b-char-breathe' : ''} ${
+        !compactPreview && microPulseClass ? microPulseClass : ''
+      }`}
     >
       {loadFailed ? (
         <div className="h-[85%] aspect-[1/2] rounded-2xl bg-gradient-to-b from-[#261638] to-[#110a1a] border border-white/15 flex flex-col items-center justify-center p-3 text-center">
@@ -1123,48 +1332,23 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
         </div>
       ) : (
         <div
-          className={`relative flex items-end justify-center overflow-visible ${
+          className={`relative flex items-end justify-center overflow-visible origin-bottom ${
             compactPreview ? 'w-full h-full' : 'h-full w-fit shrink-0'
-          }`}
+          } ${!compactPreview && bodyReactionClass ? bodyReactionClass : ''}`}
         >
-          {/* Live Speaking & Replay Button Anchored Directly Centered Above Character's Head */}
-          {(isActivelySpeakingAudio || (isFocusSpeaker && Boolean(onReplayVoice))) && !compactPreview && (
-            <button
-              type="button"
-              onClick={
-                onReplayVoice
-                  ? (e) => {
-                      e.stopPropagation();
-                      onReplayVoice();
-                    }
-                  : undefined
-              }
-              title={onReplayVoice ? `Speak / Replay ${displayName}'s line` : `${displayName} speaking`}
-              aria-label={onReplayVoice ? `Replay ${displayName}'s line` : `${displayName} speaking`}
+          {/* Active Speaker Nameplate Anchored Above Character's Head */}
+          {isFocusSpeaker && !compactPreview && (
+            <div
               style={{
                 left: `${headAnchor.leftPct}%`,
                 top: `max(6px, calc(${headAnchor.topPct}% - 20px))`,
               }}
-              className={`absolute -translate-x-1/2 z-30 px-2.5 py-0.5 rounded-md bg-black/85 backdrop-blur-sm border flex items-center gap-1.5 shadow-lg transition-colors ${
-                isActivelySpeakingAudio
-                  ? 'border-[#ec4899]/70'
-                  : 'border-white/25 hover:border-[#ec4899]/80'
-              } ${
-                onReplayVoice ? 'pointer-events-auto cursor-pointer active:scale-95' : 'pointer-events-none'
-              }`}
+              className="absolute -translate-x-1/2 z-30 px-2.5 py-0.5 rounded-md bg-black/85 backdrop-blur-sm border border-[#ec4899]/70 flex items-center gap-1.5 shadow-lg pointer-events-none"
             >
               <span className="text-[10px] sm:text-[11px] font-bold text-white tracking-wide whitespace-nowrap">
                 {displayName}
               </span>
-              <span
-                className={`flex items-end gap-0.5 h-2.5 ${isActivelySpeakingAudio ? 'animate-pulse' : 'opacity-85'}`}
-                aria-hidden="true"
-              >
-                <span className="w-0.5 h-2 bg-[#ec4899] rounded-full" />
-                <span className="w-0.5 h-2.5 bg-amber-300 rounded-full" />
-                <span className="w-0.5 h-1.5 bg-[#ec4899] rounded-full" />
-              </span>
-            </button>
+            </div>
           )}
 
           <canvas

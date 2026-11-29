@@ -14,10 +14,12 @@ import {
   Lock,
   Menu,
   MessageSquare,
+  Music,
   Pause,
   Play,
   Settings,
   Share2,
+  Smartphone,
   Swords,
   Tv,
   Users,
@@ -164,6 +166,20 @@ import {
   loadAndSyncSocialNetworkState,
   saveSocialNetworkState,
 } from './services/socialNetworkEngine';
+import {
+  getUnreadMansionTeaCount,
+  loadMansionTeaState,
+  MansionTeaBanner,
+  MansionTeaCallEvent,
+  MansionTeaImpactPayload,
+  MansionTeaState,
+  MansionTeaTab,
+  saveMansionTeaState,
+  triggerMansionTeaForEpisodeEvent,
+} from './services/mansionTeaEngine';
+import { soundEngine } from './services/soundEngine';
+import { backgroundMusicEngine } from './services/backgroundMusicEngine';
+import { MansionTeaPhoneOverlay } from './components/MansionTeaPhoneOverlay';
 import {
   getSeasonOutfitId,
   isPurchasedLuxuryOutfitId,
@@ -371,7 +387,7 @@ interface HydratedGameSnapshot {
   hasExistingLocalSave: boolean;
 }
 
-const SEASON_1_FREE_EPISODE_IDS: number[] = Array.from({ length: 12 }, (_, idx) => idx + 1);
+const FREE_TRIAL_EPISODE_IDS: number[] = Array.from({ length: 24 }, (_, idx) => idx + 1);
 
 function loadInitialGameSnapshot(): HydratedGameSnapshot {
   const defaultRelationships = buildInitialRelationships();
@@ -385,8 +401,8 @@ function loadInitialGameSnapshot(): HydratedGameSnapshot {
     dramaMeter: 0,
     popularityMeter: 0,
     influenceMeter: 0,
-    purchasedEpisodes: [...SEASON_1_FREE_EPISODE_IDS],
-    unlockedSeasons: [1],
+    purchasedEpisodes: [...FREE_TRIAL_EPISODE_IDS],
+    unlockedSeasons: [1, 2],
     hasSeasonPass: false,
     hasCastingPass: false,
     hasFranchisePass: false,
@@ -543,6 +559,7 @@ function loadInitialGameSnapshot(): HydratedGameSnapshot {
   snapshot.unlockedSeasons = Array.from(
     new Set([
       1,
+      2,
       ...(snapshot.hasFranchisePass || snapshot.hasVipPass ? ALL_SEASON_NUMBERS : []),
       ...mainUnlocked,
       ...cpUnlocked,
@@ -671,7 +688,7 @@ function loadInitialGameSnapshot(): HydratedGameSnapshot {
     : [];
   snapshot.purchasedEpisodes = Array.from(
     new Set([
-      ...SEASON_1_FREE_EPISODE_IDS,
+      ...FREE_TRIAL_EPISODE_IDS,
       ...(snapshot.hasFranchisePass || snapshot.hasVipPass ? getFreeEpisodeIds() : []),
       ...mainPurchased,
       ...cpPurchased,
@@ -1414,11 +1431,11 @@ export default function App() {
   }, [stripeEntitlements]);
 
   // Production monetization gates active:
-  // Season 1 (Ep 1–12) Free, $9.99 Full Game Unlock (Seasons 2–25), and 25-season completion + $4.99 Behind The Scenes gate.
+  // First 2 Seasons (Seasons 1 & 2, Ep 1–24) Free, $9.99 Full Game Unlock (Seasons 3–25), and 25-season completion + $4.99 Behind The Scenes gate.
   const PRE_PUBLISH_FULL_ACCESS_UNLOCK = false;
 
-  // Season 1 (Episodes 1–12) is 100% Free; Seasons 2–25 (Episodes 13–300) require the $9.99 Full Game Unlock
-  const FREE_TRIAL_MAX_EPISODE_ID = 12;
+  // Seasons 1 & 2 (Episodes 1–24) are 100% Free; Seasons 3–25 (starting at Season 3, Episode 1 / Ep 25) require the $9.99 Full Game Unlock
+  const FREE_TRIAL_MAX_EPISODE_ID = 24;
 
   const hasFullGame = Boolean(
     PRE_PUBLISH_FULL_ACCESS_UNLOCK ||
@@ -1477,13 +1494,9 @@ export default function App() {
   const [activeCutsceneModal, setActiveCutsceneModal] = useState<{
     open: boolean;
     cutsceneId: CutsceneId;
-    startInTheaterPicker?: boolean;
-    autoCloseOnFinish?: boolean;
   }>({
     open: false,
     cutsceneId: 'cutscene_1_introduction',
-    startInTheaterPicker: false,
-    autoCloseOnFinish: false,
   });
 
   const cutsceneReturnPlanRef = useRef<{
@@ -1510,7 +1523,7 @@ export default function App() {
     };
   }, []);
 
-  // Single-source-of-truth handler invoked by StoryReelSlide when a timeline cutscene beatIndex is reached
+  // Single-source-of-truth handler invoked strictly by StoryReelSlide when a story timeline cutscene beatIndex is reached
   const handleTriggerTimelineCutscene = useCallback(
     (params: {
       reelId: string;
@@ -1518,9 +1531,19 @@ export default function App() {
       seasonNumber: number;
       cutsceneId: CutsceneId;
       beatIndex: number;
-      triggerContext: 'pre_episode' | 'post_episode';
+      triggerContext: 'pre_episode' | 'mid_episode' | 'post_episode';
       episode?: EpisodeData;
     }) => {
+      // Enforce story-checkpoint-only playback: block any call without a valid episode story checkpoint
+      if (
+        !params.reelId ||
+        typeof params.beatIndex !== 'number' ||
+        params.beatIndex < 0 ||
+        !Number.isInteger(params.episodeId) ||
+        params.episodeId < 1
+      ) {
+        return;
+      }
       cutsceneReturnPlanRef.current = {
         triggerContext: params.triggerContext,
         reelId: params.reelId,
@@ -1534,38 +1557,6 @@ export default function App() {
       setActiveCutsceneModal({
         open: true,
         cutsceneId: params.cutsceneId,
-        startInTheaterPicker: false,
-        autoCloseOnFinish: true,
-      });
-    },
-    []
-  );
-
-  // Manual Cutscene Theater launcher (never alters or resets active episode beatIndex)
-  const openCutsceneWithProgressSave = useCallback(
-    (opts: {
-      cutsceneId: CutsceneId;
-      startInTheaterPicker?: boolean;
-      autoCloseOnFinish?: boolean;
-      triggerContext: 'post_episode' | 'mid_episode' | 'pre_episode';
-      completedEpisode?: EpisodeData | null;
-    }) => {
-      const currentReel = allReelsRef.current[activeReelIndexRef.current];
-      cutsceneReturnPlanRef.current = {
-        triggerContext: opts.triggerContext,
-        reelId: currentReel?.id ?? null,
-        episodeId: currentReel?.episode?.id ?? 0,
-        seasonNumber: currentReel?.episode?.season ?? activeSeasonRef.current,
-        cutsceneId: opts.cutsceneId,
-        cutsceneBeatIndex: undefined,
-        completedEpisode: opts.completedEpisode ?? null,
-      };
-      audioEngine.stopSpeech();
-      setActiveCutsceneModal({
-        open: true,
-        cutsceneId: opts.cutsceneId,
-        startInTheaterPicker: Boolean(opts.startInTheaterPicker),
-        autoCloseOnFinish: Boolean(opts.autoCloseOnFinish),
       });
     },
     []
@@ -1670,7 +1661,6 @@ export default function App() {
     setActiveCutsceneModal((prev) => ({
       ...prev,
       open: false,
-      autoCloseOnFinish: false,
     }));
 
     // Post-episode cutscene finished/skipped -> advance cleanly to the NEXT episode without resetting the completed one
@@ -2056,6 +2046,148 @@ export default function App() {
   // Official Expansion: Baddies to Boardrooms Social Network (Add-only, Storyline-Synced State)
   const [showSocialNetwork, setShowSocialNetwork] = useState<boolean>(false);
 
+  // Mansion Tea Interactive Smartphone & Live Call Overlay (100% Local State + Web Audio SFX)
+  const [mansionTeaState, setMansionTeaState] = useState<MansionTeaState>(() =>
+    loadMansionTeaState()
+  );
+  const [showMansionTeaPhone, setShowMansionTeaPhone] = useState<boolean>(false);
+  const [mansionTeaTab, setMansionTeaTab] = useState<MansionTeaTab>('feed');
+  const [mansionTeaThreadId, setMansionTeaThreadId] = useState<string | null>(null);
+  const [activeMansionTeaBanner, setActiveMansionTeaBanner] =
+    useState<MansionTeaBanner | null>(null);
+  const [activeMansionTeaCall, setActiveMansionTeaCall] =
+    useState<MansionTeaCallEvent | null>(null);
+  const mansionTeaCallTimerRef = useRef<number | null>(null);
+  const mansionTeaBannerTimerRef = useRef<number | null>(null);
+  const mansionTeaIntroNotifiedRef = useRef<boolean>(false);
+  const mansionTeaStateRef = useRef<MansionTeaState>(mansionTeaState);
+
+  useEffect(() => {
+    mansionTeaStateRef.current = mansionTeaState;
+    saveMansionTeaState(mansionTeaState);
+  }, [mansionTeaState]);
+
+  useEffect(() => {
+    return () => {
+      if (mansionTeaCallTimerRef.current !== null) {
+        window.clearTimeout(mansionTeaCallTimerRef.current);
+      }
+      if (mansionTeaBannerTimerRef.current !== null) {
+        window.clearTimeout(mansionTeaBannerTimerRef.current);
+      }
+    };
+  }, []);
+
+  const mansionTeaUnreadCount = useMemo(
+    () => getUnreadMansionTeaCount(mansionTeaState),
+    [mansionTeaState]
+  );
+
+  const handleApplyMansionTeaImpact = useCallback(
+    (impact: MansionTeaImpactPayload) => {
+      if (impact.characterChanges && impact.characterChanges.length > 0) {
+        setRelationships((prev) => {
+          const next = { ...prev };
+          impact.characterChanges.forEach((change) => {
+            const cid = change.characterId;
+            const current = next[cid];
+            if (!current) return;
+            next[cid] = {
+              ...current,
+              friendship: Math.min(
+                100,
+                Math.max(0, current.friendship + (change.friendshipDelta || 0))
+              ),
+              rivalry: Math.min(
+                100,
+                Math.max(0, current.rivalry + (change.rivalryDelta || 0))
+              ),
+            };
+          });
+          return next;
+        });
+      }
+
+      if (impact.cloutDelta) {
+        setPopularityMeter((p) =>
+          Math.min(100, Math.max(0, p + (impact.cloutDelta || 0)))
+        );
+      }
+      if (impact.dramaDelta) {
+        setDramaMeter((d) =>
+          Math.min(100, Math.max(0, d + (impact.dramaDelta || 0)))
+        );
+      }
+      if (impact.influenceDelta || impact.reputationDelta) {
+        const repShift = (impact.influenceDelta || 0) + (impact.reputationDelta || 0);
+        setInfluenceMeter((inf) => Math.min(100, Math.max(0, inf + repShift)));
+      }
+      if (impact.cashDelta) {
+        setCash((c) => Math.max(0, Math.round(c + impact.cashDelta!)));
+      }
+      if (impact.memoryEntry) {
+        setMemoryLog((prev) => [impact.memoryEntry!, ...prev.slice(0, 29)]);
+      }
+      if (impact.nextSceneNote) {
+        setMansionTeaState((prev) => {
+          const nextImpactEntry = {
+            id: `nsi_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            ...impact.nextSceneNote!,
+          };
+          return {
+            ...prev,
+            nextSceneImpacts: [nextImpactEntry, ...prev.nextSceneImpacts.slice(0, 14)],
+          };
+        });
+      }
+    },
+    []
+  );
+
+  const showMansionTeaLiveBanner = useCallback((banner: MansionTeaBanner) => {
+    setActiveMansionTeaBanner(banner);
+    soundEngine.playPhoneVibrate(0.85);
+    soundEngine.playTextNotification(0.9);
+    if (mansionTeaBannerTimerRef.current !== null) {
+      window.clearTimeout(mansionTeaBannerTimerRef.current);
+    }
+    mansionTeaBannerTimerRef.current = window.setTimeout(() => {
+      setActiveMansionTeaBanner((curr) => (curr?.id === banner.id ? null : curr));
+      mansionTeaBannerTimerRef.current = null;
+    }, 9000);
+  }, []);
+
+  const triggerMansionTeaBeat = useCallback(
+    (episode: EpisodeData, stageIndex: 1 | 2 | 3, branch: EpisodeChoiceBranch) => {
+      const { nextState, banner, incomingCall } = triggerMansionTeaForEpisodeEvent({
+        state: mansionTeaStateRef.current,
+        episode,
+        stageIndex,
+        branch,
+        relationships,
+      });
+      if (nextState !== mansionTeaStateRef.current) {
+        mansionTeaStateRef.current = nextState;
+        setMansionTeaState(nextState);
+        saveMansionTeaState(nextState);
+      }
+      if (banner) {
+        showMansionTeaLiveBanner(banner);
+      }
+      if (incomingCall) {
+        if (mansionTeaCallTimerRef.current !== null) {
+          window.clearTimeout(mansionTeaCallTimerRef.current);
+        }
+        const delayMs = stageIndex === 3 ? 1650 : 1150;
+        mansionTeaCallTimerRef.current = window.setTimeout(() => {
+          mansionTeaCallTimerRef.current = null;
+          setActiveMansionTeaCall((curr) => curr || incomingCall);
+        }, delayMs);
+      }
+    },
+    [relationships, showMansionTeaLiveBanner]
+  );
+
   // Exclusive Expansion: Behind The Scenes — The Untold Stories (Add-only, Isolated Persistent State)
   const [showBehindTheScenes, setShowBehindTheScenes] = useState<boolean>(false);
   const [btsProgress, setBtsProgress] = useState<BtsProgressState>(() => loadBtsProgress());
@@ -2179,6 +2311,18 @@ export default function App() {
   // Real-time Lip-Sync & Live Cast Reaction State
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
+  const [musicMuted, setMusicMuted] = useState<boolean>(() => backgroundMusicEngine.isMuted());
+
+  useEffect(() => {
+    return backgroundMusicEngine.subscribeMute((nextMuted) => {
+      setMusicMuted(nextMuted);
+    });
+  }, []);
+
+  const handleToggleBackgroundMusic = useCallback(() => {
+    const nextMuted = backgroundMusicEngine.toggleMute();
+    setMusicMuted(nextMuted);
+  }, []);
 
   // Sync independent Character Voices (TTS) & Music/SFX levels with audioEngine and persist
   useEffect(() => {
@@ -2204,25 +2348,6 @@ export default function App() {
     }
   }, [isMuted, voicesEnabled, voiceVolumeVal, musicSfxEnabled, bgmVolumeVal, sfxVolumeVal]);
 
-  const [autoPlayEnabled, setAutoPlayEnabled] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('bgm_autoplay_enabled_v1') !== 'false';
-    } catch {
-      return true;
-    }
-  });
-
-  const handleToggleAutoPlay = useCallback(() => {
-    setAutoPlayEnabled((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('bgm_autoplay_enabled_v1', String(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-  }, []);
   const [mouthLevel, setMouthLevel] = useState(0);
   const [mouthViseme, setMouthViseme] = useState<MouthViseme>('rest');
   const [speakingSpeakerId, setSpeakingSpeakerId] = useState<CharacterId | null>(null);
@@ -2326,6 +2451,8 @@ export default function App() {
       showPlayerChatModal ||
       showSocialFeed ||
       showSocialNetwork ||
+      showMansionTeaPhone ||
+      Boolean(activeMansionTeaCall) ||
       elimConfModalTab ||
       playingCustomConfession ||
       auditionsModalState ||
@@ -2576,93 +2703,6 @@ export default function App() {
 
   const relationshipsRef = useRef(relationships);
   relationshipsRef.current = relationships;
-
-  // Aggressively pre-load current & next 2 vertical story reels (plus next season Ep 1 on finale) with highPriority on Beat 0 so transitions start in 0ms!
-  useEffect(() => {
-    const relSnapshot = relationshipsRef.current;
-    const warmBeatList = (
-      beats: NonNullable<EpisodeData['openingBeats']>,
-      isUrgentNext: boolean,
-      immediateFirst = false
-    ) => {
-      beats.forEach((beat, bIdx) => {
-        const girl = CAST_ROSTER[beat.speakerId];
-        const rel = relSnapshot[beat.speakerId];
-        const vp =
-          beat.speakerId === 'narrator'
-            ? VOICE_PROFILES.voice_narrator_broadcast
-            : VOICE_PROFILES[rel?.voiceProfileId] ||
-              (girl?.voiceProfileId && VOICE_PROFILES[girl.voiceProfileId]) ||
-              VOICE_PROFILES.voice_the_boss_f;
-        let textToWarm = beat.text;
-        if (
-          beat.continuityHook &&
-          continuityDb.betrayedCharacterIds.includes(beat.continuityHook.targetCharacterId)
-        ) {
-          textToWarm = beat.continuityHook.overrideText;
-        } else if (
-          beat.memoryCondition &&
-          playerChoices[beat.memoryCondition.choiceKey] === beat.memoryCondition.expectedOption
-        ) {
-          textToWarm = beat.memoryCondition.overrideText;
-        }
-        audioEngine.prefetchCharacterLine({
-          speakerId: beat.speakerId,
-          text: textToWarm,
-          voiceProfile: vp,
-          voiceDirection: beat.voiceDirection,
-          emotion: beat.emotion,
-          gesture: beat.gesture,
-          isConfessional: Boolean(beat.isConfessional),
-          highPriority: isUrgentNext && bIdx === 0,
-          immediate: immediateFirst && bIdx === 0,
-        });
-      });
-    };
-
-    const indicesToWarm = [activeReelIndex, activeReelIndex + 1, activeReelIndex + 2];
-    indicesToWarm.forEach((idx, offset) => {
-      const reel = allReels[idx];
-      if (!reel) return;
-      const beats =
-        reel.mode === 'episode' && reel.episode
-          ? reel.episode.openingBeats.slice(0, offset <= 1 ? 3 : 2)
-          : reel.venueScene
-            ? reel.venueScene.beats.slice(0, offset <= 1 ? 3 : 1)
-            : [];
-      warmBeatList(beats, offset <= 1);
-    });
-
-    // If nearing the end of the active Season, also pre-warm Next Season Episode 1 Beat 0 & Beat 1!
-    const activeSeasonPos = ALL_SEASON_NUMBERS.indexOf(activeSeason);
-    if (
-      activeReelIndex >= allReels.length - 2 &&
-      activeSeasonPos >= 0 &&
-      activeSeasonPos < ALL_SEASON_NUMBERS.length - 1
-    ) {
-      const nextSeasonEp1 = getEpisodesBySeason(ALL_SEASON_NUMBERS[activeSeasonPos + 1])[0];
-      if (nextSeasonEp1) {
-        warmBeatList(nextSeasonEp1.openingBeats.slice(0, 2), true);
-      }
-    }
-
-    // Always pre-warm the Season Finale / Reunion (Episode 12) + Reunion Stage opener so jumping straight to Reunion speaks in <1ms!
-    const activeSeasonReunion = activeSeasonEpisodes[11];
-    if (activeSeasonReunion) {
-      warmBeatList(activeSeasonReunion.openingBeats.slice(0, 2), false);
-    }
-    const reunionShowdown = VENUE_ACTION_SCENES[VenueId.REUNION_STAGE];
-    if (reunionShowdown) {
-      warmBeatList(reunionShowdown.beats.slice(0, 2), false);
-    }
-  }, [
-    activeReelIndex,
-    activeSeason,
-    activeSeasonEpisodes,
-    allReels,
-    continuityDb.betrayedCharacterIds,
-    playerChoices,
-  ]);
 
   const hasStartedProgress = useMemo(() => {
     const hasBeatProgress = Object.values(storyProgression.state.byReelId).some(
@@ -2923,17 +2963,34 @@ export default function App() {
     });
   }, []);
 
-  // Unlock WebAudio + urban lo-fi hip-hop beat automatically on first real user gesture
+  // Unlock Web Audio API SFX & Background Music Engines cleanly on the player's very first tap/click
   const handleUnlockAudio = useCallback(() => {
     if (needsLegalGate) return;
     const running = audioEngine.unlockAudio();
+    backgroundMusicEngine.unlock();
     cutsceneMusicEngine.unlock();
-    const currentVenue = allReels[activeReelIndex]?.venueId || VenueId.VIP_LOUNGE;
-    audioEngine.startBeat(VENUES[currentVenue]?.bpm ?? 92);
     if (running) {
       setAudioUnlocked(true);
     }
-  }, [allReels, activeReelIndex, needsLegalGate]);
+  }, [needsLegalGate]);
+
+  // Switch location-based procedural background music automatically with a 1.5s crossfade on room changes
+  const activeBackgroundVenueId = showHomeScreen
+    ? VenueId.GRAND_FOYER
+    : allReels[activeReelIndex]?.venueId || VenueId.GRAND_FOYER;
+
+  useEffect(() => {
+    backgroundMusicEngine.setVenue(activeBackgroundVenueId);
+  }, [activeBackgroundVenueId]);
+
+  // Auto-duck background music smoothly by 60% whenever a phone call or cutscene is active
+  useEffect(() => {
+    backgroundMusicEngine.setSustainedDuck('phone_call', Boolean(activeMansionTeaCall));
+  }, [activeMansionTeaCall]);
+
+  useEffect(() => {
+    backgroundMusicEngine.setSustainedDuck('cutscene', Boolean(activeCutsceneModal.open));
+  }, [activeCutsceneModal.open]);
 
   const handleRequestOpenBehindTheScenes = useCallback(() => {
     handleUnlockAudio();
@@ -3083,11 +3140,11 @@ export default function App() {
         }
         const nextEp = getEpisodeById(completedEpisode.id + 1);
 
-        // Season 1 (Episodes 1–12) is free; Seasons 2–25 require the $9.99 Full Game unlock
+        // First 2 Seasons (Seasons 1 & 2, Episodes 1–24) are free; Seasons 3–25 require the $9.99 Full Game unlock
         if (!checkEpisodeUnlockedLive(nextEp.id)) {
           audioEngine.stopSpeech();
           setNetworkNotice(
-            'Season 1 (Episodes 1–12) is free! Unlock the Full Game ($9.99) to continue into Season 2 and all 25 seasons.'
+            'First 2 Seasons (Seasons 1 & 2) are free! Unlock the Full Game ($9.99) to continue into Season 3 and all 25 seasons.'
           );
           setShowStripeStore(true);
           return;
@@ -3801,8 +3858,9 @@ export default function App() {
         Math.min(100, Math.max(0, p + Math.round(branch.popularityDelta * 0.5)))
       );
       applyChoiceConsequences(episode, stageIndex, branch, false);
+      triggerMansionTeaBeat(episode, stageIndex, branch);
     },
-    [applyChoiceConsequences]
+    [applyChoiceConsequences, triggerMansionTeaBeat]
   );
 
   // Click-lock & idempotency refs to prevent duplicate rewards, negative cash, or double-tapped purchases
@@ -4026,6 +4084,7 @@ export default function App() {
       setRemainingEventSec(totalSeconds);
 
       audioEngine.playCashChime();
+      triggerMansionTeaBeat(episode, 3, branch);
     },
     [
       applyChoiceConsequences,
@@ -4034,6 +4093,7 @@ export default function App() {
       incrementMission,
       purchasedEpisodes,
       relationships,
+      triggerMansionTeaBeat,
       unlockAchievement,
     ]
   );
@@ -4616,6 +4676,8 @@ export default function App() {
       showPlayerChatModal ||
       showSocialFeed ||
       showSocialNetwork ||
+      showMansionTeaPhone ||
+      Boolean(activeMansionTeaCall) ||
       Boolean(elimConfModalTab) ||
       showAudioControls ||
       showHelpCenter ||
@@ -4648,6 +4710,8 @@ export default function App() {
     showPlayerChatModal,
     showSocialFeed,
     showSocialNetwork,
+    showMansionTeaPhone,
+    activeMansionTeaCall,
     elimConfModalTab,
     showAudioControls,
     showHelpCenter,
@@ -4664,6 +4728,32 @@ export default function App() {
     showLegalAgreementViewer,
   ]);
 
+  // Subtle opening Mansion Tea group-chat notification banner once the player enters an active episode
+  useEffect(() => {
+    if (isAnyOverlayOpen || mansionTeaIntroNotifiedRef.current) return;
+    const firstUnreadThread = mansionTeaStateRef.current.threads.find(
+      (t) => t.unreadCount > 0
+    );
+    if (!firstUnreadThread) return;
+    const timer = window.setTimeout(() => {
+      if (isFeedObscuredRef.current || mansionTeaIntroNotifiedRef.current) return;
+      mansionTeaIntroNotifiedRef.current = true;
+      const latestMsg =
+        firstUnreadThread.pendingIncomingQueue[0] ||
+        firstUnreadThread.messages[firstUnreadThread.messages.length - 1];
+      showMansionTeaLiveBanner({
+        id: `mt_intro_${Date.now()}`,
+        kind: 'text',
+        title: `${firstUnreadThread.title} • ${firstUnreadThread.unreadCount} new messages`,
+        subtitle: latestMsg?.text || 'Tap to read the mansion group chat',
+        avatarCharacterId: firstUnreadThread.participantIds[0] || 'kiki',
+        threadId: firstUnreadThread.id,
+        createdAt: Date.now(),
+      });
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [isAnyOverlayOpen, showMansionTeaLiveBanner]);
+
   // Automatic Episode 1 Mansion Entrance safety net:
   // If the player resumes/reloads or lands on Episode 1 of a new season with a saved locked New Girl
   // whose premiere entrance has not played yet, automatically spawn her arrival scene before Ep 1 begins.
@@ -4675,6 +4765,8 @@ export default function App() {
       showPlayerChatModal ||
       showSocialFeed ||
       showSocialNetwork ||
+      showMansionTeaPhone ||
+      Boolean(activeMansionTeaCall) ||
       elimConfModalTab ||
       playingCustomConfession ||
       auditionsModalState ||
@@ -5221,8 +5313,8 @@ export default function App() {
     setSocialPosts(INITIAL_SOCIAL_POSTS);
     setUserConfessions([]);
     setDailyMissions(createDefaultDailyMissionsState());
-    setUnlockedSeasons(hasFullGame ? [...ALL_SEASON_NUMBERS] : [1]);
-    setPurchasedEpisodes(hasFullGame ? getFreeEpisodeIds() : [...SEASON_1_FREE_EPISODE_IDS]);
+    setUnlockedSeasons(hasFullGame ? [...ALL_SEASON_NUMBERS] : [1, 2]);
+    setPurchasedEpisodes(hasFullGame ? getFreeEpisodeIds() : [...FREE_TRIAL_EPISODE_IDS]);
     seasonCastingLedgerRef.current = {};
     setSeasonCastingLedger({});
     setSeasonReplacements({});
@@ -5437,7 +5529,7 @@ export default function App() {
       if (!checkEpisodeUnlockedLive(ep.id)) {
         audioEngine.stopSpeech();
         setNetworkNotice(
-          'Season 1 (Episodes 1–12) is free! Unlock the Full Game ($9.99) to play Seasons 2–25.'
+          'First 2 Seasons (Seasons 1 & 2) are free! Unlock the Full Game ($9.99) to play Seasons 3–25.'
         );
         setShowStripeStore(true);
         return;
@@ -5561,94 +5653,6 @@ export default function App() {
 
   // Story cutscenes are driven strictly by the single-source-of-truth sequential beatIndex timeline
   // inside StoryProgressionContext so they can NEVER accidentally re-trigger or reset beatIndex.
-
-  // Immediately pre-fetch & decode Episode 1's opening Narrator line (Line 0) as soon as the Title Screen
-  // or Episode Selection Menu loads so clicking "Start New Game" / selecting Ep 1 plays with 0-second silence!
-  useEffect(() => {
-    const isMenuOrTitleActive =
-      showHomeScreen || showHomeMenu || hubDrawerTab === 'episodes';
-    if (!isMenuOrTitleActive) return;
-
-    const relSnapshot = relationshipsRef.current;
-    const preloadEpisodeOpeningLine = (ep: EpisodeData | undefined) => {
-      const openingBeat = ep?.openingBeats?.[0];
-      if (!openingBeat || !openingBeat.text.trim()) return;
-      const girl = CAST_ROSTER[openingBeat.speakerId];
-      const rel = relSnapshot[openingBeat.speakerId];
-      const vp =
-        openingBeat.speakerId === 'narrator'
-          ? VOICE_PROFILES.voice_narrator_broadcast
-          : VOICE_PROFILES[rel?.voiceProfileId] ||
-            (girl?.voiceProfileId && VOICE_PROFILES[girl.voiceProfileId]) ||
-            VOICE_PROFILES.voice_the_boss_f;
-      let textToWarm = openingBeat.text;
-      if (
-        openingBeat.continuityHook &&
-        continuityDb.betrayedCharacterIds.includes(openingBeat.continuityHook.targetCharacterId)
-      ) {
-        textToWarm = openingBeat.continuityHook.overrideText;
-      } else if (
-        openingBeat.memoryCondition &&
-        playerChoices[openingBeat.memoryCondition.choiceKey] ===
-          openingBeat.memoryCondition.expectedOption
-      ) {
-        textToWarm = openingBeat.memoryCondition.overrideText;
-      }
-      audioEngine.prefetchCharacterLine({
-        speakerId: openingBeat.speakerId,
-        text: textToWarm,
-        voiceProfile: vp,
-        voiceDirection: openingBeat.voiceDirection,
-        emotion: openingBeat.emotion,
-        gesture: openingBeat.gesture,
-        isConfessional: Boolean(openingBeat.isConfessional),
-        highPriority: true,
-        immediate: true,
-      });
-    };
-
-    const season1Ep1 = getEpisodesBySeason(1)[0];
-    preloadEpisodeOpeningLine(season1Ep1);
-
-    const activeSeasonEp1 = activeSeasonEpisodes[0];
-    if (activeSeasonEp1 && activeSeasonEp1.id !== season1Ep1?.id) {
-      preloadEpisodeOpeningLine(activeSeasonEp1);
-    }
-  }, [
-    showHomeScreen,
-    showHomeMenu,
-    hubDrawerTab,
-    activeSeasonEpisodes,
-    continuityDb.betrayedCharacterIds,
-    playerChoices,
-  ]);
-
-  // Quietly pre-warm Cutscene 1 opening narrator line while on the Home Screen (or before first play)
-  // so the narrator starts speaking instantaneously (<50ms) the moment the cutscene opens.
-  useEffect(() => {
-    if (activeCutsceneModal.open) return undefined;
-    const targetCutscene = CUTSCENE_MAP.cutscene_1_introduction;
-    const openingBeat = targetCutscene?.beats?.[0];
-    if (!openingBeat || !openingBeat.text.trim()) return undefined;
-    const shouldPrewarmIntro =
-      showHomeScreen || !cutsceneProgress.watchedIds.includes('cutscene_1_introduction');
-    if (!shouldPrewarmIntro) return undefined;
-
-    const timerId = window.setTimeout(() => {
-      const meta = CUTSCENE_CAST_META[openingBeat.speakerKey] || CUTSCENE_CAST_META.narrator;
-      audioEngine.prefetchCharacterLine({
-        speakerId: meta.rigCharacterId,
-        text: openingBeat.text,
-        voiceProfile: meta.voiceProfile,
-        voiceDirection:
-          openingBeat.stageDirection ||
-          `${meta.displayName} speaking naturally in ${targetCutscene.title}`,
-        highPriority: true,
-      });
-    }, 650);
-
-    return () => window.clearTimeout(timerId);
-  }, [activeCutsceneModal.open, cutsceneProgress.watchedIds, showHomeScreen]);
 
   const homeResumeEpisode = useMemo(() => {
     const activeEp = allReels[activeReelIndex]?.episode;
@@ -5895,6 +5899,30 @@ export default function App() {
             type="button"
             onClick={() => {
               handleUnlockAudio();
+              soundEngine.playDialogueAdvance();
+              setMansionTeaTab('feed');
+              setMansionTeaThreadId(null);
+              setActiveMansionTeaBanner(null);
+              setShowMansionTeaPhone(true);
+            }}
+            title="Mansion Tea — Smartphone Feed, Live Texts, Player Calls & Split-Screen Dual Calls"
+            aria-label="Open Mansion Tea Smartphone"
+            className="flex relative min-h-[38px] sm:min-h-[36px] px-2 sm:px-2.5 rounded-lg bg-gradient-to-r from-[#28103a] via-[#1c0c2b] to-[#2e0f35] hover:from-[#36164e] hover:to-[#3f1448] border border-rose-400/55 text-[11px] font-extrabold text-rose-200 items-center gap-1.5 whitespace-nowrap shrink-0 shadow-[0_0_12px_rgba(244,63,94,0.22)] transition-all"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span className="hidden sm:inline">Mansion Tea</span>
+            <span className="sm:hidden">Tea</span>
+            {mansionTeaUnreadCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[9.5px] font-black font-mono-num flex items-center justify-center ring-2 ring-[#0b0712] shadow-md">
+                {mansionTeaUnreadCount > 9 ? '9+' : mansionTeaUnreadCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              handleUnlockAudio();
               audioEngine.stopSpeech();
               setShowAfterDarkHub(true);
             }}
@@ -5913,24 +5941,51 @@ export default function App() {
 
           <button
             type="button"
-            onClick={handleToggleAutoPlay}
-            title={
-              autoPlayEnabled
-                ? 'Auto Play: ON (Episodes and dialogue advance automatically) — Click to Pause'
-                : 'Auto Play: OFF (Manual pace — click Next Line when ready) — Click to Enable'
-            }
-            className={`min-h-[38px] sm:min-h-[36px] px-1.5 sm:px-2.5 rounded-lg border text-[10.5px] sm:text-[11px] font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-all whitespace-nowrap shrink-0 ${
-              autoPlayEnabled
-                ? 'bg-emerald-600/30 border-emerald-400/80 text-emerald-300'
-                : 'bg-[#161022]/90 hover:bg-[#231936] border-white/20 text-slate-300 hover:text-white'
+            onClick={(e) => {
+              e.stopPropagation();
+              handleToggleMute();
+            }}
+            aria-label={isMuted ? 'Unmute Sound Effects' : 'Mute Sound Effects'}
+            title={isMuted ? 'SFX Muted — Click to Unmute' : 'SFX On — Click to Mute'}
+            className={`min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-0 px-2 rounded-lg inline-flex items-center justify-center gap-1 border text-[11px] font-extrabold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              isMuted
+                ? 'bg-rose-500/20 border-rose-400/60 text-rose-300 hover:text-white'
+                : 'bg-[#161022]/90 hover:bg-[#231936] border-emerald-400/45 text-emerald-300 hover:text-white'
             }`}
           >
-            {autoPlayEnabled ? (
-              <Play className="w-3.5 h-3.5 fill-emerald-400 text-emerald-400 shrink-0" />
+            {isMuted ? (
+              <VolumeX className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
             ) : (
-              <Pause className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <Volume2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
             )}
-            <span>{autoPlayEnabled ? 'Auto' : 'Hold'}</span>
+            <span className="hidden lg:inline">{isMuted ? 'Muted' : 'SFX'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleToggleBackgroundMusic();
+            }}
+            aria-label={musicMuted ? 'Unmute Background Music' : 'Mute Background Music'}
+            title={
+              musicMuted
+                ? 'Background Music Muted — Click to Unmute'
+                : `Background Music On (${backgroundMusicEngine.getZoneDisplayLabel()}) — Click to Mute`
+            }
+            className={`relative min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-[36px] px-2 rounded-lg inline-flex items-center justify-center border text-[11px] font-extrabold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              musicMuted
+                ? 'bg-rose-500/20 border-rose-400/60 text-rose-300 hover:text-white'
+                : 'bg-[#161022]/90 hover:bg-[#231936] border-[#f472b6]/50 text-[#f472b6] hover:text-white'
+            }`}
+          >
+            <Music className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+            {musicMuted && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute w-5 h-[2px] bg-rose-400 rotate-45 rounded-full"
+              />
+            )}
           </button>
 
           <button
@@ -6217,8 +6272,6 @@ export default function App() {
               onOpenEliminationOrConfessional={(tab) => setElimConfModalTab(tab)}
               onToggleMute={handleToggleMute}
               onToggleSubtitles={() => setSubtitlesEnabled((s) => !s)}
-              autoPlay={autoPlayEnabled}
-              onToggleAutoPlay={handleToggleAutoPlay}
               replayTrigger={reelReplayTokens[reel.id] || 0}
               activeSeason={activeSeason}
               onOpenShareModal={() => {
@@ -6283,7 +6336,6 @@ export default function App() {
             completedEpisodes={completedEpisodes}
             hasStartedProgress={hasStartedProgress}
             relationships={relationships}
-            autoPlayEnabled={autoPlayEnabled}
             isMuted={isMuted}
             subtitlesEnabled={subtitlesEnabled}
             onPlayShow={handleResumeGame}
@@ -6356,7 +6408,6 @@ export default function App() {
               handleUnlockAudio();
               triggerMansionEntrance();
             }}
-            onToggleAutoPlay={handleToggleAutoPlay}
             onToggleMute={handleToggleMute}
             onToggleSubtitles={() => setSubtitlesEnabled((s) => !s)}
             onSelectSeason={(seasonNum) => {
@@ -6377,16 +6428,6 @@ export default function App() {
               audioEngine.stopSpeech();
               setShowLegalAgreementViewer(true);
             }}
-            onOpenCinematicCutscenes={() => {
-              handleUnlockAudio();
-              openCutsceneWithProgressSave({
-                cutsceneId: 'cutscene_1_introduction',
-                startInTheaterPicker: true,
-                autoCloseOnFinish: false,
-                triggerContext: 'mid_episode',
-              });
-            }}
-            watchedCutscenesCount={cutsceneProgress.watchedIds.length}
             onOpenBaddiesAfterDark={() => {
               handleUnlockAudio();
               audioEngine.stopSpeech();
@@ -6457,7 +6498,6 @@ export default function App() {
         isOpen={showHomeMenu}
         activeSeason={activeSeason}
         activeSeasonMeta={activeSeasonMeta}
-        autoPlayEnabled={autoPlayEnabled}
         isMuted={isMuted}
         subtitlesEnabled={subtitlesEnabled}
         onClose={() => setShowHomeMenu(false)}
@@ -6516,16 +6556,6 @@ export default function App() {
           setShowSocialNetwork(true);
         }}
         socialNetworkUnreadCount={socialNetworkUnreadCount}
-        onOpenCinematicCutscenes={() => {
-          handleUnlockAudio();
-          openCutsceneWithProgressSave({
-            cutsceneId: 'cutscene_1_introduction',
-            startInTheaterPicker: true,
-            autoCloseOnFinish: false,
-            triggerContext: 'mid_episode',
-          });
-        }}
-        watchedCutscenesCount={cutsceneProgress.watchedIds.length}
         onOpenBaddiesAfterDark={() => {
           handleUnlockAudio();
           audioEngine.stopSpeech();
@@ -6561,7 +6591,6 @@ export default function App() {
           triggerMansionEntrance();
         }}
         onOpenAudioSettings={() => setShowAudioControls(true)}
-        onToggleAutoPlay={handleToggleAutoPlay}
         onToggleMute={handleToggleMute}
         onToggleSubtitles={() => setSubtitlesEnabled((s) => !s)}
         onOpenShare={() => {
@@ -6747,8 +6776,6 @@ export default function App() {
           speakingSpeakerId={speakingSpeakerId}
           subtitlesEnabled={subtitlesEnabled}
           isMuted={isMuted}
-          autoPlay={autoPlayEnabled}
-          onToggleAutoPlay={handleToggleAutoPlay}
           onToggleSubtitles={() => setSubtitlesEnabled((s) => !s)}
           onToggleMute={handleToggleMute}
           onTriggerShake={() => {}}
@@ -6814,7 +6841,7 @@ export default function App() {
         <CinematicHouseEntranceModal
           entranceData={activeHouseEntrance}
           relationships={relationships}
-          autoContinue={autoPlayEnabled}
+          autoContinue={false}
           onEnterHouse={() => {
             if (!activeHouseEntrance.isMidSeasonReplacement) {
               markSeasonEntrancePlayed(activeHouseEntrance.seasonNumber);
@@ -6876,7 +6903,6 @@ export default function App() {
             bgmVolume={bgmVolumeVal}
             sfxVolume={sfxVolumeVal}
             subtitlesEnabled={subtitlesEnabled}
-            autoPlayEnabled={autoPlayEnabled}
             onToggleMasterMute={handleToggleMute}
             onToggleVoicesEnabled={() => {
               handleUnlockAudio();
@@ -6902,7 +6928,6 @@ export default function App() {
               if (val > 0 && !musicSfxEnabled) setMusicSfxEnabled(true);
             }}
             onToggleSubtitles={() => setSubtitlesEnabled((s) => !s)}
-            onToggleAutoPlay={handleToggleAutoPlay}
             saveSnapshot={{
               activeSeason,
               currentEpisodeId: currentEpId,
@@ -7119,16 +7144,11 @@ export default function App() {
         onClose={() => setShowLegalAgreementViewer(false)}
       />
 
-      {/* Additive Cinematic Story Cutscene System (All 6 3D Animated Story Sequences) */}
-      {activeCutsceneModal.open && (
+      {/* Story-Triggered Cinematic Cutscene Playback (Strictly Enforced at Episode Checkpoints) */}
+      {activeCutsceneModal.open && cutsceneReturnPlanRef.current !== null && (
         <CinematicCutscenePlayerModal
           isOpen={activeCutsceneModal.open}
           initialCutsceneId={activeCutsceneModal.cutsceneId}
-          startInTheaterPicker={Boolean(activeCutsceneModal.startInTheaterPicker)}
-          autoCloseOnFinish={Boolean(activeCutsceneModal.autoCloseOnFinish)}
-          watchedCutsceneIds={cutsceneProgress.watchedIds}
-          savedCutscene3Choice={cutsceneProgress.cutscene3Choice}
-          carmenRelationshipScore={cutsceneProgress.carmenRelationshipScore}
           cinematicCameraMode={cutsceneProgress.cinematicCameraMode}
           subtitlesEnabled={subtitlesEnabled}
           isMuted={isMuted}
@@ -7268,6 +7288,40 @@ export default function App() {
           }}
         />
       )}
+
+      {/* Mansion Tea Interactive Smartphone, Live Text Banners, Player Calls & Dual Calls */}
+      <MansionTeaPhoneOverlay
+        isOpen={showMansionTeaPhone}
+        initialTab={mansionTeaTab}
+        initialThreadId={mansionTeaThreadId}
+        state={mansionTeaState}
+        setState={setMansionTeaState}
+        activeBanner={showHomeScreen || needsLegalGate ? null : activeMansionTeaBanner}
+        onDismissBanner={() => setActiveMansionTeaBanner(null)}
+        onOpenFromBanner={(tab, threadId) => {
+          handleUnlockAudio();
+          setMansionTeaTab(tab);
+          setMansionTeaThreadId(threadId || null);
+          setActiveMansionTeaBanner(null);
+          setShowMansionTeaPhone(true);
+        }}
+        activeCall={showHomeScreen || needsLegalGate ? null : activeMansionTeaCall}
+        onUpdateActiveCall={(nextCall) => setActiveMansionTeaCall(nextCall)}
+        onStartCall={(call) => {
+          handleUnlockAudio();
+          setShowMansionTeaPhone(false);
+          setActiveMansionTeaCall(call);
+        }}
+        onClose={() => setShowMansionTeaPhone(false)}
+        onApplyImpact={handleApplyMansionTeaImpact}
+        relationships={relationships}
+        activeSeason={activeSeason}
+        currentEpisode={
+          (allReels[activeReelIndex]?.mode === 'episode'
+            ? allReels[activeReelIndex].episode
+            : activeSeasonEpisodes[0]) || null
+        }
+      />
 
       {/* Non-Intrusive Offline Connectivity Indicator */}
       <OfflineIndicator />

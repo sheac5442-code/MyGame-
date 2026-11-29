@@ -61,9 +61,9 @@ const FALLBACK_PRODUCTS: StripeProductMeta[] = [
   {
     id: 'b2b_full_game_no_ads',
     name: 'Full Game Unlock',
-    tagline: 'Season 1 (Ep 1–12) Free · Unlock All 25 Seasons & 300 Episodes',
+    tagline: 'First 2 Seasons Free (Seasons 1–2) · Unlock All 25 Seasons & 300 Episodes',
     description:
-      'Season 1 (Episodes 1–12) is free to play. Unlock the full game across all 25 seasons and 300 episodes, Executive Producer VIP badge, and all Designer Wardrobe outfits with a single one-time purchase.',
+      'First 2 Seasons (Seasons 1 & 2 · 24 episodes) are free to play. Unlock Seasons 3–25 across all 25 seasons and 300 episodes, Executive Producer VIP badge, and all Designer Wardrobe outfits with a single one-time purchase.',
     priceDisplay: '$9.99',
     unitAmountCents: 999,
     grantsAdFree: true,
@@ -342,7 +342,7 @@ export const StripeStoreModal: React.FC<StripeStoreModalProps> = ({
                 Baddies to Boardrooms · Official Store
               </h2>
               <p className="text-[11px] sm:text-xs text-amber-300/90 font-semibold truncate">
-                Season 1 (Ep 1–12) Free · Secure One-Time Unlocks via Stripe
+                First 2 Seasons Free · Secure One-Time Unlocks via Stripe
               </p>
             </div>
           </div>
@@ -366,7 +366,7 @@ export const StripeStoreModal: React.FC<StripeStoreModalProps> = ({
               <span>
                 {hasFullGameOwned
                   ? `Full Game Active · Main Story Progress: ${mainCompletedCount}/${totalMainEpisodes} Episodes`
-                  : 'Season 1 (Episodes 1–12) is free. Unlock all 25 seasons below.'}
+                  : 'First 2 Seasons Free (Seasons 1 & 2) — Unlock Full Game for $9.99 below.'}
               </span>
             </div>
 
@@ -522,11 +522,11 @@ export const StripeStoreModal: React.FC<StripeStoreModalProps> = ({
                       <ul className="space-y-1.5 pt-1 text-xs text-slate-200">
                         <li className="flex items-center gap-2">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          <span>Season 1 (Episodes 1–12) always free to try</span>
+                          <span>First 2 Seasons (Seasons 1 &amp; 2 · 24 episodes) always free to try</span>
                         </li>
                         <li className="flex items-center gap-2">
                           <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                          <span>Unlocks Seasons 2–25 (all 300 episodes) instantly</span>
+                          <span>Unlocks Seasons 3–25 (all 300 episodes) instantly</span>
                         </li>
                         <li className="flex items-center gap-2">
                           <Sparkles className="w-3.5 h-3.5 text-[#f472b6] shrink-0" />

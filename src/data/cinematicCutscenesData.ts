@@ -10,12 +10,32 @@ import { ILLUSTRATED_2D_SPRITES } from './illustratedCharacterSprites';
 import { readProtectedStorage, writeProtectedStorage } from '../utils/secureSaveStorage';
 import { CutsceneMusicMood, CutsceneSfxCue } from '../services/cutsceneMusicEngine';
 import { CharacterId, EmotionState, GestureState, VoiceProfile } from '../types/game';
+import { buildAllSeriesCutscenes } from './seriesCutscenesChoreography';
 
-export type CutsceneId =
+export type CoreCutsceneId =
   | 'cutscene_1_introduction'
   | 'cutscene_2_board_meeting'
   | 'cutscene_6_season_finale'
   | 'cutscene_86_stage_300_eternal_crown';
+
+export type CutsceneId = CoreCutsceneId | `series_cs_${string}`;
+
+export type CutsceneTvCameraMove =
+  | 'wide_establish'
+  | 'slow_push_in'
+  | 'whip_pan_left'
+  | 'whip_pan_right'
+  | 'handheld_shake'
+  | 'split_screen';
+
+export type CutsceneLightingGrade =
+  | 'golden_hour'
+  | 'cool_tension'
+  | 'flashbulbs'
+  | 'crimson_clash'
+  | 'velvet_glam'
+  | 'noir_shadow'
+  | 'none';
 
 export type CutsceneEnvironmentId =
   | 'city_sunrise'
@@ -127,7 +147,8 @@ export type CutsceneStageActorSpeakerKey =
   | 'camille'
   | 'kory'
   | 'monae'
-  | 'zora';
+  | 'zora'
+  | (string & {});
 
 export type CutsceneSpeakerKey =
   | CutsceneStageActorSpeakerKey
@@ -270,6 +291,12 @@ export interface CutsceneBeat {
   /** Pause timing in ms for cinematic rhythm */
   pauseBeforeMs?: number;
   pauseAfterMs?: number;
+  /** TV-series dynamic multi-shot camera choreography */
+  cameraMove?: CutsceneTvCameraMove;
+  /** TV-series dramatic lighting & color-grade tint */
+  lightingGrade?: CutsceneLightingGrade;
+  /** Split-screen tension face-off pair [leftSpeakerKey, rightSpeakerKey] */
+  splitScreenActors?: [string, string];
   /** Visible animated 3D women on stage */
   actors: CutsceneStageActor[];
   /** Optional interactive choice prompt triggered immediately after this beat completes */
@@ -290,7 +317,13 @@ export interface CinematicCutsceneDefinition {
   locationLabel: string;
   /** Automatic story trigger rule — never replaces any playable episode */
   autoTriggerLabel: string;
+  seasonNumber?: number;
+  episodeId?: number;
+  /** Reuses existing VENUES[venueId].backgroundUrl without duplicating image assets */
+  venueBackgroundUrl?: string;
   triggerBeforeEpisodeId?: number;
+  triggerAfterAct1EpisodeId?: number;
+  triggerAfterAct2EpisodeId?: number;
   triggerAfterEpisodeId?: number;
   triggerOnNewGame?: boolean;
   hasInteractiveChoice?: boolean;
@@ -673,7 +706,53 @@ export const CUTSCENE_CAST_META: Record<CutsceneSpeakerKey, CutsceneActorMeta> =
     },
     {} as Record<string, CutsceneActorMeta>
   ),
-} as Record<CutsceneSpeakerKey, CutsceneActorMeta>;
+} as Record<string, CutsceneActorMeta>;
+
+// Register every remaining CAST_ROSTER character seamlessly into CUTSCENE_CAST_META
+// so all 25 seasons of TV-series cutscenes reuse existing sprites with zero missing speakers.
+Object.entries(CAST_ROSTER).forEach(([cid, member]) => {
+  if (!member) return;
+  if (cid === 'amara' || cid in CUTSCENE_CAST_META) return;
+  const fallbackVoiceKey =
+    member.voiceProfileId ||
+    (member.sex === 'male' ? 'voice_the_boss_m' : 'voice_the_boss_f');
+  CUTSCENE_CAST_META[cid] = {
+    speakerKey: cid,
+    displayName: member.name || cid.charAt(0).toUpperCase() + cid.slice(1),
+    rigCharacterId: cid as CharacterId,
+    spriteUrl:
+      (ILLUSTRATED_2D_SPRITES as Record<string, string | undefined>)[cid] || member.portraitUrl,
+    accentHex: member.accentColor || '#ec4899',
+    roleTag: member.moniker || 'Featured Cast',
+    voiceProfile: resolveVoiceOrFallback(cid, fallbackVoiceKey),
+  };
+});
+
+export function resolveCutsceneActorMeta(speakerKey: string | undefined): CutsceneActorMeta {
+  if (!speakerKey) return CUTSCENE_CAST_META.narrator;
+  const normalized = speakerKey.toLowerCase();
+  if (normalized === 'amara') return CUTSCENE_CAST_META.nylah;
+  if (normalized === 'shea' || normalized === 'tyshea') return CUTSCENE_CAST_META.monique;
+  if (CUTSCENE_CAST_META[normalized]) return CUTSCENE_CAST_META[normalized];
+  const roster = CAST_ROSTER[normalized as CharacterId];
+  if (roster) {
+    return {
+      speakerKey: normalized,
+      displayName: roster.name,
+      rigCharacterId: normalized as CharacterId,
+      spriteUrl:
+        (ILLUSTRATED_2D_SPRITES as Record<string, string | undefined>)[normalized] ||
+        roster.portraitUrl,
+      accentHex: roster.accentColor || '#ec4899',
+      roleTag: roster.moniker || 'Featured Cast',
+      voiceProfile: resolveVoiceOrFallback(
+        normalized,
+        roster.sex === 'male' ? 'voice_the_boss_m' : 'voice_the_boss_f'
+      ),
+    };
+  }
+  return CUTSCENE_CAST_META.narrator;
+}
 
 // Helper to build a full 7-woman ensemble around a scene cleanly
 function buildSevenWomanEnsemble(
@@ -1660,15 +1739,19 @@ export const CINEMATIC_CUTSCENES: CinematicCutsceneDefinition[] = [
       },
     ],
   },
+  // =========================================================================
+  // LIGHTWEIGHT TV-SERIES CUTSCENES (#5 ONWARD · ALL 25 SEASONS / 300 EPISODES)
+  // =========================================================================
+  ...buildAllSeriesCutscenes(),
 ];
 
-export const CUTSCENE_MAP: Record<CutsceneId, CinematicCutsceneDefinition> =
+export const CUTSCENE_MAP: Record<string, CinematicCutsceneDefinition> =
   CINEMATIC_CUTSCENES.reduce(
     (acc, cs) => {
       acc[cs.id] = cs;
       return acc;
     },
-    {} as Record<CutsceneId, CinematicCutsceneDefinition>
+    {} as Record<string, CinematicCutsceneDefinition>
   );
 
 // Dedicated additive persistence keys (never overwrites existing game save progress)

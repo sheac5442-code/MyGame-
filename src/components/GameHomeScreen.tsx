@@ -4,7 +4,6 @@ import {
   Award,
   CalendarCheck,
   ChevronRight,
-  Clapperboard,
   Copyright,
   CreditCard,
   Crown,
@@ -38,7 +37,6 @@ import {
   X,
 } from 'lucide-react';
 import { CAST_ROSTER } from '../data/charactersAndVoices';
-import { CINEMATIC_CUTSCENES } from '../data/cinematicCutscenesData';
 import { getEpisodesBySeason } from '../data/episodes';
 import { GENERATIONS_CATALOG, SEASONS_CATALOG } from '../data/franchiseCatalog';
 import { audioEngine } from '../services/audioAndVoice';
@@ -60,7 +58,6 @@ interface GameHomeScreenProps {
   completedEpisodes: number[];
   hasStartedProgress?: boolean;
   relationships: Record<CharacterId, CharacterRelationshipState>;
-  autoPlayEnabled: boolean;
   isMuted: boolean;
   subtitlesEnabled: boolean;
   onPlayShow: () => void;
@@ -80,7 +77,6 @@ interface GameHomeScreenProps {
   onOpenHelpCenter?: () => void;
   onTriggerFight: () => void;
   onTriggerEntrance: () => void;
-  onToggleAutoPlay: () => void;
   onToggleMute: () => void;
   onToggleSubtitles: () => void;
   onSelectSeason: (seasonNumber: number) => void;
@@ -89,8 +85,6 @@ interface GameHomeScreenProps {
   onOpenVipStore?: () => void;
   isVip?: boolean;
   onOpenLegalAgreement?: () => void;
-  onOpenCinematicCutscenes?: () => void;
-  watchedCutscenesCount?: number;
   onOpenBaddiesAfterDark?: () => void;
   afterDarkNewCount?: number;
   onOpenBehindTheScenes?: () => void;
@@ -114,7 +108,6 @@ export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
   completedEpisodes,
   hasStartedProgress = true,
   relationships,
-  autoPlayEnabled,
   isMuted,
   subtitlesEnabled,
   onPlayShow,
@@ -134,7 +127,6 @@ export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
   onOpenHelpCenter,
   onTriggerFight,
   onTriggerEntrance,
-  onToggleAutoPlay,
   onToggleMute,
   onToggleSubtitles,
   onSelectSeason,
@@ -143,8 +135,6 @@ export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
   onOpenVipStore,
   isVip = false,
   onOpenLegalAgreement,
-  onOpenCinematicCutscenes,
-  watchedCutscenesCount = 0,
   onOpenBaddiesAfterDark,
   afterDarkNewCount = 0,
   onOpenBehindTheScenes,
@@ -289,21 +279,6 @@ export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
                         {dailyStreakDays}D
                       </span>
                     ) : null}
-                  </button>
-                )}
-
-                {/* 2A. Cinematic Story Cutscenes (All 86 Animated Sequences across 25 Seasons) */}
-                {onOpenCinematicCutscenes && (
-                  <button
-                    type="button"
-                    onClick={onOpenCinematicCutscenes}
-                    className="min-h-[44px] px-5 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600/35 via-[#ec4899]/25 to-amber-500/25 hover:from-indigo-500/45 hover:via-[#ec4899]/40 hover:to-amber-500/40 border border-indigo-400/55 text-white font-display font-black text-sm tracking-wide flex items-center gap-2 hover:scale-[1.02] active:scale-95 transition-all shadow-lg"
-                    title={`Watch or replay all ${CINEMATIC_CUTSCENES.length} animated 3D Cinematic Story Cutscenes across 25 seasons`}
-                  >
-                    <Clapperboard className="w-4 h-4 text-amber-300" />
-                    <span>
-                      CINEMATIC CUTSCENES ({watchedCutscenesCount}/{CINEMATIC_CUTSCENES.length})
-                    </span>
                   </button>
                 )}
 
@@ -469,26 +444,11 @@ export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
                 <span>{isVip ? 'Full Access Active' : 'Show Controls'}</span>
                 <span className="text-emerald-400 font-bold flex items-center gap-1">
                   <Crown className="w-3.5 h-3.5 text-amber-300" />{' '}
-                  {isVip ? 'Full Game Active' : 'Season 1 (Ep 1–12) Free'}
+                  {isVip ? 'Full Game Active' : 'First 2 Seasons Free'}
                 </span>
               </div>
 
               <div className="pt-2 border-t border-white/10 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Auto Play:</span>
-                  <button
-                    type="button"
-                    onClick={onToggleAutoPlay}
-                    className={`px-2 py-0.5 rounded text-[11px] font-bold border transition-colors ${
-                      autoPlayEnabled
-                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                        : 'bg-white/10 border-white/15 text-slate-300'
-                    }`}
-                  >
-                    {autoPlayEnabled ? 'ENABLED (Auto Pace)' : 'DISABLED (Manual)'}
-                  </button>
-                </div>
-
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-400">Dialogue Audio:</span>
                   <button

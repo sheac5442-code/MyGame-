@@ -1,22 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
-  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Clapperboard,
-  Film,
   Pause,
   Play,
   RotateCcw,
   SkipForward,
   Smartphone,
   Subtitles,
-  Tv,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
 import {
   CINEMATIC_CUTSCENES,
@@ -27,7 +22,9 @@ import {
   CutsceneBeat,
   CutsceneChoiceOption,
   CutsceneId,
+  CutsceneLightingGrade,
   CutsceneStageActor,
+  resolveCutsceneActorMeta,
 } from '../data/cinematicCutscenesData';
 import { audioEngine, MouthViseme } from '../services/audioAndVoice';
 import { getRiggedCharacterAsset } from '../services/characterRigEngine';
@@ -35,18 +32,12 @@ import { cutsceneMusicEngine } from '../services/cutsceneMusicEngine';
 import { CharacterId } from '../types/game';
 import { UNIFIED_POST_SPEECH_PAUSE_MS, useActiveAudioRefs } from '../utils/dialoguePlaybackGate';
 import { AnimatedCastCharacter } from './AnimatedCastCharacter';
+import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
 import { CinematicCutscene3DStage } from './CinematicCutscene3DStage';
 
 interface CinematicCutscenePlayerModalProps {
   isOpen: boolean;
   initialCutsceneId: CutsceneId;
-  /** Open directly into the 6-cutscene theater selector or jump straight into playback */
-  startInTheaterPicker?: boolean;
-  /** When auto-triggered during gameplay, automatically close overlay on final beat to resume episode seamlessly */
-  autoCloseOnFinish?: boolean;
-  watchedCutsceneIds: CutsceneId[];
-  savedCutscene3Choice: 'A' | 'B' | 'C' | null;
-  carmenRelationshipScore: number;
   cinematicCameraMode: boolean;
   subtitlesEnabled: boolean;
   isMuted: boolean;
@@ -75,11 +66,6 @@ const MOTION_CLASS_MAP: Record<CutsceneActorMotion, string> = {
 export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModalProps> = ({
   isOpen,
   initialCutsceneId,
-  startInTheaterPicker = false,
-  autoCloseOnFinish = false,
-  watchedCutsceneIds,
-  savedCutscene3Choice,
-  carmenRelationshipScore,
   cinematicCameraMode,
   subtitlesEnabled,
   isMuted,
@@ -92,10 +78,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
 }) => {
   useActiveAudioRefs();
   const [activeCutsceneId, setActiveCutsceneId] = useState<CutsceneId>(initialCutsceneId);
-  const [showTheaterPicker, setShowTheaterPicker] = useState<boolean>(startInTheaterPicker);
-  const [isManualReplaySession, setIsManualReplaySession] = useState<boolean>(
-    startInTheaterPicker || !autoCloseOnFinish
-  );
   const [isCutsceneSynced, setIsCutsceneSynced] = useState<boolean>(false);
   const [beatIndex, setBeatIndex] = useState<number>(0);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -123,8 +105,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
   const timersRef = useRef<number[]>([]);
   const isPausedRef = useRef<boolean>(false);
   isPausedRef.current = isPaused;
-  const shouldAutoCloseRef = useRef<boolean>(false);
-  shouldAutoCloseRef.current = Boolean(autoCloseOnFinish && !isManualReplaySession);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const onMarkCutsceneWatchedRef = useRef(onMarkCutsceneWatched);
@@ -133,7 +113,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
   // Continuously measure exact bottom subtitle + control dock height so full-body cast boots
   // always stand cleanly above the dock with zero knee/ankle overlap on every screen size.
   useEffect(() => {
-    if (!isOpen || showTheaterPicker || cutsceneFinished || awaitingChoice) {
+    if (!isOpen || cutsceneFinished || awaitingChoice) {
       setDockHeightPx(0);
       return;
     }
@@ -151,7 +131,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     }
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [isOpen, showTheaterPicker, cutsceneFinished, awaitingChoice, subtitlesEnabled, dockCollapsed, beatIndex]);
+  }, [isOpen, cutsceneFinished, awaitingChoice, subtitlesEnabled, dockCollapsed, beatIndex]);
 
   const clearTimers = useCallback(() => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
@@ -161,7 +141,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
   const prefetchCutsceneBeat = useCallback(
     (targetBeat: CutsceneBeat | undefined, title: string, highPriority = false) => {
       if (!targetBeat || !targetBeat.text.trim() || targetBeat.speakerKey === 'title_card') return;
-      const meta = CUTSCENE_CAST_META[targetBeat.speakerKey] || CUTSCENE_CAST_META.narrator;
+      const meta = resolveCutsceneActorMeta(targetBeat.speakerKey);
       audioEngine.prefetchCharacterLine({
         speakerId: meta.rigCharacterId,
         text: targetBeat.text,
@@ -190,8 +170,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     clearTimers();
     audioEngine.clearLineLock();
     setActiveCutsceneId(initialCutsceneId);
-    setShowTheaterPicker(startInTheaterPicker);
-    setIsManualReplaySession(startInTheaterPicker || !autoCloseOnFinish);
     setBeatIndex(0);
     setIsPaused(false);
     setAwaitingChoice(false);
@@ -231,16 +209,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     return () => {
       rigTimers.forEach((id) => window.clearTimeout(id));
     };
-  }, [isOpen, initialCutsceneId, startInTheaterPicker, autoCloseOnFinish, clearTimers]);
-
-  // While the Theater Picker is open, quietly pre-warm Beat 0 of the active cutscene so Watch starts instantly
-  useEffect(() => {
-    if (!isOpen || !showTheaterPicker) return;
-    const target = CUTSCENE_MAP[activeCutsceneId] || CINEMATIC_CUTSCENES[0];
-    if (target?.beats?.[0]) {
-      prefetchCutsceneBeat(target.beats[0], target.title, true);
-    }
-  }, [isOpen, showTheaterPicker, activeCutsceneId, prefetchCutsceneBeat]);
+  }, [isOpen, initialCutsceneId, clearTimers]);
 
   // Preload every character rig appearing in the currently active cutscene (supports all 86 cutscenes across Gen 1–4)
   useEffect(() => {
@@ -250,9 +219,13 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     const seenKeys = new Set<string>();
     activeDef.beats.forEach((b) => {
       b.actors.forEach((a) => seenKeys.add(a.speakerKey));
+      if (b.splitScreenActors) {
+        seenKeys.add(b.splitScreenActors[0]);
+        seenKeys.add(b.splitScreenActors[1]);
+      }
     });
     seenKeys.forEach((key) => {
-      const meta = CUTSCENE_CAST_META[key as keyof typeof CUTSCENE_CAST_META];
+      const meta = resolveCutsceneActorMeta(key);
       if (meta?.spriteUrl) {
         void getRiggedCharacterAsset(meta.rigCharacterId, meta.spriteUrl, null);
       }
@@ -301,7 +274,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     });
   }, [isOpen]);
 
-  // Smooth cinema fade-in & letterbox reveal when modal opens or switches between Theater Picker and Playback
+  // Smooth cinema fade-in & letterbox reveal when story cutscene opens
   useEffect(() => {
     if (!isOpen) {
       if (exitTimerRef.current !== null) {
@@ -319,14 +292,14 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     const raf1 = window.requestAnimationFrame(() => {
       raf2 = window.requestAnimationFrame(() => {
         setCinemaCurtainPhase('visible');
-        setLetterboxOpen(!showTheaterPicker);
+        setLetterboxOpen(true);
       });
     });
     return () => {
       window.cancelAnimationFrame(raf1);
       if (raf2) window.cancelAnimationFrame(raf2);
     };
-  }, [isOpen, showTheaterPicker]);
+  }, [isOpen]);
 
   // Clean up speech & crossfade soundtrack when modal opens, closes, or unmounts
   useEffect(() => {
@@ -383,16 +356,8 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
   );
 
   const finishCutscenePlayback = useCallback(() => {
-    if (shouldAutoCloseRef.current) {
-      triggerCinematicExit(true);
-      return;
-    }
-    clearTimers();
-    audioEngine.stopSpeechIfOwner(ownerKeyRef.current);
-    cutsceneMusicEngine.fadeOutAndStop(380);
-    onMarkCutsceneWatchedRef.current(activeCutsceneId);
-    setCutsceneFinished(true);
-  }, [activeCutsceneId, clearTimers, triggerCinematicExit]);
+    triggerCinematicExit(true);
+  }, [triggerCinematicExit]);
 
   const finishCutscenePlaybackRef = useRef(finishCutscenePlayback);
   finishCutscenePlaybackRef.current = finishCutscenePlayback;
@@ -420,7 +385,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     if (
       !isOpen ||
       !isCutsceneSynced ||
-      showTheaterPicker ||
       isPaused ||
       awaitingChoice ||
       cutsceneFinished
@@ -469,29 +433,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     const pauseBefore = activeBeatIndex === 0 ? STARTUP_BUFFER_MS : (beat.pauseBeforeMs ?? 180);
     const pauseAfter = UNIFIED_POST_SPEECH_PAUSE_MS;
 
-    const scheduleAdvanceAfterBeat = (delayOverrideMs?: number, requireSilentCheck = true) => {
-      if (effectCancelled || isPausedRef.current) return;
-      const finalDelay = Math.max(300, delayOverrideMs ?? pauseAfter);
-      if (beat.choicePrompt && !selectedChoiceInRunRef.current) {
-        scheduleLocalTimer(() => {
-          if (effectCancelled || isPausedRef.current) return;
-          if (requireSilentCheck && (audioEngine.isCurrentlySpeaking() || audioEngine.hasFailedTurn())) return;
-          setAwaitingChoice(true);
-        }, finalDelay);
-        return;
-      }
-
-      scheduleLocalTimer(() => {
-        if (effectCancelled || isPausedRef.current) return;
-        if (requireSilentCheck && (audioEngine.isCurrentlySpeaking() || audioEngine.hasFailedTurn())) return;
-        if (activeBeatIndex < effectiveBeatsRef.current.length - 1) {
-          setBeatIndex((prev) => (prev === activeBeatIndex ? activeBeatIndex + 1 : prev));
-        } else {
-          finishCutscenePlaybackRef.current();
-        }
-      }, finalDelay);
-    };
-
     const startBeatSpeech = () => {
       if (effectCancelled || isPausedRef.current) return;
 
@@ -499,60 +440,33 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         Boolean(beat.text.trim()) && beat.speakerKey !== 'title_card';
 
       if (!isSpokenBeat) {
-        // Ensure title cards and silent visual establishing shots stay clearly visible
-        scheduleAdvanceAfterBeat(Math.max(2200, pauseAfter));
+        // Player-paced manual reading: title cards & silent establishing shots wait for player tap/Next Line
         return;
       }
-
-      const fullFallbackReadingMs = Math.max(
-        2600,
-        audioEngine.getMinimumReadingDurationMs(beat.text)
-      );
 
       const audioSettings = audioEngine.getSettings();
       const effectiveMuted =
         (isMuted && audioSettings.isMuted) || audioSettings.voiceVolume <= 0.001;
       if (effectiveMuted) {
-        // Smooth TV-paced reading interval when audio or voice volume is muted so scripts never skip
-        scheduleLocalTimer(() => {
-          scheduleAdvanceAfterBeat(pauseAfter);
-        }, fullFallbackReadingMs);
+        // Player-paced manual reading: never auto-skip when muted
         return;
       }
 
-      const speakerMeta = CUTSCENE_CAST_META[beat.speakerKey] || CUTSCENE_CAST_META.narrator;
+      const speakerMeta = resolveCutsceneActorMeta(beat.speakerKey);
       const lineKey = `${activeCutsceneId}_${beat.id}_${activeBeatIndex}_r${replayNonce}`;
-      const speechStartedAt = performance.now();
 
       const finishOnce = (fromAudioOnEnd = true) => {
         if (effectCancelled || beatCompleted) return;
-        // Never silently advance when audio failed or did not finish real playback
         if (!fromAudioOnEnd || audioEngine.hasFailedTurn()) return;
         beatCompleted = true;
-        scheduleAdvanceAfterBeat(pauseAfter);
-      };
-
-      // Non-skipping watchdog: NEVER silently auto-advances when Gemini audio is loading, blocked, or failed.
-      const pollWatchdog = () => {
-        if (effectCancelled || beatCompleted || isPausedRef.current) return;
-
-        if (
-          audioEngine.hasPendingBlockedTurn() ||
-          audioEngine.hasFailedTurn() ||
-          audioEngine.isCurrentlySpeaking()
-        ) {
-          scheduleLocalTimer(pollWatchdog, 1500);
-          return;
+        // Manual player-paced reading: wait for player tap / Next Line (or open choice prompt if present)
+        if (beat.choicePrompt && !selectedChoiceInRunRef.current) {
+          scheduleLocalTimer(() => {
+            if (effectCancelled || isPausedRef.current) return;
+            setAwaitingChoice(true);
+          }, pauseAfter);
         }
-        // Keep waiting on this line until real Gemini audio finishes (`onEnd`) or user taps Retry/Next.
-        scheduleLocalTimer(pollWatchdog, 1500);
       };
-
-      const initialWatchdogDelay = Math.max(
-        activeBeatIndex === 0 ? 10500 : 7000,
-        fullFallbackReadingMs + 4500
-      );
-      scheduleLocalTimer(pollWatchdog, initialWatchdogDelay);
 
       audioEngine.clearLineLock();
       void audioEngine.speakCharacterLine({
@@ -617,42 +531,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     prefetchCutsceneBeat,
     replayNonce,
     selectedChoiceInRun?.id,
-    showTheaterPicker,
   ]);
-
-  const handleReplayCutscene = useCallback(
-    (targetId?: CutsceneId) => {
-      clearTimers();
-      audioEngine.clearLineLock();
-      audioEngine.stopSpeech();
-      cutsceneMusicEngine.stopMusic();
-      audioEngine.unlockAudio();
-      const cur = audioEngine.getSettings();
-      if (cur.isMuted || cur.voiceVolume <= 0.05) {
-        audioEngine.updateSettings({
-          isMuted: false,
-          voiceVolume: cur.voiceVolume <= 0.05 ? 0.95 : cur.voiceVolume,
-        });
-      }
-      cutsceneMusicEngine.setMuted(false);
-      if (isMuted) {
-        onToggleMute();
-      }
-      if (targetId) {
-        setActiveCutsceneId(targetId);
-      }
-      setIsManualReplaySession(true);
-      setShowTheaterPicker(false);
-      setBeatIndex(0);
-      setIsPaused(false);
-      setAwaitingChoice(false);
-      setSelectedChoiceInRun(null);
-      setCutsceneFinished(false);
-      setIsCutsceneSynced(true);
-      setReplayNonce((n) => n + 1);
-    },
-    [clearTimers, isMuted, onToggleMute]
-  );
 
   const handleReplayCurrentBeat = useCallback(() => {
     clearTimers();
@@ -674,8 +553,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
 
     const activeBeat = effectiveBeatsRef.current[beatIndex];
     if (activeBeat && activeBeat.text.trim() && activeBeat.speakerKey !== 'title_card') {
-      const speakerMeta =
-        CUTSCENE_CAST_META[activeBeat.speakerKey] || CUTSCENE_CAST_META.narrator;
+      const speakerMeta = resolveCutsceneActorMeta(activeBeat.speakerKey);
       audioEngine.replayCurrentLine({
         speakerId: speakerMeta.rigCharacterId,
         text: activeBeat.text,
@@ -691,8 +569,8 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
   }, [beatIndex, clearTimers, isMuted, onToggleMute]);
 
   const handleSkipOrClose = useCallback(() => {
-    triggerCinematicExit(!showTheaterPicker);
-  }, [showTheaterPicker, triggerCinematicExit]);
+    triggerCinematicExit(true);
+  }, [triggerCinematicExit]);
 
   const handlePickChoice = useCallback(
     (option: CutsceneChoiceOption) => {
@@ -706,9 +584,17 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
   );
 
   const activeCameraMotionClass = useMemo(() => {
-    if (showTheaterPicker || isPaused || awaitingChoice || currentBeat?.cutToBlack) {
+    if (isPaused || awaitingChoice || currentBeat?.cutToBlack) {
       return '';
     }
+    const tvMove = currentBeat?.cameraMove;
+    if (tvMove === 'wide_establish') return 'tv-cam-wide-establish';
+    if (tvMove === 'slow_push_in') return 'tv-cam-slow-push-in';
+    if (tvMove === 'whip_pan_left') return 'tv-cam-whip-pan-left';
+    if (tvMove === 'whip_pan_right') return 'tv-cam-whip-pan-right';
+    if (tvMove === 'handheld_shake') return 'tv-cam-handheld-shake';
+    if (tvMove === 'split_screen') return 'cutscene-cinema-push-in';
+
     const preset = currentBeat?.cameraPreset || '';
     if (/closeup|reveal|zoom|impact|suspense|showdown/i.test(preset)) {
       return 'cutscene-cinema-zoom-cut';
@@ -717,11 +603,83 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
       return 'cutscene-cinema-pan';
     }
     return 'cutscene-cinema-push-in';
-  }, [awaitingChoice, currentBeat?.cameraPreset, currentBeat?.cutToBlack, isPaused, showTheaterPicker]);
+  }, [
+    awaitingChoice,
+    currentBeat?.cameraMove,
+    currentBeat?.cameraPreset,
+    currentBeat?.cutToBlack,
+    isPaused,
+  ]);
+
+  const lightingOverlayStyle = useMemo<React.CSSProperties | null>(() => {
+    const grade: CutsceneLightingGrade | undefined = currentBeat?.lightingGrade;
+    if (!grade || grade === 'none') return null;
+    switch (grade) {
+      case 'golden_hour':
+        return {
+          background:
+            'linear-gradient(135deg, rgba(251,191,36,0.22) 0%, rgba(249,115,22,0.12) 48%, rgba(30,14,42,0.34) 100%)',
+          mixBlendMode: 'screen',
+        };
+      case 'cool_tension':
+        return {
+          background:
+            'linear-gradient(180deg, rgba(14,32,68,0.44) 0%, rgba(56,189,248,0.12) 52%, rgba(6,10,24,0.58) 100%)',
+        };
+      case 'crimson_clash':
+        return {
+          background:
+            'radial-gradient(ellipse at center, rgba(236,72,153,0.08) 35%, rgba(190,18,60,0.42) 100%)',
+        };
+      case 'velvet_glam':
+        return {
+          background:
+            'linear-gradient(135deg, rgba(147,51,234,0.26) 0%, rgba(236,72,153,0.14) 55%, rgba(212,175,55,0.18) 100%)',
+        };
+      case 'noir_shadow':
+        return {
+          background:
+            'radial-gradient(ellipse at 50% 42%, rgba(15,23,42,0.08) 28%, rgba(2,4,12,0.78) 100%)',
+        };
+      case 'flashbulbs':
+        return {
+          background:
+            'linear-gradient(180deg, rgba(255,250,235,0.14) 0%, rgba(18,10,32,0.26) 100%)',
+        };
+      default:
+        return null;
+    }
+  }, [currentBeat?.lightingGrade]);
+
+  const cutsceneDialogueText = currentBeat?.text || '';
+  const {
+    typedChars: cutsceneTypedChars,
+    isComplete: isCutsceneTypeComplete,
+    wasInstantCompleted: wasCutsceneInstantCompleted,
+    completeNow: completeCutsceneTypeNow,
+  } = useHumanTypewriter({
+    text: cutsceneDialogueText,
+    identityKey: `${activeCutsceneId}::${replayNonce}::${beatIndex}`,
+    active:
+      isOpen &&
+      !isPaused &&
+      !cutsceneFinished &&
+      Boolean(currentBeat && !currentBeat.cutToBlack),
+    speakerId: currentBeat?.speakerKey || 'narrator',
+    playTicks: true,
+  });
 
   if (!isOpen) return null;
 
-  const speakerMeta = currentBeat ? CUTSCENE_CAST_META[currentBeat.speakerKey] : CUTSCENE_CAST_META.narrator;
+  const speakerMeta = currentBeat
+    ? resolveCutsceneActorMeta(currentBeat.speakerKey)
+    : CUTSCENE_CAST_META.narrator;
+  const isSplitScreenShot = Boolean(
+    !currentBeat?.cutToBlack &&
+      currentBeat?.cameraMove === 'split_screen' &&
+      currentBeat?.splitScreenActors &&
+      currentBeat.splitScreenActors.length === 2
+  );
   const progressPct =
     effectiveBeats.length > 0
       ? Math.round(((beatIndex + 1) / effectiveBeats.length) * 100)
@@ -784,23 +742,53 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
           key={`cam_${activeCutsceneId}_${beatIndex}`}
           className={`absolute inset-0 will-change-transform ${activeCameraMotionClass}`}
         >
-          <CinematicCutscene3DStage
-            environmentId={currentBeat?.environmentId || 'city_sunrise'}
-            cameraPreset={currentBeat?.cameraPreset || 'aerial_sunrise'}
-            cinematicCameraMode={cinematicCameraMode}
-            wallScreenHeadline={currentBeat?.wallScreenHeadline}
-            wallScreenSubtext={currentBeat?.wallScreenSubtext}
-            wallScreenMode={currentBeat?.wallScreenMode}
-            elevatorOpen={currentBeat?.elevatorOpen}
-            showSuv={currentBeat?.showSuv}
-            showSkateboard={currentBeat?.showSkateboard}
-            showLaptopOpen={currentBeat?.showLaptopOpen}
-            showHelicopter={currentBeat?.showHelicopter}
-            lightsFlicker={currentBeat?.lightsFlicker}
-            rainEffect={currentBeat?.rainEffect}
-            isPaused={isPaused || awaitingChoice || showTheaterPicker}
-          />
+          {cutscene.venueBackgroundUrl ? (
+            <div className="relative w-full h-full bg-[#090512]">
+              <img
+                src={cutscene.venueBackgroundUrl}
+                alt={cutscene.locationLabel}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#06040b]/85 via-transparent to-[#06040b]/45" />
+            </div>
+          ) : (
+            <CinematicCutscene3DStage
+              environmentId={currentBeat?.environmentId || 'city_sunrise'}
+              cameraPreset={currentBeat?.cameraPreset || 'aerial_sunrise'}
+              cinematicCameraMode={cinematicCameraMode}
+              wallScreenHeadline={currentBeat?.wallScreenHeadline}
+              wallScreenSubtext={currentBeat?.wallScreenSubtext}
+              wallScreenMode={currentBeat?.wallScreenMode}
+              elevatorOpen={currentBeat?.elevatorOpen}
+              showSuv={currentBeat?.showSuv}
+              showSkateboard={currentBeat?.showSkateboard}
+              showLaptopOpen={currentBeat?.showLaptopOpen}
+              showHelicopter={currentBeat?.showHelicopter}
+              lightsFlicker={currentBeat?.lightsFlicker}
+              rainEffect={currentBeat?.rainEffect}
+              isPaused={isPaused || awaitingChoice}
+            />
+          )}
         </div>
+
+        {/* TV-Series Lighting & Color-Grade Tint Overlay */}
+        {lightingOverlayStyle && !currentBeat?.cutToBlack && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none z-10 transition-opacity duration-500"
+            style={lightingOverlayStyle}
+          />
+        )}
+
+        {/* Paparazzi / Red-Carpet Camera Flashbulbs Layer */}
+        {currentBeat?.lightingGrade === 'flashbulbs' &&
+          !currentBeat?.cutToBlack && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none z-15 tv-flashbulb-layer"
+            />
+          )}
 
         {/* Subtle Cinema Vignette (no backdrop-blur over WebGL) */}
         <div
@@ -811,24 +799,24 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
           }}
         />
 
-        {/* Animated Anamorphic Cinema Letterbox Bars (Smoothly Slide In & Out During Movie Cutscenes) */}
+        {/* Animated Anamorphic Widescreen Letterbox Bars (Smoothly Slide In & Retract) */}
         <div
           aria-hidden="true"
-          className={`absolute inset-x-0 top-0 h-7 sm:h-9 bg-black z-30 pointer-events-none transition-transform duration-500 ease-out ${
-            letterboxOpen && !showTheaterPicker ? 'translate-y-0' : '-translate-y-full'
+          className={`absolute inset-x-0 top-0 h-8 sm:h-11 bg-black z-30 pointer-events-none transition-transform duration-500 ease-out ${
+            letterboxOpen ? 'translate-y-0' : '-translate-y-full'
           }`}
         />
         <div
           aria-hidden="true"
-          className={`absolute inset-x-0 bottom-0 h-7 sm:h-9 bg-black z-30 pointer-events-none transition-transform duration-500 ease-out ${
-            letterboxOpen && !showTheaterPicker ? 'translate-y-0' : 'translate-y-full'
+          className={`absolute inset-x-0 bottom-0 h-8 sm:h-11 bg-black z-30 pointer-events-none transition-transform duration-500 ease-out ${
+            letterboxOpen ? 'translate-y-0' : 'translate-y-full'
           }`}
         />
 
         {/* =============================================================== */}
         {/* 3D BOARDROOM EXECUTIVE MONITOR OVERLAY (Cutscene 2)             */}
         {/* =============================================================== */}
-        {currentBeat?.showExecutiveMonitor && !currentBeat.cutToBlack && !showTheaterPicker && (
+        {currentBeat?.showExecutiveMonitor && !currentBeat.cutToBlack && (
           <div className="absolute top-[11%] left-1/2 -translate-x-1/2 z-20 w-[min(420px,86vw)] rounded-xl overflow-hidden border-2 border-amber-400/70 bg-[#070812] shadow-2xl">
             <div className="flex items-center justify-between px-3 py-1.5 bg-[#0e1222] border-b border-white/15 text-[11px] font-mono text-amber-300">
               <span>LIVE EXECUTIVE TRANSMISSION</span>
@@ -856,7 +844,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         {/* =============================================================== */}
         {/* 3 BUSINESS INVESTORS PANEL VIEW (Cutscene 5)                    */}
         {/* =============================================================== */}
-        {currentBeat?.showInvestorsPanel && !currentBeat.cutToBlack && !showTheaterPicker && (
+        {currentBeat?.showInvestorsPanel && !currentBeat.cutToBlack && (
           <div className="absolute inset-x-0 top-[10%] bottom-[24%] z-20 flex items-center justify-center px-4 pointer-events-none">
             <div className="relative w-full max-w-4xl h-full max-h-[470px] rounded-2xl overflow-hidden border border-amber-400/45 bg-[#090812] shadow-2xl">
               <img
@@ -893,7 +881,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         {/* =============================================================== */}
         {/* EXECUTIVE EMAIL / COMPETITOR REVEAL OVERLAY (Cutscenes 7 & 12)  */}
         {/* =============================================================== */}
-        {currentBeat?.emailOverlay && !currentBeat.cutToBlack && !showTheaterPicker && (
+        {currentBeat?.emailOverlay && !currentBeat.cutToBlack && (
           <div className="absolute top-[11%] left-1/2 -translate-x-1/2 z-30 w-[min(480px,90vw)] rounded-2xl overflow-hidden border border-amber-400/70 bg-[#0b0a18]/96 shadow-[0_24px_60px_rgba(0,0,0,0.8)]">
             <div className="flex items-center justify-between gap-2 px-4 py-2 bg-[#161028] border-b border-white/10 text-[11px] font-mono">
               <span className="text-rose-400 font-bold tracking-wider uppercase truncate">
@@ -927,7 +915,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         {/* =============================================================== */}
         {/* HIJACKED 7-MEMBER DOSSIER MONITOR (Cutscene 12 Finale Reveal)   */}
         {/* =============================================================== */}
-        {currentBeat?.showSevenPhotosMonitor && !currentBeat.cutToBlack && !showTheaterPicker && (
+        {currentBeat?.showSevenPhotosMonitor && !currentBeat.cutToBlack && (
           <div className="absolute top-[10%] left-1/2 -translate-x-1/2 z-30 w-[min(680px,94vw)] rounded-2xl overflow-hidden border-2 border-rose-500/75 bg-[#07060f]/96 shadow-[0_24px_70px_rgba(0,0,0,0.88)]">
             <div className="flex items-center justify-between gap-2 px-4 py-2 bg-[#190915] border-b border-rose-500/35 text-[11px] font-mono">
               <span className="text-rose-400 font-bold tracking-widest uppercase">
@@ -988,7 +976,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         {/* =============================================================== */}
         {/* VIRAL SOCIAL MEDIA LEAK OVERLAY (Cutscene 17)                   */}
         {/* =============================================================== */}
-        {currentBeat?.socialLeakOverlay && !currentBeat.cutToBlack && !showTheaterPicker && (
+        {currentBeat?.socialLeakOverlay && !currentBeat.cutToBlack && (
           <div className="absolute top-[11%] left-1/2 -translate-x-1/2 z-30 w-[min(460px,90vw)] rounded-2xl overflow-hidden border border-rose-500/70 bg-[#0b0916]/96 shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
             <div className="flex items-center justify-between gap-2 px-4 py-2 bg-[#1c0a18] border-b border-rose-500/35 text-[11px] font-mono">
               <span className="text-rose-400 font-bold tracking-wider uppercase truncate">
@@ -1021,7 +1009,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         {/* =============================================================== */}
         {/* ENCRYPTED UNKNOWN WOMAN VIDEO CALL MONITOR (Cutscene 20)        */}
         {/* =============================================================== */}
-        {currentBeat?.showUnknownWomanCall && !currentBeat.cutToBlack && !showTheaterPicker && (
+        {currentBeat?.showUnknownWomanCall && !currentBeat.cutToBlack && (
           <div className="absolute top-[11%] left-1/2 -translate-x-1/2 z-30 w-[min(440px,88vw)] rounded-2xl overflow-hidden border-2 border-rose-500/80 bg-[#07050e]/96 shadow-[0_24px_70px_rgba(0,0,0,0.9)]">
             <div className="flex items-center justify-between px-4 py-2 bg-[#1a0814] border-b border-rose-500/40 text-[11px] font-mono">
               <span className="text-rose-400 font-bold tracking-widest uppercase">
@@ -1072,15 +1060,84 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         )}
 
         {/* =============================================================== */}
-        {/* SEMI-REALISTIC 3D ANIMATED CAST LAYER (All 7 Women)             */}
+        {/* REALITY-TV SPLIT-SCREEN TENSION SHOT (Face-to-Face Rivals)      */}
         {/* =============================================================== */}
-        {!currentBeat?.cutToBlack && !showTheaterPicker && currentBeat?.actors.length > 0 && (
+        {isSplitScreenShot && currentBeat?.splitScreenActors && (
+          <div
+            key={`split_${activeCutsceneId}_${beatIndex}`}
+            style={{ bottom: `${resolvedStageBottomPx}px` }}
+            className="absolute inset-x-0 top-[calc(4.75rem+env(safe-area-inset-top))] z-25 pointer-events-none grid grid-cols-2 gap-0 px-2 sm:px-6 overflow-hidden transition-[bottom] duration-300"
+          >
+            {currentBeat.splitScreenActors.map((splitKey, panelIdx) => {
+              const splitMeta = resolveCutsceneActorMeta(splitKey);
+              const matchingActor = currentBeat.actors.find((a) => a.speakerKey === splitKey);
+              const isFocus = currentBeat.speakerKey === splitKey;
+              const isLeft = panelIdx === 0;
+              return (
+                <div
+                  key={`${splitKey}_${panelIdx}`}
+                  className={`relative h-full overflow-hidden border-y-2 ${
+                    isLeft
+                      ? 'tv-split-left border-l-2 border-r-2 rounded-l-2xl border-amber-400/75 bg-gradient-to-br from-[#21091f]/82 via-[#12071b]/75 to-black/88'
+                      : 'tv-split-right border-r-2 border-l-2 rounded-r-2xl border-rose-500/80 bg-gradient-to-bl from-[#240818]/82 via-[#12071b]/75 to-black/88'
+                  } ${isFocus ? 'ring-2 ring-amber-300/80 shadow-[0_0_32px_rgba(236,72,153,0.45)]' : 'opacity-85'}`}
+                >
+                  <div className="absolute top-2.5 inset-x-3 z-20 flex items-center justify-between">
+                    <span
+                      className="px-2.5 py-0.5 rounded-md text-[10px] sm:text-xs font-display font-black uppercase tracking-wider text-white border border-white/25"
+                      style={{ backgroundColor: `${splitMeta.accentHex}cc` }}
+                    >
+                      {splitMeta.displayName}
+                    </span>
+                    {isFocus && (
+                      <span className="px-2 py-0.5 rounded bg-amber-400 text-black text-[9px] font-mono font-black uppercase tracking-wider">
+                        LIVE FOCUS
+                      </span>
+                    )}
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 h-[92%] flex items-end justify-center">
+                    <div className="w-[76%] sm:w-[68%] max-w-[290px] h-full flex items-end justify-center">
+                      <AnimatedCastCharacter
+                        characterId={splitMeta.rigCharacterId}
+                        rigIdOverride={splitMeta.rigCharacterId}
+                        portraitUrlOverride={splitMeta.spriteUrl}
+                        displayNameOverride={splitMeta.displayName}
+                        stageSlot={isLeft ? 'left' : 'right'}
+                        activeSpeakerSlot={isFocus ? (isLeft ? 'left' : 'right') : null}
+                        isFocusSpeaker={isFocus}
+                        isActivelySpeakingAudio={false}
+                        mouthLevel={0}
+                        mouthViseme="rest"
+                        emotion={matchingActor?.emotion || (isFocus ? 'angry' : 'suspicious')}
+                        gesture={matchingActor?.gesture || (isFocus ? 'clapping_back' : 'leaning_in')}
+                        venueAccentHex={splitMeta.accentHex}
+                        isSceneActive={!isPaused}
+                        onReplayVoice={handleReplayCurrentBeat}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+            {/* Center VS Tension Slash Badge */}
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-[#ff1493] via-rose-600 to-amber-500 border-2 border-amber-200 shadow-[0_0_24px_rgba(255,20,147,0.8)] flex items-center justify-center">
+              <span className="text-xs sm:text-sm font-display font-black text-white tracking-wider">
+                VS
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* =============================================================== */}
+        {/* SEMI-REALISTIC 3D ANIMATED CAST LAYER (All Cast Members)        */}
+        {/* =============================================================== */}
+        {!isSplitScreenShot && !currentBeat?.cutToBlack && currentBeat?.actors.length > 0 && (
           <div
             style={{ bottom: `${resolvedStageBottomPx}px` }}
             className="absolute inset-x-0 top-[calc(4.75rem+env(safe-area-inset-top))] z-20 pointer-events-none overflow-visible transition-[bottom] duration-300"
           >
             {currentBeat.actors.map((actor) => {
-              const meta = CUTSCENE_CAST_META[actor.speakerKey];
+              const meta = resolveCutsceneActorMeta(actor.speakerKey);
               const isFocus = currentBeat.speakerKey === actor.speakerKey;
               const isAudioSpeaking = mouthState.speakerId === meta.rigCharacterId;
 
@@ -1130,7 +1187,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                     emotion={actor.emotion}
                     gesture={actor.gesture}
                     venueAccentHex={meta.accentHex}
-                    isSceneActive={!isPaused && !showTheaterPicker}
+                    isSceneActive={!isPaused}
                     onReplayVoice={handleReplayCurrentBeat}
                   />
                 </div>
@@ -1142,7 +1199,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         {/* =============================================================== */}
         {/* REALITY-SHOW CONFESSIONAL STUDIO NAMEPLATE (Cutscene 10)        */}
         {/* =============================================================== */}
-        {currentBeat?.confessionalBanner && !currentBeat.cutToBlack && !showTheaterPicker && (
+        {currentBeat?.confessionalBanner && !currentBeat.cutToBlack && (
           <div
             style={{ bottom: `${resolvedStageBottomPx + 14}px` }}
             className="absolute left-4 sm:left-10 z-30 pointer-events-none transition-[bottom] duration-300"
@@ -1170,7 +1227,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         {/* =============================================================== */}
         {/* ANIMATED SMARTPHONE MESSAGE OVERLAY (Cutscenes 3, 4, 10, 11, 12)*/}
         {/* =============================================================== */}
-        {currentBeat?.phoneNotification && !currentBeat.cutToBlack && !showTheaterPicker && (
+        {currentBeat?.phoneNotification && !currentBeat.cutToBlack && (
           <div className="absolute right-4 sm:right-12 top-1/2 -translate-y-1/2 z-30 w-[min(320px,84vw)] rounded-[28px] border-4 border-slate-700 bg-[#0b0d17] p-4 shadow-2xl space-y-3">
             <div className="w-16 h-1.5 rounded-full bg-slate-700 mx-auto" />
             <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
@@ -1201,8 +1258,11 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         {/* =============================================================== */}
         {/* CUT TO BLACK & DRAMATIC TITLE CARDS                             */}
         {/* =============================================================== */}
-        {currentBeat?.cutToBlack && !showTheaterPicker && (
-          <div className="absolute inset-0 z-30 bg-black flex flex-col items-center justify-center px-6 text-center">
+        {currentBeat?.cutToBlack && (
+          <div
+            onClick={advanceToNextBeat}
+            className="absolute inset-0 z-30 bg-black flex flex-col items-center justify-center px-6 text-center cursor-pointer"
+          >
             <div className="max-w-3xl space-y-5">
               {(currentBeat.titleCardLines || [currentBeat.text]).map((line, idx) => {
                 const isBrand = line.toUpperCase().includes('BADDIES TO BOARDROOMS');
@@ -1219,71 +1279,44 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                   </p>
                 );
               })}
+              <p className="text-xs font-bold tracking-widest uppercase text-[#FFD166]/85 pt-4">
+                Tap anywhere or press Next Line to continue →
+              </p>
             </div>
           </div>
         )}
 
         {/* =============================================================== */}
-        {/* MINIMAL TOP CINEMA HEADER BAR (Clean Typography, Zero Clutter)  */}
+        {/* MINIMAL TOP CINEMA HEADER BAR (Story Playback · Skip Scene >>)  */}
         {/* =============================================================== */}
-        {!showTheaterPicker && (
-          <div className="absolute inset-x-0 top-0 z-40 pt-[calc(0.85rem+env(safe-area-inset-top))] px-4 sm:px-6 flex items-center justify-between gap-4 pointer-events-auto">
-            <div className="min-w-0 bg-[#0a0714]/88 border border-white/15 rounded-xl px-3.5 py-2">
-              <div className="flex items-center gap-2 text-[11px] font-mono text-amber-300/90">
-                <span>{cutscene.code}</span>
-                <span aria-hidden="true">·</span>
-                <span className="truncate">{currentBeat?.sceneHeader || cutscene.locationLabel}</span>
-              </div>
-              <h2 className="text-sm sm:text-base font-display font-bold text-white truncate">
-                {cutscene.title}
-              </h2>
+        <div className="absolute inset-x-0 top-0 z-40 pt-[calc(0.85rem+env(safe-area-inset-top))] px-4 sm:px-6 flex items-center justify-between gap-4 pointer-events-auto">
+          <div className="min-w-0 bg-[#0a0714]/88 border border-white/15 rounded-xl px-3.5 py-2">
+            <div className="flex items-center gap-2 text-[11px] font-mono text-amber-300/90">
+              <span>{cutscene.code}</span>
+              <span aria-hidden="true">·</span>
+              <span className="truncate">{currentBeat?.sceneHeader || cutscene.locationLabel}</span>
             </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleReplayCutscene();
-                }}
-                title="Replay cutscene from Line 1"
-                aria-label="Replay cutscene from beginning"
-                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0e0a1c]/90 hover:bg-amber-500 hover:text-black border border-amber-400/45 text-xs font-bold text-amber-200 flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Replay</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  clearTimers();
-                  audioEngine.stopSpeechIfOwner(ownerKeyRef.current);
-                  cutsceneMusicEngine.stopMusic();
-                  setShowTheaterPicker(true);
-                }}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0e0a1c]/90 hover:bg-[#1a1230] border border-white/15 text-xs font-semibold text-slate-100 flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <Film className="w-4 h-4 text-[#ec4899]" />
-                <span className="hidden sm:inline">All Cutscenes</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSkipOrClose}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0e0a1c]/90 hover:bg-[#ec4899] border border-white/20 text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <SkipForward className="w-4 h-4" />
-                <span>Skip Cutscene</span>
-              </button>
-            </div>
+            <h2 className="text-sm sm:text-base font-display font-bold text-white truncate">
+              {cutscene.title}
+            </h2>
           </div>
-        )}
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleSkipOrClose}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0e0a1c]/90 hover:bg-[#ec4899] border border-white/20 text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <SkipForward className="w-4 h-4" />
+              <span>Skip Scene &gt;&gt;</span>
+            </button>
+          </div>
+        </div>
 
         {/* =============================================================== */}
         {/* INTERACTIVE PLAYER CHOICE OVERLAY (Cutscene 3 Pause)            */}
         {/* =============================================================== */}
-        {awaitingChoice && currentBeat?.choicePrompt && !showTheaterPicker && (
+        {awaitingChoice && currentBeat?.choicePrompt && (
           <div className="absolute inset-0 z-50 bg-[#07050e]/85 flex items-center justify-center p-4 overflow-y-auto">
             <div className="w-full max-w-2xl rounded-2xl bg-[#120b22] border border-[#ec4899]/50 p-5 sm:p-7 space-y-5 shadow-2xl">
               <div className="space-y-1.5">
@@ -1327,28 +1360,14 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                   </button>
                 ))}
               </div>
-
-              <div className="pt-2 border-t border-white/10 flex items-center justify-end">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleReplayCutscene();
-                  }}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Replay Cutscene</span>
-                </button>
-              </div>
             </div>
           </div>
         )}
 
         {/* =============================================================== */}
-        {/* CUTSCENE COMPLETED END-CARD ACTIONS                             */}
+        {/* CUTSCENE COMPLETED END-CARD ACTIONS (Story Continuation Only)   */}
         {/* =============================================================== */}
-        {cutsceneFinished && !showTheaterPicker && (
+        {cutsceneFinished && (
           <div className="absolute inset-0 z-50 bg-[#06040b]/92 flex items-center justify-center p-4">
             <div className="w-full max-w-lg rounded-2xl bg-[#120b22] border border-white/15 p-6 sm:p-8 text-center space-y-5 shadow-2xl">
               <div className="space-y-1.5">
@@ -1362,23 +1381,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
               </div>
 
               <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-2">
-                {(() => {
-                  const currentIdx = CINEMATIC_CUTSCENES.findIndex((c) => c.id === activeCutsceneId);
-                  const nextCutscene =
-                    currentIdx >= 0 && currentIdx < CINEMATIC_CUTSCENES.length - 1
-                      ? CINEMATIC_CUTSCENES[currentIdx + 1]
-                      : null;
-                  return nextCutscene ? (
-                    <button
-                      type="button"
-                      onClick={() => handleReplayCutscene(nextCutscene.id)}
-                      className="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-sm flex items-center justify-center gap-2 transition-colors"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                      <span>Next: {nextCutscene.code}</span>
-                    </button>
-                  ) : null;
-                })()}
                 <button
                   type="button"
                   onClick={handleSkipOrClose}
@@ -1386,22 +1388,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                 >
                   <Play className="w-4 h-4 fill-white" />
                   <span>Continue Game</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleReplayCutscene()}
-                  className="w-full sm:w-auto min-h-[44px] px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Replay Cutscene</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowTheaterPicker(true)}
-                  className="w-full sm:w-auto min-h-[44px] px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-slate-200 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Film className="w-4 h-4" />
-                  <span>All {CINEMATIC_CUTSCENES.length} Cutscenes</span>
                 </button>
               </div>
             </div>
@@ -1411,27 +1397,36 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         {/* =============================================================== */}
         {/* SUBTITLES + COLLAPSIBLE BOTTOM CINEMA DOCK                      */}
         {/* =============================================================== */}
-        {!showTheaterPicker && !cutsceneFinished && !awaitingChoice && (
+        {!cutsceneFinished && !awaitingChoice && (
           <div
             ref={bottomDockRef}
             className="absolute inset-x-0 bottom-0 z-40 pb-[calc(0.5rem+env(safe-area-inset-bottom))] px-3 sm:px-6 flex flex-col items-center gap-1.5 pointer-events-none"
           >
             {/* Dialogue Subtitles & Speaker Identification */}
             {subtitlesEnabled && currentBeat && !currentBeat.cutToBlack && (
-              <div className="w-full max-w-3xl rounded-2xl bg-[#090612]/92 border border-white/15 px-4 sm:px-5 py-2.5 sm:py-3 shadow-2xl pointer-events-auto">
-                <div className="flex items-center justify-between gap-2 mb-1">
+              <div
+                onClick={() => {
+                  if (!isCutsceneTypeComplete) {
+                    completeCutsceneTypeNow();
+                    return;
+                  }
+                  advanceToNextBeat();
+                }}
+                className="b2b-dialogue-box w-full max-w-3xl rounded-2xl px-4 sm:px-5 py-2.5 sm:py-3 pointer-events-auto cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2 mb-1 pb-1 border-b border-[#D4AF37]/40">
                   <div className="flex items-center gap-2 text-xs font-bold">
-                    <span
-                      className="w-2.5 h-2.5 rounded-sm shrink-0"
-                      style={{ backgroundColor: speakerMeta.accentHex }}
-                    />
-                    <span className="text-white tracking-wide uppercase">
-                      {speakerMeta.displayName}
+                    <span className="b2b-speaker-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-black tracking-wide uppercase">
+                      <span
+                        className="w-2 h-2 rounded-sm shrink-0"
+                        style={{ backgroundColor: speakerMeta.accentHex }}
+                      />
+                      <span>{speakerMeta.displayName}</span>
                     </span>
-                    <span aria-hidden="true" className="text-slate-500">
+                    <span aria-hidden="true" className="text-[#E9D5FF]/50">
                       ·
                     </span>
-                    <span className="text-slate-400 font-normal">
+                    <span className="text-[#E9D5FF] font-bold">
                       {speakerMeta.roleTag}
                     </span>
                   </div>
@@ -1443,25 +1438,29 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                         handleReplayCurrentBeat();
                       }}
                       title="Replay current dialogue line"
-                      className="relative z-50 pointer-events-auto min-h-[30px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 border border-white/20 text-[11px] font-bold text-white flex items-center gap-1 transition-all cursor-pointer"
+                      className="relative z-50 pointer-events-auto min-h-[30px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 border border-[#D4AF37]/45 text-[11px] font-bold text-[#F8F4FF] flex items-center gap-1 transition-all cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
                       <span>Replay Line</span>
                     </button>
-                    <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                    <span className="text-[11px] font-mono tabular-nums font-bold text-[#FFD166]">
                       {beatIndex + 1} / {effectiveBeats.length}
                     </span>
                   </div>
                 </div>
 
                 {currentBeat.text ? (
-                  <p className="text-sm sm:text-base font-medium text-white leading-relaxed">
-                    &ldquo;{currentBeat.text}&rdquo;
+                  <p className="text-sm sm:text-base leading-relaxed">
+                    <AnimatedDialogueText
+                      text={cutsceneDialogueText}
+                      typedChars={cutsceneTypedChars}
+                      wasInstantCompleted={wasCutsceneInstantCompleted}
+                    />
                   </p>
                 ) : null}
 
                 {currentBeat.stageDirection && (
-                  <p className="text-xs text-slate-300/85 italic mt-1 leading-snug">
+                  <p className="text-xs text-[#E9D5FF]/85 font-semibold italic mt-1 leading-snug">
                     {currentBeat.stageDirection}
                   </p>
                 )}
@@ -1510,24 +1509,17 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
 
                   <button
                     type="button"
-                    onClick={advanceToNextBeat}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                    <span>Next</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleReplayCutscene();
+                    onClick={() => {
+                      if (!isCutsceneTypeComplete && !currentBeat?.cutToBlack) {
+                        completeCutsceneTypeNow();
+                        return;
+                      }
+                      advanceToNextBeat();
                     }}
-                    title="Replay cutscene from Line 1"
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#ec4899] hover:bg-[#db2777] text-xs font-extrabold text-white flex items-center gap-1.5 whitespace-nowrap transition-colors"
                   >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>Replay</span>
+                    <span>Next Line</span>
+                    <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
 
@@ -1572,116 +1564,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* CINEMATIC CUTSCENE THEATER PICKER (Replay Any of the 6 Scenes)  */}
-        {/* =============================================================== */}
-        {showTheaterPicker && (
-          <div className="absolute inset-0 z-50 bg-[#07050f]/95 overflow-y-auto pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))] px-4 sm:px-8">
-            <div className="max-w-5xl mx-auto space-y-6">
-              <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-mono text-amber-300">
-                    <Clapperboard className="w-4 h-4" />
-                    <span>Baddies to Boardrooms · Story Cutscenes</span>
-                  </div>
-                  <h2 className="text-2xl sm:text-3xl font-display font-black text-white">
-                    Cinematic Story Cutscenes
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
-                    Watch or replay all {CINEMATIC_CUTSCENES.length} core 3D animated milestone cutscenes from the Season 1 opening reveal through the Stage 300 Grand Series Finale.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleSkipOrClose}
-                  className="min-h-[44px] min-w-[44px] rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white shrink-0 transition-colors"
-                  aria-label="Close Cinematic Cutscenes Theater"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Cast Consistency Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#110b20] border border-white/10 px-4 py-3 text-xs text-slate-300">
-                <div className="font-bold text-white">
-                  Core Milestone Cutscenes ({CINEMATIC_CUTSCENES.length})
-                </div>
-                <div className="flex items-center gap-3 font-mono tabular-nums text-amber-300">
-                  <span>Carmen Bond: {carmenRelationshipScore}/100</span>
-                  {savedCutscene3Choice && (
-                    <>
-                      <span aria-hidden="true" className="text-slate-600">
-                        ·
-                      </span>
-                      <span>Proposal Path: Choice {savedCutscene3Choice}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Chronological Cutscene Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {CINEMATIC_CUTSCENES.map((cs) => {
-                  const isWatched = watchedCutsceneIds.includes(cs.id);
-                  return (
-                    <div
-                      key={cs.id}
-                      className="rounded-2xl bg-[#120c22] border border-white/12 p-5 flex flex-col justify-between gap-4 hover:border-[#ec4899]/60 transition-colors"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs text-slate-400">
-                          <span className="font-mono font-bold text-[#f472b6]">
-                            {cs.code} · {cs.durationLabel}
-                          </span>
-                          <span className="flex items-center gap-1 text-emerald-400 font-medium">
-                            {isWatched ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Watched</span>
-                              </>
-                            ) : (
-                              <span className="text-slate-400">Unwatched</span>
-                            )}
-                          </span>
-                        </div>
-
-                        <h3 className="text-lg font-display font-bold text-white">
-                          {cs.title}
-                        </h3>
-                        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                          {cs.subtitle}
-                        </p>
-
-                        <div className="text-[11px] text-slate-400 space-y-0.5 pt-1">
-                          <p>Location: {cs.locationLabel}</p>
-                          <p className="text-amber-300/90">{cs.autoTriggerLabel}</p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
-                        <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                          <Tv className="w-3.5 h-3.5 text-slate-400" />
-                          <span>{cs.hasInteractiveChoice ? 'Includes Interactive Choice' : '3D Animated Sequence'}</span>
-                        </span>
-                        <button
-                          type="button"
-                          onMouseEnter={() => prefetchCutsceneBeat(cs.beats[0], cs.title, true)}
-                          onFocus={() => prefetchCutsceneBeat(cs.beats[0], cs.title, true)}
-                          onClick={() => handleReplayCutscene(cs.id)}
-                          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#ec4899] hover:bg-[#db2777] text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                        >
-                          <Play className="w-3.5 h-3.5 fill-white" />
-                          <span>{isWatched ? 'Replay Cutscene' : 'Watch Cutscene'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
         {/* Smooth Cinematic Fade-To-Black / Cross-Dissolve Transition Curtain (400ms) */}
         <div
           aria-hidden="true"

@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Award,
   ChevronRight,
-  Clapperboard,
   CreditCard,
   Crown,
   DoorOpen,
@@ -28,14 +27,12 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { CINEMATIC_CUTSCENES } from '../data/cinematicCutscenesData';
 import { SeasonMeta } from '../types/game';
 
 interface GameHomeMenuModalProps {
   isOpen: boolean;
   activeSeason: number;
   activeSeasonMeta: SeasonMeta;
-  autoPlayEnabled: boolean;
   isMuted: boolean;
   subtitlesEnabled: boolean;
   onClose: () => void;
@@ -56,15 +53,12 @@ interface GameHomeMenuModalProps {
   onTriggerFight: () => void;
   onTriggerEntrance: () => void;
   onOpenAudioSettings: () => void;
-  onToggleAutoPlay: () => void;
   onToggleMute: () => void;
   onToggleSubtitles: () => void;
   onOpenShare: () => void;
   onOpenVipStore?: () => void;
   isVip?: boolean;
   onOpenLegalAgreement?: () => void;
-  onOpenCinematicCutscenes?: () => void;
-  watchedCutscenesCount?: number;
   onOpenBaddiesAfterDark?: () => void;
   afterDarkNewCount?: number;
   onOpenBehindTheScenes?: () => void;
@@ -80,7 +74,6 @@ export const GameHomeMenuModal: React.FC<GameHomeMenuModalProps> = ({
   isOpen,
   activeSeason,
   activeSeasonMeta,
-  autoPlayEnabled,
   isMuted,
   subtitlesEnabled,
   onClose,
@@ -101,15 +94,12 @@ export const GameHomeMenuModal: React.FC<GameHomeMenuModalProps> = ({
   onTriggerFight,
   onTriggerEntrance,
   onOpenAudioSettings,
-  onToggleAutoPlay,
   onToggleMute,
   onToggleSubtitles,
   onOpenShare,
   onOpenVipStore,
   isVip = false,
   onOpenLegalAgreement,
-  onOpenCinematicCutscenes,
-  watchedCutscenesCount = 0,
   onOpenBaddiesAfterDark,
   afterDarkNewCount = 0,
   onOpenBehindTheScenes,
@@ -144,20 +134,6 @@ export const GameHomeMenuModal: React.FC<GameHomeMenuModalProps> = ({
       },
       highlight: true,
     },
-    ...(onOpenCinematicCutscenes
-      ? [
-          {
-            id: 'cinematic_cutscenes',
-            label: `Cinematic Story Cutscenes (${watchedCutscenesCount}/${CINEMATIC_CUTSCENES.length})`,
-            sublabel: `Watch or replay all ${CINEMATIC_CUTSCENES.length} animated 3D story sequences across 25 seasons`,
-            icon: <Clapperboard className="w-4 h-4 text-amber-300" />,
-            action: () => {
-              onOpenCinematicCutscenes();
-              onClose();
-            },
-          },
-        ]
-      : []),
     ...(onOpenBaddiesAfterDark
       ? [
           {
@@ -327,7 +303,7 @@ export const GameHomeMenuModal: React.FC<GameHomeMenuModalProps> = ({
           {
             id: 'vip_store',
             label: isVip ? 'Full Game Unlocked' : 'Unlock Full Game ($9.99)',
-            sublabel: 'Season 1 (Ep 1–12) Free · Unlock All 25 Seasons & 300 Episodes via Stripe',
+            sublabel: 'First 2 Seasons Free · Unlock Seasons 3–25 & All 300 Episodes via Stripe',
             icon: <CreditCard className="w-4 h-4 text-amber-300" />,
             action: () => {
               onOpenVipStore();
@@ -428,20 +404,7 @@ export const GameHomeMenuModal: React.FC<GameHomeMenuModalProps> = ({
         </div>
 
         {/* Quick Toggles Bar */}
-        <div className="px-4 py-2 bg-black/40 border-b border-white/10 grid grid-cols-3 gap-2 text-center text-[11px]">
-          <button
-            type="button"
-            onClick={onToggleAutoPlay}
-            className={`p-1.5 rounded-lg font-bold border transition-colors flex items-center justify-center gap-1 ${
-              autoPlayEnabled
-                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                : 'bg-white/5 border-white/10 text-slate-400'
-            }`}
-          >
-            {autoPlayEnabled ? <Play className="w-3 h-3 fill-emerald-400" /> : <Pause className="w-3 h-3" />}
-            <span>{autoPlayEnabled ? 'Auto ON' : 'Auto OFF'}</span>
-          </button>
-
+        <div className="px-4 py-2 bg-black/40 border-b border-white/10 grid grid-cols-2 gap-2 text-center text-[11px]">
           <button
             type="button"
             onClick={onToggleMute}

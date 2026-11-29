@@ -37,6 +37,7 @@ import {
 import { TOTAL_FRANCHISE_EPISODES } from '../data/episodes';
 import { VENUES } from '../data/venuesAndStore';
 import { audioEngine, formatDialogueForSubtitle, MouthViseme } from '../services/audioAndVoice';
+import { soundEngine } from '../services/soundEngine';
 import { getEffectivePortrait } from '../services/customPortraitStorage';
 import {
   loadPoetsArchive,
@@ -62,6 +63,7 @@ import {
   VenueActionScene,
   VenueId,
 } from '../types/game';
+import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
 import { CutsceneId } from '../data/cinematicCutscenesData';
 import {
   buildEpisodeTimeline,
@@ -151,7 +153,7 @@ interface StoryReelSlideProps {
     seasonNumber: number;
     cutsceneId: CutsceneId;
     beatIndex: number;
-    triggerContext: 'pre_episode' | 'post_episode';
+    triggerContext: 'pre_episode' | 'mid_episode' | 'post_episode';
     episode?: EpisodeData;
   }) => void;
   onEpisodeExplicitReplay?: (episodeId: number, clearedCutsceneIds: CutsceneId[]) => void;
@@ -306,9 +308,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
   const [likeCount, setLikeCount] = useState(() => 28400 + reelIndex * 4150);
   const [useAltCam, setUseAltCam] = useState(false);
   const [shakeScreen, setShakeScreen] = useState(false);
-  const [localAutoFlow, setLocalAutoFlow] = useState(true);
-  const isAutoPlay = autoPlay !== undefined ? autoPlay : localAutoFlow;
-  const toggleAutoPlay = onToggleAutoPlay || (() => setLocalAutoFlow((v) => !v));
+  const isAutoPlay = false;
   const [choiceCountdown, setChoiceCountdown] = useState<number | null>(null);
   const [choiceTimerPaused, setChoiceTimerPaused] = useState(false);
   const [statusBannerExpanded, setStatusBannerExpanded] = useState(false);
@@ -353,15 +353,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
     choiceHoverPauseRef.current = false;
     setChoiceTimerPaused(false);
     setChoiceCountdown(null);
-  };
-
-  const handleToggleAutoPlay = () => {
-    onUnlockAudio();
-    if (isAutoPlay) {
-      clearAutoFlowTimer();
-      clearChoiceCountdown();
-    }
-    toggleAutoPlay();
   };
 
   const buildCompositeLineKey = (sceneId: string, seqIndex: number | string): string => {
@@ -637,66 +628,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
 
   const manualReplaySeqRef = useRef<number>(0);
 
-  // Sync episode reveal with Narrator opening audio buffer readiness (0-second silence on start/switch)
-  const openingGateKey = `${reelId}::${explicitReplayEpoch}`;
-  const [openingReadyKey, setOpeningReadyKey] = useState<string | null>(null);
-  const [openingTypedChars, setOpeningTypedChars] = useState<number>(0);
-
-  const isOpeningNarratorGateEligible =
-    isActiveSlide &&
-    mode === 'episode' &&
-    isPaidUnlocked &&
-    beatIndex === 0 &&
-    phase === 'opening' &&
-    currentStep?.kind === 'dialogue' &&
-    !liveReactionOverride;
-
-  const isOpeningBufferAlreadyCached = (() => {
-    const effectiveMuted = isMuted && audioEngine.getSettings().isMuted;
-    if (!isOpeningNarratorGateEligible || effectiveMuted || !currentBeat) return true;
-    const normSpeakerId = normalizeCastId(currentBeat.speakerId);
-    const member =
-      CAST_ROSTER[normSpeakerId] || CAST_ROSTER[currentBeat.speakerId] || CAST_ROSTER.carmen;
-    const rel =
-      relationships[normSpeakerId] || relationships[currentBeat.speakerId];
-    const vp =
-      (rel?.voiceProfileId && VOICE_PROFILES[rel.voiceProfileId]) ||
-      (member?.voiceProfileId && VOICE_PROFILES[member.voiceProfileId]) ||
-      (currentBeat.speakerId === 'narrator'
-        ? VOICE_PROFILES.voice_narrator_broadcast
-        : VOICE_PROFILES.voice_the_boss_f);
-    return audioEngine.isLineAudioReadySync({
-      speakerId: currentBeat.speakerId,
-      text: resolvedBeatText,
-      voiceProfile: vp,
-      voiceDirection: currentBeat.voiceDirection,
-      emotion: currentBeat.emotion,
-      gesture: currentBeat.gesture,
-      ownerKey: reelId,
-      lineLockKey: buildCompositeLineKey('opening', 0),
-    });
-  })();
-
-  const isOpeningAudioReady =
-    !isOpeningNarratorGateEligible ||
-    (isMuted && audioEngine.getSettings().isMuted) ||
-    openingReadyKey === openingGateKey ||
-    isOpeningBufferAlreadyCached;
-
-  // Safety failsafe so offline/stalled requests can never trap the player on the loader
-  useEffect(() => {
-    if (!isOpeningNarratorGateEligible || isOpeningAudioReady) return undefined;
-    const failsafeId = window.setTimeout(() => {
-      setOpeningReadyKey(openingGateKey);
-    }, 10_000);
-    return () => window.clearTimeout(failsafeId);
-  }, [isOpeningNarratorGateEligible, isOpeningAudioReady, openingGateKey]);
-
-  const isAwaitingOpeningReveal =
-    isOpeningNarratorGateEligible &&
-    !(isMuted && audioEngine.getSettings().isMuted) &&
-    !isOpeningAudioReady;
-
   const formattedDialogueSubtitle = useMemo(
     () =>
       formatDialogueForSubtitle(
@@ -705,44 +636,36 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
     [liveReactionOverride, resolvedBeatText]
   );
 
-  // Start opening Narrator typewriter text at the exact millisecond the scene & audio reveal
-  useEffect(() => {
-    if (!isOpeningNarratorGateEligible) {
-      setOpeningTypedChars(formattedDialogueSubtitle.length);
-      return undefined;
-    }
-    if (isAwaitingOpeningReveal) {
-      setOpeningTypedChars(0);
-      return undefined;
-    }
-    const fullLen = formattedDialogueSubtitle.length;
-    if (fullLen === 0) {
-      setOpeningTypedChars(0);
-      return undefined;
-    }
-    setOpeningTypedChars(1);
-    const msPerChar = Math.max(12, Math.min(24, Math.round(3200 / Math.max(fullLen, 1))));
-    const startTs = performance.now();
-    let rafId = 0;
-    const tick = (now: number) => {
-      const nextCount = Math.min(fullLen, Math.max(1, Math.floor((now - startTs) / msPerChar) + 1));
-      setOpeningTypedChars(nextCount);
-      if (nextCount < fullLen) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [
-    isOpeningNarratorGateEligible,
-    isAwaitingOpeningReveal,
-    formattedDialogueSubtitle,
-    openingGateKey,
-  ]);
+  // Human-cadence typewriter animation (~35-45ms/char + natural punctuation pauses)
+  const lineIdentityKey = `${reelId}::${explicitReplayEpoch}::${phase}::${beatIndex}::${
+    liveReactionOverride ? liveReactionOverride.text : ''
+  }`;
+  const activeSpeakerForTick =
+    liveReactionOverride?.speakerId || currentBeat?.speakerId || 'narrator';
+  const {
+    typedChars,
+    isComplete: isTypewriterComplete,
+    wasInstantCompleted,
+    completeNow: completeTypewriterNow,
+  } = useHumanTypewriter({
+    text: formattedDialogueSubtitle,
+    identityKey: lineIdentityKey,
+    active: isActiveSlide && currentStep?.kind === 'dialogue',
+    speakerId: activeSpeakerForTick,
+    playTicks: true,
+  });
 
-  const displayedSubtitleText = isOpeningNarratorGateEligible
-    ? formattedDialogueSubtitle.slice(0, openingTypedChars)
-    : formattedDialogueSubtitle;
+  // Trigger subtle episode transition whoosh & ambient room tone on active slide / venue change
+  const prevSlideActiveRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (isActiveSlide && !prevSlideActiveRef.current) {
+      soundEngine.playEpisodeTransition();
+    }
+    prevSlideActiveRef.current = isActiveSlide;
+    if (isActiveSlide) {
+      soundEngine.setAmbientVenue(currentBeat?.venueOverride || venueId);
+    }
+  }, [isActiveSlide, currentBeat?.venueOverride, venueId]);
 
   const speakBeatNow = (explicitReplay = false) => {
     if (!explicitReplay && !isActiveSlideRef.current) return;
@@ -782,71 +705,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
       window.setTimeout(() => setShakeScreen(false), 420);
     }
 
-    // Aggressively pre-load the next 3 sequential dialogue beats with high priority!
-    const timelineSnapshot = timelineRef.current;
-    let prefetchedCount = 0;
-    for (
-      let cursor = capturedBeatIndex + 1;
-      cursor < timelineSnapshot.length && prefetchedCount < 3;
-      cursor++
-    ) {
-      const upcomingStep = timelineSnapshot[cursor];
-      if (!upcomingStep || upcomingStep.kind !== 'dialogue') break;
-      prefetchedCount += 1;
-      const upcoming = upcomingStep.beat;
-      const upNormId = normalizeCastId(upcoming.speakerId);
-      const upSpeaker =
-        CAST_ROSTER[upNormId] || CAST_ROSTER[upcoming.speakerId] || CAST_ROSTER.carmen;
-      const upRel =
-        relationshipsRef.current[upNormId] || relationshipsRef.current[upcoming.speakerId];
-      const upVp =
-        (upRel?.voiceProfileId && VOICE_PROFILES[upRel.voiceProfileId]) ||
-        (upSpeaker?.voiceProfileId && VOICE_PROFILES[upSpeaker.voiceProfileId]) ||
-        (upcoming.speakerId === 'narrator'
-          ? VOICE_PROFILES.voice_narrator_broadcast
-          : VOICE_PROFILES.voice_the_boss_f);
-      const upResolved = resolveSingleBeatText(upcoming).text;
-      audioEngine.prefetchCharacterLine({
-        speakerId: upcoming.speakerId,
-        text: upResolved,
-        voiceProfile: upVp,
-        voiceDirection: upcoming.voiceDirection,
-        emotion: upcoming.emotion,
-        gesture: upcoming.gesture,
-        isConfessional: Boolean(upcoming.isConfessional),
-        highPriority: prefetchedCount === 1,
-      });
-    }
-
-    // When nearing a decision checkpoint, pre-load all option branch opening lines so clicking A/B/C plays in 0ms!
-    const nextCp = nextCheckpointRef.current;
-    if (step.localBeatIndex >= Math.max(0, step.localBeatCount - 2) && nextCp) {
-      nextCp.options.forEach((opt) => {
-        const firstResBeat = opt.resolutionBeats[0];
-        if (!firstResBeat) return;
-        const bNormId = normalizeCastId(firstResBeat.speakerId);
-        const bGirl =
-          CAST_ROSTER[bNormId] || CAST_ROSTER[firstResBeat.speakerId] || CAST_ROSTER.carmen;
-        const bRel =
-          relationshipsRef.current[bNormId] || relationshipsRef.current[firstResBeat.speakerId];
-        const bVp =
-          (bRel?.voiceProfileId && VOICE_PROFILES[bRel.voiceProfileId]) ||
-          (bGirl?.voiceProfileId && VOICE_PROFILES[bGirl.voiceProfileId]) ||
-          (firstResBeat.speakerId === 'narrator'
-            ? VOICE_PROFILES.voice_narrator_broadcast
-            : VOICE_PROFILES.voice_the_boss_f);
-        audioEngine.prefetchCharacterLine({
-          speakerId: firstResBeat.speakerId,
-          text: resolveSingleBeatText(firstResBeat).text,
-          voiceProfile: bVp,
-          voiceDirection: firstResBeat.voiceDirection,
-          emotion: firstResBeat.emotion,
-          gesture: firstResBeat.gesture,
-          isConfessional: Boolean(firstResBeat.isConfessional),
-        });
-      });
-    }
-
     audioEngine.speakCharacterLine({
       speakerId,
       text: resolvedBeatTextRef.current,
@@ -855,14 +713,11 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
       emotion: beat.emotion,
       gesture: beat.gesture,
       isConfessional: Boolean(beat.isConfessional),
+      venueId: beat.venueOverride || venueId,
+      isCliffhanger: Boolean(step.isLastInScene && step.phase === 'cp3_res'),
       forceRestart: explicitReplay,
       ownerKey: reelId,
       lineLockKey: effectiveLineLockKey,
-      onStart: () => {
-        if (capturedBeatIndex === 0 && step.phase === 'opening') {
-          setOpeningReadyKey(openingGateKey);
-        }
-      },
       onEnd: () => {
         if (!isActiveSlideRef.current) return;
         if (beatIndexRef.current !== capturedBeatIndex) return;
@@ -1080,31 +935,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
           (leadGirl?.voiceProfileId && VOICE_PROFILES[leadGirl.voiceProfileId]) ||
           VOICE_PROFILES.voice_the_boss_f;
 
-        nextCp.options.forEach((opt) => {
-          opt.resolutionBeats.slice(0, 2).forEach((rb) => {
-            const normRbId = normalizeCastId(rb.speakerId);
-            const rbGirl =
-              CAST_ROSTER[normRbId] || CAST_ROSTER[rb.speakerId] || CAST_ROSTER.carmen;
-            const rbRel =
-              relationshipsRef.current[normRbId] || relationshipsRef.current[rb.speakerId];
-            const rbVp =
-              (rbRel?.voiceProfileId && VOICE_PROFILES[rbRel.voiceProfileId]) ||
-              (rbGirl?.voiceProfileId && VOICE_PROFILES[rbGirl.voiceProfileId]) ||
-              (rb.speakerId === 'narrator'
-                ? VOICE_PROFILES.voice_narrator_broadcast
-                : VOICE_PROFILES.voice_the_boss_f);
-            audioEngine.prefetchCharacterLine({
-              speakerId: rb.speakerId,
-              text: resolveSingleBeatText(rb).text,
-              voiceProfile: rbVp,
-              voiceDirection: rb.voiceDirection,
-              emotion: rb.emotion,
-              gesture: rb.gesture,
-              isConfessional: Boolean(rb.isConfessional),
-            });
-          });
-        });
-
         const defaultAutoBranch = nextCp.options[0];
         audioEngine.speakCharacterLine({
           speakerId: leadId,
@@ -1298,7 +1128,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
   useEffect(() => {
     if (
       !isActiveSlide ||
-      !audioUnlocked ||
       isMuted ||
       !isAutoPlay ||
       liveReactionOverride ||
@@ -1604,12 +1433,23 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
       const stepNow = currentStepRef.current;
       if (!stepNow) return;
       onUnlockAudio();
+      soundEngine.playDialogueAdvance();
       clearAutoFlowTimer();
       clearChoiceCountdown();
       audioEngine.stopSpeech();
       completedLineKeyRef.current = '';
       advanceFromCurrentBeat(stepNow.beatIndex);
-    }, 400);
+    }, 300);
+  };
+
+  // Tap-to-Advance on dialogue card: finish typewriter if mid-line, otherwise advance smoothly
+  const handleDialogueBoxTap = () => {
+    onUnlockAudio();
+    if (!isTypewriterComplete) {
+      completeTypewriterNow();
+      return;
+    }
+    handleNextBeat();
   };
 
   const handleSelectStageChoice = (branch: EpisodeChoiceBranch) => {
@@ -1619,6 +1459,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
       clearChoiceCountdown();
       clearAutoFlowTimer();
       onUnlockAudio();
+      soundEngine.playChoiceChime();
       audioEngine.stopSpeech();
       lastSpokenLineKeyRef.current = '';
       completedLineKeyRef.current = '';
@@ -1773,26 +1614,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
         shakeScreen ? 'animate-camera-shake' : ''
       }`}
     >
-      {/* Sleek Loading Episode Overlay while Narrator's opening audio buffer fetches & decodes */}
-      {isAwaitingOpeningReveal && (
-        <div
-          aria-live="polite"
-          className="absolute inset-0 z-[70] bg-[#09070d] flex flex-col items-center justify-center gap-3.5 px-6 text-center pointer-events-auto"
-        >
-          <div className="w-10 h-10 rounded-full border-2 border-pink-500/25 border-t-[#f472b6] animate-spin shadow-[0_0_24px_rgba(244,114,182,0.45)]" />
-          <div className="space-y-1">
-            <p className="text-xs sm:text-sm font-black tracking-[0.22em] uppercase text-[#f472b6]">
-              Loading Episode...
-            </p>
-            {episode && (
-              <p className="text-[11px] sm:text-xs font-semibold text-slate-300/85">
-                S{episode.season}·E{episode.episodeInSeason} · {episode.title}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* Full-Screen Living 3D Mansion / Outside World / Reunion Stage Environment */}
       <LiveEnvironmentStage
         venueId={currentBeat?.venueOverride || venueId}
@@ -1804,21 +1625,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
 
       {/* ZONE 1: Top Safe-Zone Episode Header & Collapsible Status Notifications */}
       <div className="relative z-20 shrink-0 pt-[calc(96px+env(safe-area-inset-top))] sm:pt-[calc(98px+env(safe-area-inset-top))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:pl-6 pr-16 sm:pr-20 pb-0.5 pointer-events-none">
-        {isActiveSlide && !audioUnlocked && (
-          <div className="mb-1 flex justify-start sm:justify-center pointer-events-auto">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onUnlockAudio();
-              }}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-gradient-to-r from-pink-600 via-rose-600 to-purple-700 text-white font-black text-[11px] tracking-wide shadow-lg border border-pink-300/70 hover:brightness-110 transition-transform cursor-pointer"
-            >
-              <Volume2 className="w-3.5 h-3.5 text-emerald-300" />
-              <span>TAP TO UNMUTE CHARACTER VOICES</span>
-            </button>
-          </div>
-        )}
 
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] sm:text-[11px] font-mono-num text-[#f472b6] font-bold tracking-wider uppercase drop-shadow">
           <span className="px-2 py-0.5 rounded bg-black/75 border border-pink-500/40 text-white whitespace-nowrap">
@@ -1944,15 +1750,15 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
           } transition-transform duration-500 ease-out will-change-transform ${cameraShotStyle}`}
         >
           {isConfessionalBeat && displayedSpeakerId !== 'narrator' ? (
-            <div className="relative z-10 h-full w-full max-w-[clamp(210px,56vw,380px)] flex items-end justify-center pointer-events-auto overflow-visible">
+            <div className="relative z-10 h-full w-full max-w-[clamp(210px,56vw,380px)] flex items-end justify-center pointer-events-auto overflow-visible transition-all duration-300 origin-bottom scale-[1.04] brightness-110">
               <AnimatedCastCharacter
                 characterId={displayedSpeakerId}
                 stageSlot="solo"
                 activeSpeakerSlot="solo"
                 isFocusSpeaker={true}
-                isActivelySpeakingAudio={normalizedSpeakingSpeakerId === displayedSpeakerId}
-                mouthLevel={mouthLevel}
-                mouthViseme={mouthViseme}
+                isActivelySpeakingAudio={false}
+                mouthLevel={0}
+                mouthViseme="rest"
                 emotion={currentBeat?.emotion || 'confident'}
                 gesture={currentBeat?.gesture || 'clapping_back'}
                 activeOutfitId={relationships[displayedSpeakerId]?.activeOutfitId}
@@ -1965,7 +1771,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                 venueAccentHex={activeBeatVenueMeta.neonPrimary}
                 isSceneActive={isActiveSlide}
                 onSelectCharacter={onStepUpToCharacter}
-                onReplayVoice={() => handleReplayCurrentVoice()}
               />
             </div>
           ) : (
@@ -1986,8 +1791,8 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
               {sceneCast.map((cid, idx) => {
                 const slot = slotList[idx] || 'center';
                 const isFocus = displayedSpeakerId === cid;
-                const isSpeakingAudio = normalizedSpeakingSpeakerId === cid;
                 const isDirectListener = !isFocus && cid === targetCharacterId;
+                const hasCastSpeaker = displayedSpeakerId !== 'narrator' && sceneCast.includes(displayedSpeakerId);
 
                 const currentEmotion = currentBeat?.emotion || 'confident';
                 let listenerEmotion: EmotionState = 'confident';
@@ -2025,7 +1830,13 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                 return (
                   <div
                     key={cid}
-                    className="h-full flex-1 min-w-0 flex items-end justify-center pointer-events-auto overflow-visible"
+                    className={`h-full flex-1 min-w-0 flex items-end justify-center pointer-events-auto overflow-visible origin-bottom transition-all duration-300 ${
+                      isFocus
+                        ? 'scale-[1.04] brightness-110 z-20'
+                        : hasCastSpeaker
+                          ? 'brightness-[0.75] z-10'
+                          : 'brightness-95 z-10'
+                    }`}
                   >
                     <AnimatedCastCharacter
                       characterId={cid}
@@ -2033,9 +1844,9 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                       activeSpeakerSlot={activeSpeakerSlot}
                       targetSlot={isFocus ? targetSlot : activeSpeakerSlot}
                       isFocusSpeaker={isFocus}
-                      isActivelySpeakingAudio={isSpeakingAudio}
-                      mouthLevel={isSpeakingAudio ? mouthLevel : 0}
-                      mouthViseme={isSpeakingAudio ? mouthViseme : 'rest'}
+                      isActivelySpeakingAudio={false}
+                      mouthLevel={0}
+                      mouthViseme="rest"
                       emotion={listenerEmotion}
                       speakerEmotion={currentEmotion}
                       isDirectListener={isDirectListener}
@@ -2051,7 +1862,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                       venueAccentHex={activeBeatVenueMeta.neonPrimary}
                       isSceneActive={isActiveSlide}
                       onSelectCharacter={onStepUpToCharacter}
-                      onReplayVoice={() => handleReplayCurrentVoice()}
                     />
                   </div>
                 );
@@ -2267,27 +2077,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
           >
             <Subtitles className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </button>
-
-          <button
-            type="button"
-            onClick={handleToggleAutoPlay}
-            title={
-              isAutoPlay
-                ? 'Auto Play: Active — Click to Pause'
-                : 'Auto Play: Paused — Click to Enable'
-            }
-            className={`min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] rounded-full border flex items-center justify-center transition-all ${
-              isAutoPlay
-                ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
-                : 'bg-[#0d0915]/80 border-white/15 text-slate-400 hover:border-white/35'
-            }`}
-          >
-            {isAutoPlay ? (
-              <Play className="w-4 h-4 sm:w-3.5 sm:h-3.5 fill-emerald-400 text-emerald-400" />
-            ) : (
-              <Pause className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-300" />
-            )}
-          </button>
         </div>
       </div>
 
@@ -2315,7 +2104,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                   {episode.title}
                 </h3>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Season 1 (Episodes 1–12) is free to play. Unlock Seasons 2–25 (all 300 episodes), VIP badge &amp; all Designer Outfits with a single $9.99 one-time purchase.
+                  First 2 Seasons (Seasons 1 &amp; 2 · 24 episodes) are free to play. Unlock Seasons 3–25 (all 300 episodes), VIP badge &amp; all Designer Outfits with a single $9.99 one-time purchase.
                 </p>
               </div>
 
@@ -2629,27 +2418,24 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
           </div>
         ) : (
           <div
-            className={`relative z-50 pointer-events-auto border rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 space-y-1.5 shadow-2xl backdrop-blur-md max-h-[30dvh] sm:max-h-[26dvh] md:max-h-[24dvh] overflow-y-auto ${
-              displayedSpeakerId === 'narrator'
-                ? 'bg-[#0f0817]/95 border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.25)]'
-                : 'bg-[#0c0814]/92 border-white/20 shadow-[0_0_20px_rgba(0,0,0,0.65)]'
-            }`}
+            onClick={handleDialogueBoxTap}
+            className="b2b-dialogue-box relative z-50 pointer-events-auto cursor-pointer rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 space-y-1.5 max-h-[30dvh] sm:max-h-[26dvh] md:max-h-[24dvh] overflow-y-auto"
           >
-            <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-[#D4AF37]/40">
               <div className="flex items-center gap-1.5 min-w-0">
                 {displayedSpeakerId === 'narrator' ? (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-gradient-to-r from-amber-500 via-rose-600 to-purple-700 text-white font-black text-[11px] sm:text-xs tracking-wider border border-amber-300/80 uppercase">
+                  <div className="b2b-speaker-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-black text-[11px] sm:text-xs tracking-wider uppercase">
                     <span>🎙️ NARRATOR</span>
-                    <span className="hidden sm:inline text-[9.5px] font-bold text-amber-100 bg-black/35 px-1.5 py-0.2 rounded">
+                    <span className="hidden sm:inline text-[9.5px] font-bold text-white bg-black/30 px-1.5 py-0.2 rounded">
                       BROADCAST
                     </span>
                   </div>
                 ) : (
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-gradient-to-r from-pink-600 via-fuchsia-600 to-purple-700 text-white font-black text-xs sm:text-sm tracking-wide border border-pink-400/80 uppercase shrink-0">
+                    <div className="b2b-speaker-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-black text-xs sm:text-sm tracking-wide uppercase shrink-0">
                       <span>{displayedSpeaker.name}</span>
                     </div>
-                    <span className="text-[10px] sm:text-[11px] font-semibold text-pink-200/90 truncate">
+                    <span className="text-[10px] sm:text-[11px] font-bold text-[#E9D5FF] truncate">
                       {liveReactionOverride
                         ? liveReactionOverride.contextLabel
                         : `${displayedPersonality.title} · ${
@@ -2661,20 +2447,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 relative z-50 pointer-events-auto">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    audioEngine.unlockAudio();
-                    handleReplayCurrentVoice(e);
-                  }}
-                  title="Replay Last Line / Voice (keeps current scene & beat)"
-                  aria-label="Replay last line voice"
-                  className="relative z-50 min-h-[36px] sm:min-h-[32px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 text-[10.5px] font-bold text-slate-100 border border-white/20 flex items-center gap-1 transition-all cursor-pointer pointer-events-auto"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Replay Voice</span>
-                </button>
                 {beatIndex > 0 && !liveReactionOverride && (
                   <button
                     type="button"
@@ -2684,14 +2456,14 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                     }}
                     title={mode === 'episode' ? 'Replay Episode from beginning' : 'Replay Scene from line 1'}
                     aria-label={mode === 'episode' ? 'Replay episode from beginning' : 'Replay scene from beginning'}
-                    className="min-h-[36px] sm:min-h-[32px] px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 text-[10px] font-bold text-slate-200 border border-white/15 flex items-center gap-1 transition-all cursor-pointer pointer-events-auto"
+                    className="min-h-[36px] sm:min-h-[32px] px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 text-[10px] font-bold text-[#F8F4FF] border border-[#D4AF37]/45 flex items-center gap-1 transition-all cursor-pointer pointer-events-auto"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span className="hidden sm:inline">{mode === 'episode' ? 'Replay Episode' : 'Replay Scene'}</span>
                     <span className="sm:hidden">{mode === 'episode' ? 'Ep' : 'Scene'}</span>
                   </button>
                 )}
-                <span className="text-[10px] sm:text-[11px] font-mono-num font-semibold text-slate-300">
+                <span className="text-[10px] sm:text-[11px] font-mono-num font-bold text-[#FFD166]">
                   {liveReactionOverride
                     ? 'LIVE'
                     : `${localBeatIndex + 1}/${localBeatCount}`}
@@ -2700,42 +2472,25 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
             </div>
 
             {subtitlesEnabled ? (
-              <p className="text-[clamp(12px,1.55dvh,14.5px)] font-medium text-slate-100 leading-snug">
-                “{displayedSubtitleText}”
+              <p className="text-[clamp(12.5px,1.62dvh,15.5px)] leading-snug">
+                <AnimatedDialogueText
+                  text={formattedDialogueSubtitle}
+                  typedChars={typedChars}
+                  wasInstantCompleted={wasInstantCompleted}
+                />
               </p>
             ) : (
-              <p className="text-[11px] italic text-slate-400">
-                Subtitles hidden — listening to character voice audio.
+              <p className="text-[11px] italic text-[#E9D5FF]/85 font-semibold">
+                Subtitles hidden — tap to advance.
               </p>
             )}
 
-            <div className="relative z-50 pointer-events-auto flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-white/10">
+            <div className="relative z-50 pointer-events-auto flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-[#D4AF37]/35">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleToggleAutoPlay}
-                  title={
-                    isAutoPlay
-                      ? 'Auto Play is ON (Lines & episodes advance automatically) — Click to Pause'
-                      : 'Auto Play is OFF (Manual pace) — Click to Enable'
-                  }
-                  className={`min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-all whitespace-nowrap ${
-                    isAutoPlay
-                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                      : 'bg-[#1b1429] border-white/20 text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {isAutoPlay ? (
-                    <Play className="w-3.5 h-3.5 fill-emerald-400 text-emerald-400" />
-                  ) : (
-                    <Pause className="w-3.5 h-3.5 text-amber-300" />
-                  )}
-                  <span>{isAutoPlay ? 'Auto Play' : 'Auto: OFF'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     onUnlockAudio();
                     onTriggerCastFreestyle(sceneCast, activeBeatVenueMeta.name);
                   }}
@@ -2750,8 +2505,11 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                 {localBeatIndex > 0 && !liveReactionOverride && (
                   <button
                     type="button"
-                    onClick={handlePrevBeat}
-                    title="Go back and replay previous dialogue line"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlePrevBeat();
+                    }}
+                    title="Go back to previous dialogue line"
                     className="min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3 py-1 rounded-lg bg-[#1b1429] hover:bg-[#271d3b] border border-white/20 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 transition-colors whitespace-nowrap"
                   >
                     <SkipBack className="w-3.5 h-3.5" />
@@ -2761,7 +2519,10 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
 
                 <button
                   type="button"
-                  onClick={handleNextBeat}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDialogueBoxTap();
+                  }}
                   className={`min-h-[44px] sm:min-h-[40px] px-3.5 py-1 rounded-lg font-extrabold text-[11px] sm:text-xs flex items-center gap-1 transition-colors whitespace-nowrap ${
                     isBeatStalled
                       ? 'bg-amber-400 hover:bg-amber-300 text-[#120b1c] ring-2 ring-amber-200/70'

@@ -71,7 +71,7 @@ export type StoryTimelineStep =
       beatIndex: number;
       phase: EpisodeFlowPhase;
       cutsceneId: CutsceneId;
-      triggerContext: 'pre_episode' | 'post_episode';
+      triggerContext: 'pre_episode' | 'mid_episode' | 'post_episode';
       sceneStartBeatIndex: number;
       localBeatIndex: number;
       localBeatCount: number;
@@ -195,7 +195,12 @@ export function getEpisodeCutsceneIds(episodeId?: number | null): CutsceneId[] {
   if (!episodeId) return [];
   const ids: CutsceneId[] = [];
   for (const c of CINEMATIC_CUTSCENES) {
-    if (c.triggerBeforeEpisodeId === episodeId || c.triggerAfterEpisodeId === episodeId) {
+    if (
+      c.triggerBeforeEpisodeId === episodeId ||
+      c.triggerAfterAct1EpisodeId === episodeId ||
+      c.triggerAfterAct2EpisodeId === episodeId ||
+      c.triggerAfterEpisodeId === episodeId
+    ) {
       ids.push(c.id);
     }
   }
@@ -318,6 +323,23 @@ export function buildEpisodeTimeline(params: {
 
     // Checkpoint 2 (only appended once stage 1 branch is selected so indices before cp1_choice never shift)
     if (stage1Branch && cp2) {
+      const midAct1Cutscene = CINEMATIC_CUTSCENES.find(
+        (c) => c.triggerAfterAct1EpisodeId === episode.id
+      );
+      if (midAct1Cutscene) {
+        const csIdx = steps.length;
+        steps.push({
+          kind: 'cutscene',
+          beatIndex: csIdx,
+          phase: 'cp1_res',
+          cutsceneId: midAct1Cutscene.id,
+          triggerContext: 'mid_episode',
+          sceneStartBeatIndex: csIdx,
+          localBeatIndex: 0,
+          localBeatCount: 1,
+        });
+      }
+
       let cp2ReplayStart = cp1ResBeats.length > 0 ? cp1ResStart : openingStart;
       if (cp2.leadBeats && cp2.leadBeats.length > 0) {
         const cp2LeadStart = steps.length;
@@ -366,6 +388,23 @@ export function buildEpisodeTimeline(params: {
 
       // Checkpoint 3 (appended once stage 2 branch is selected)
       if (stage2Branch) {
+        const midAct2Cutscene = CINEMATIC_CUTSCENES.find(
+          (c) => c.triggerAfterAct2EpisodeId === episode.id
+        );
+        if (midAct2Cutscene) {
+          const csIdx = steps.length;
+          steps.push({
+            kind: 'cutscene',
+            beatIndex: csIdx,
+            phase: 'cp2_res',
+            cutsceneId: midAct2Cutscene.id,
+            triggerContext: 'mid_episode',
+            sceneStartBeatIndex: csIdx,
+            localBeatIndex: 0,
+            localBeatCount: 1,
+          });
+        }
+
         let cp3ReplayStart = cp2ResBeats.length > 0 ? cp2ResStart : cp2ReplayStart;
         if (cp3.leadBeats && cp3.leadBeats.length > 0) {
           const cp3LeadStart = steps.length;

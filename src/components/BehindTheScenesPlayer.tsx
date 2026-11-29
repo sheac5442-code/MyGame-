@@ -33,6 +33,7 @@ import { audioEngine, MouthViseme } from '../services/audioAndVoice';
 import { CutsceneMusicMood, cutsceneMusicEngine } from '../services/cutsceneMusicEngine';
 import { UNIFIED_POST_SPEECH_PAUSE_MS, useActiveAudioRefs } from '../utils/dialoguePlaybackGate';
 import { AnimatedCastCharacter, StageSlot } from './AnimatedCastCharacter';
+import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
 
 interface BehindTheScenesPlayerProps {
   /** Either a full multi-beat BTS scene OR a solo Character Dossier Confessional */
@@ -110,7 +111,7 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
   const isConfessionalMode = Boolean(confessionalDossier && !scene);
 
   const [beatIndex, setBeatIndex] = useState(0);
-  const [isAutoPlay, setIsAutoPlay] = useState(true);
+  const isAutoPlay = false;
   const [isPaused, setIsPaused] = useState(false);
   const [showScreenplay, setShowScreenplay] = useState(false);
   const [replayNonce, setReplayNonce] = useState(0);
@@ -187,6 +188,19 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
   }, [isConfessionalMode, confessionalDossier, scene, phase, activePerspective]);
 
   const currentBeat = activeBeats[beatIndex] || activeBeats[0] || null;
+  const btsDialogueText = currentBeat?.text || '';
+  const {
+    typedChars: btsTypedChars,
+    isComplete: isBtsTypeComplete,
+    wasInstantCompleted: wasBtsInstantCompleted,
+    completeNow: completeBtsTypeNow,
+  } = useHumanTypewriter({
+    text: btsDialogueText,
+    identityKey: `${scene?.id || confessionalDossier?.characterId || 'bts'}::${phase}::${beatIndex}::${replayNonce}`,
+    active: phase !== 'complete' && phase !== 'choose_perspective' && !isPaused && Boolean(currentBeat),
+    speakerId: currentBeat?.speakerId || 'narrator',
+    playTicks: true,
+  });
 
   const activeVenueId: VenueId = useMemo(() => {
     if (currentBeat?.venueOverride) return currentBeat.venueOverride;
@@ -840,12 +854,23 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
           {/* Bottom Cinema Dialogue & Transport Controls */}
           {phase !== 'complete' && phase !== 'choose_perspective' && currentBeat && (
             <div className="relative z-30 px-3 sm:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-              <div className="max-w-4xl mx-auto bg-[#0b0a12]/92 backdrop-blur-md border border-white/15 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xl">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+              <div
+                onClick={() => {
+                  if (!isBtsTypeComplete) {
+                    completeBtsTypeNow();
+                    return;
+                  }
+                  handleAdvanceBeat();
+                }}
+                className="b2b-dialogue-box max-w-4xl mx-auto rounded-2xl p-4 sm:p-5 space-y-3 cursor-pointer"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#D4AF37]/40">
                   <div className="flex items-center gap-2 text-xs min-w-0">
-                    <span className="font-bold text-sm text-white">{currentBeat.speakerDisplayName}</span>
-                    <span className="text-slate-500">·</span>
-                    <span className="text-slate-300 truncate">{currentBeat.facialExpression}</span>
+                    <span className="b2b-speaker-badge inline-flex items-center px-2.5 py-0.5 rounded-md font-black text-xs sm:text-sm uppercase tracking-wide shrink-0">
+                      {currentBeat.speakerDisplayName}
+                    </span>
+                    <span className="text-[#E9D5FF]/50">·</span>
+                    <span className="text-[#E9D5FF] font-bold truncate">{currentBeat.facialExpression}</span>
                   </div>
                   <div className="relative z-50 pointer-events-auto flex items-center gap-2 text-xs shrink-0">
                     <button
@@ -854,54 +879,53 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
                         e.stopPropagation();
                         handleReplayCurrentLine(e);
                       }}
-                      className="relative z-50 pointer-events-auto min-h-[36px] px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="relative z-50 pointer-events-auto min-h-[36px] px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-[#D4AF37]/45 text-[#F8F4FF] font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>Replay Line</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setIsPaused((p) => !p)}
-                      className="min-h-[36px] px-3 py-1 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsPaused((p) => !p);
+                      }}
+                      className="min-h-[36px] px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-[#D4AF37]/45 text-[#F8F4FF] font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
                       <span>{isPaused ? 'Resume' : 'Pause'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsAutoPlay((v) => !v)}
-                      className={`min-h-[36px] px-3 py-1 rounded-lg border font-semibold transition-colors cursor-pointer ${
-                        isAutoPlay
-                          ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                          : 'bg-white/5 border-white/10 text-slate-400'
-                      }`}
-                    >
-                      {isAutoPlay ? 'Auto: On' : 'Auto: Off'}
                     </button>
                   </div>
                 </div>
 
                 {subtitlesEnabled ? (
-                  <p className="text-sm sm:text-base text-slate-100 leading-relaxed">
-                    “{currentBeat.text}”
+                  <p className="text-sm sm:text-base leading-relaxed">
+                    <AnimatedDialogueText
+                      text={btsDialogueText}
+                      typedChars={btsTypedChars}
+                      wasInstantCompleted={wasBtsInstantCompleted}
+                    />
                   </p>
                 ) : (
-                  <p className="text-xs italic text-slate-400">
+                  <p className="text-xs italic text-[#E9D5FF]/85 font-semibold">
                     Subtitles hidden — listening to cast performance.
                   </p>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <p className="text-[11px] text-slate-400 truncate max-w-md">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#D4AF37]/30">
+                  <p className="text-[11px] font-semibold text-[#E9D5FF]/85 truncate max-w-md">
                     {currentBeat.cameraDirection}
                   </p>
 
-                  <div className="flex items-center gap-2 ml-auto shrink-0">
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex items-center gap-2 ml-auto shrink-0"
+                  >
                     <button
                       type="button"
                       onClick={handlePrevBeat}
                       disabled={beatIndex === 0}
-                      className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 disabled:opacity-40 border border-white/10 text-xs font-semibold text-slate-200 flex items-center gap-1 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 border border-[#D4AF37]/45 text-xs font-bold text-[#F8F4FF] flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <ChevronLeft className="w-4 h-4" />
                       <span>Prev</span>
@@ -909,13 +933,19 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
                     <button
                       type="button"
                       onClick={handleReplayWholeScene}
-                      className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-[#D4AF37]/45 text-xs font-bold text-[#F8F4FF] transition-colors cursor-pointer"
                     >
                       Restart
                     </button>
                     <button
                       type="button"
-                      onClick={handleAdvanceBeat}
+                      onClick={() => {
+                        if (!isBtsTypeComplete) {
+                          completeBtsTypeNow();
+                          return;
+                        }
+                        handleAdvanceBeat();
+                      }}
                       className="min-h-[40px] px-4 py-1.5 rounded-lg bg-[#ec4899] hover:bg-[#db2777] text-xs font-bold text-white flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <span>

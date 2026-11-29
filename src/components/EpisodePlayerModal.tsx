@@ -26,6 +26,7 @@ import {
 } from '../data/auditionsAndCastingData';
 import { VENUES } from '../data/venuesAndStore';
 import { audioEngine, formatDialogueForSubtitle, MouthViseme } from '../services/audioAndVoice';
+import { soundEngine } from '../services/soundEngine';
 import {
   loadPoetsArchive,
   shouldTriggerPoetsCornerAfterEpisode,
@@ -49,6 +50,7 @@ import {
   VenueId,
 } from '../types/game';
 import { AnimatedCastCharacter, StageSlot } from './AnimatedCastCharacter';
+import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
 import { LiveEnvironmentStage } from './LiveEnvironmentStage';
 
 interface EpisodePlayerModalProps {
@@ -153,9 +155,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
   const [stage2Branch, setStage2Branch] = useState<EpisodeChoiceBranch | null>(null);
   const [stage3Branch, setStage3Branch] = useState<EpisodeChoiceBranch | null>(null);
   const [replayNonce, setReplayNonce] = useState(0);
-  const [localAutoAdvance, setLocalAutoAdvance] = useState(true);
-  const isAutoPlay = autoPlay !== undefined ? autoPlay : localAutoAdvance;
-  const toggleAutoPlay = onToggleAutoPlay || (() => setLocalAutoAdvance((v) => !v));
+  const isAutoPlay = false;
   const [hitFlash, setHitFlash] = useState(false);
   useActiveAudioRefs();
   const [statusExpanded, setStatusExpanded] = useState(false);
@@ -174,14 +174,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
       window.clearTimeout(advanceTimerRef.current);
       advanceTimerRef.current = null;
     }
-  };
-
-  const handleToggleAutoPlay = () => {
-    audioEngine.unlockAudio();
-    if (isAutoPlay) {
-      clearAdvanceTimer();
-    }
-    toggleAutoPlay();
   };
 
   const cp1 = episode?.decisionCheckpoints?.[0];
@@ -438,104 +430,34 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
 
   const manualReplaySeqRef = useRef<number>(0);
 
-  // Sync episode modal reveal with Narrator opening audio buffer readiness (0-second silence)
-  const openingGateKey = `${modalSceneId}::${replayNonce}`;
-  const [openingReadyKey, setOpeningReadyKey] = useState<string | null>(null);
-  const [openingTypedChars, setOpeningTypedChars] = useState<number>(0);
-
-  const isOpeningNarratorGateEligible =
-    Boolean(episode) &&
-    beatIndex === 0 &&
-    phase === 'opening' &&
-    !isChoicePhase &&
-    Boolean(currentBeat);
-
-  const isOpeningBufferAlreadyCached = (() => {
-    const effectiveMuted = isMuted && audioEngine.getSettings().isMuted;
-    if (!isOpeningNarratorGateEligible || effectiveMuted || !currentBeat) return true;
-    const charId = currentBeat.speakerId;
-    const normCharId = normalizeCastId(charId);
-    const relState = relationships[normCharId] || relationships[charId];
-    const castEntry = CAST_ROSTER[normCharId] || CAST_ROSTER[charId];
-    const voiceProfile =
-      charId === 'narrator'
-        ? VOICE_PROFILES.voice_narrator_broadcast
-        : VOICE_PROFILES[relState?.voiceProfileId] ||
-          (castEntry?.voiceProfileId && VOICE_PROFILES[castEntry.voiceProfileId]) ||
-          VOICE_PROFILES.voice_the_boss_f;
-    return audioEngine.isLineAudioReadySync({
-      speakerId: charId,
-      text: resolvedText,
-      voiceProfile,
-      voiceDirection: currentBeat.voiceDirection,
-      emotion: currentBeat.emotion,
-      gesture: currentBeat.gesture,
-      ownerKey: 'episode_player_modal',
-      lineLockKey: buildCompositeLineKey('opening', 0),
-    });
-  })();
-
-  const isOpeningAudioReady =
-    !isOpeningNarratorGateEligible ||
-    (isMuted && audioEngine.getSettings().isMuted) ||
-    openingReadyKey === openingGateKey ||
-    isOpeningBufferAlreadyCached;
-
-  useEffect(() => {
-    if (!isOpeningNarratorGateEligible || isOpeningAudioReady) return undefined;
-    const failsafeId = window.setTimeout(() => {
-      setOpeningReadyKey(openingGateKey);
-    }, 10_000);
-    return () => window.clearTimeout(failsafeId);
-  }, [isOpeningNarratorGateEligible, isOpeningAudioReady, openingGateKey]);
-
-  const isAwaitingOpeningReveal =
-    isOpeningNarratorGateEligible &&
-    !(isMuted && audioEngine.getSettings().isMuted) &&
-    !isOpeningAudioReady;
-
   const formattedModalSubtitle = useMemo(
     () => formatDialogueForSubtitle(resolvedText),
     [resolvedText]
   );
 
-  useEffect(() => {
-    if (!isOpeningNarratorGateEligible) {
-      setOpeningTypedChars(formattedModalSubtitle.length);
-      return undefined;
-    }
-    if (isAwaitingOpeningReveal) {
-      setOpeningTypedChars(0);
-      return undefined;
-    }
-    const fullLen = formattedModalSubtitle.length;
-    if (fullLen === 0) {
-      setOpeningTypedChars(0);
-      return undefined;
-    }
-    setOpeningTypedChars(1);
-    const msPerChar = Math.max(12, Math.min(24, Math.round(3200 / Math.max(fullLen, 1))));
-    const startTs = performance.now();
-    let rafId = 0;
-    const tick = (now: number) => {
-      const nextCount = Math.min(fullLen, Math.max(1, Math.floor((now - startTs) / msPerChar) + 1));
-      setOpeningTypedChars(nextCount);
-      if (nextCount < fullLen) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [
-    isOpeningNarratorGateEligible,
-    isAwaitingOpeningReveal,
-    formattedModalSubtitle,
-    openingGateKey,
-  ]);
+  // Human-cadence typewriter animation (~35-45ms/char + natural punctuation pauses)
+  const modalLineIdentityKey = `${modalSceneId}::${replayNonce}::${phase}::${beatIndex}`;
+  const {
+    typedChars,
+    isComplete: isModalTypewriterComplete,
+    wasInstantCompleted: wasModalInstantCompleted,
+    completeNow: completeModalTypewriterNow,
+  } = useHumanTypewriter({
+    text: formattedModalSubtitle,
+    identityKey: modalLineIdentityKey,
+    active: !isChoicePhase && phase !== 'summary',
+    speakerId: currentBeat?.speakerId || 'narrator',
+    playTicks: true,
+  });
 
-  const displayedModalSubtitle = isOpeningNarratorGateEligible
-    ? formattedModalSubtitle.slice(0, openingTypedChars)
-    : formattedModalSubtitle;
+  // Trigger subtle transition whoosh on episode open & update ambient room tone per venue
+  useEffect(() => {
+    soundEngine.playEpisodeTransition();
+  }, [modalSceneId]);
+
+  useEffect(() => {
+    soundEngine.setAmbientVenue(activeVenueId);
+  }, [activeVenueId]);
 
   const speakCurrentBeat = (explicitReplay = false) => {
     const beat = currentBeatRef.current;
@@ -567,31 +489,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
           (castEntry?.voiceProfileId && VOICE_PROFILES[castEntry.voiceProfileId]) ||
           VOICE_PROFILES.voice_the_boss_f;
 
-    const beatsSnapshot = activeBeatsRef.current;
-    for (let offset = 1; offset <= 3; offset++) {
-      const nextBeat = beatsSnapshot[beatIndex + offset];
-      if (!nextBeat) break;
-      const nextCharId = nextBeat.speakerId;
-      const nextNormId = normalizeCastId(nextCharId);
-      const nextRel = relationshipsRef.current[nextNormId] || relationshipsRef.current[nextCharId];
-      const nextEntry = CAST_ROSTER[nextNormId] || CAST_ROSTER[nextCharId];
-      const nextVp =
-        nextCharId === 'narrator'
-          ? VOICE_PROFILES.voice_narrator_broadcast
-          : VOICE_PROFILES[nextRel?.voiceProfileId] ||
-            (nextEntry?.voiceProfileId && VOICE_PROFILES[nextEntry.voiceProfileId]) ||
-            VOICE_PROFILES.voice_the_boss_f;
-      audioEngine.prefetchCharacterLine({
-        speakerId: nextCharId,
-        text: resolveBeatTextValue(nextBeat).text,
-        voiceProfile: nextVp,
-        voiceDirection: nextBeat.voiceDirection,
-        emotion: nextBeat.emotion,
-        gesture: nextBeat.gesture,
-        isConfessional: Boolean(nextBeat.isConfessional),
-      });
-    }
-
     audioEngine.speakCharacterLine({
       speakerId: charId,
       text: resolvedTextRef.current,
@@ -600,14 +497,11 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
       emotion: beat.emotion,
       gesture: beat.gesture,
       isConfessional: Boolean(beat.isConfessional),
+      venueId: beat.venueOverride || activeVenueId,
+      isCliffhanger: Boolean(phase === 'cp3_res' && beatIndex >= activeBeats.length - 1),
       forceRestart: explicitReplay,
       ownerKey: 'episode_player_modal',
       lineLockKey: effectiveLineLockKey,
-      onStart: () => {
-        if (beatIndex === 0 && phase === 'opening') {
-          setOpeningReadyKey(openingGateKey);
-        }
-      },
       onEnd: () => {
         completedLineKeyRef.current = currentLineKey;
         if (!autoAdvanceRef.current) return;
@@ -654,30 +548,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
         return;
       }
       lastSpokenLineKeyRef.current = choiceKey;
-      const activeCp = phase === 'cp1_choice' ? cp1Ref.current : phase === 'cp2_choice' ? cp2Ref.current : cp3Ref.current;
-      activeCp?.options.forEach((opt) => {
-        opt.resolutionBeats.slice(0, 2).forEach((rb) => {
-          const normRbId = normalizeCastId(rb.speakerId);
-          const rbEntry = CAST_ROSTER[normRbId] || CAST_ROSTER[rb.speakerId] || CAST_ROSTER.carmen;
-          const rbRel = relationshipsRef.current[normRbId] || relationshipsRef.current[rb.speakerId];
-          const rbVp =
-            (rbRel?.voiceProfileId && VOICE_PROFILES[rbRel.voiceProfileId]) ||
-            (rbEntry?.voiceProfileId && VOICE_PROFILES[rbEntry.voiceProfileId]) ||
-            (rb.speakerId === 'narrator'
-              ? VOICE_PROFILES.voice_narrator_broadcast
-              : VOICE_PROFILES.voice_the_boss_f);
-          audioEngine.prefetchCharacterLine({
-            speakerId: rb.speakerId,
-            text: resolveBeatTextValue(rb).text,
-            voiceProfile: rbVp,
-            voiceDirection: rb.voiceDirection,
-            emotion: rb.emotion,
-            gesture: rb.gesture,
-            isConfessional: Boolean(rb.isConfessional),
-          });
-        });
-      });
-
       const leadId = sceneCastRef.current[0] || 'carmen';
       const normLeadId = normalizeCastId(leadId);
       const leadEntry = CAST_ROSTER[normLeadId] || CAST_ROSTER[leadId] || CAST_ROSTER.carmen;
@@ -1078,6 +948,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
   const handleNextBeat = () => {
     runLocked(() => {
       audioEngine.unlockAudio();
+      soundEngine.playDialogueAdvance();
       clearAdvanceTimer();
       audioEngine.stopSpeech();
       completedLineKeyRef.current = '';
@@ -1086,12 +957,23 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
         return;
       }
       advancePhaseAfterBeats();
-    }, 400);
+    }, 300);
+  };
+
+  // Tap-to-Advance on modal dialogue card: finish typewriter if mid-line, otherwise advance
+  const handleModalDialogueTap = () => {
+    audioEngine.unlockAudio();
+    if (!isModalTypewriterComplete) {
+      completeModalTypewriterNow();
+      return;
+    }
+    handleNextBeat();
   };
 
   const handlePickChoice = (branch: EpisodeChoiceBranch) => {
     runLocked(() => {
       clearAdvanceTimer();
+      soundEngine.playChoiceChime();
       audioEngine.stopSpeech();
       lastSpokenLineKeyRef.current = '';
       completedLineKeyRef.current = '';
@@ -1219,26 +1101,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
           hitFlash ? 'animate-camera-shake ring-2 ring-[#ec4899]' : ''
         }`}
       >
-        {/* Sleek Loading Episode Overlay while Narrator's opening audio buffer fetches & decodes */}
-        {isAwaitingOpeningReveal && (
-          <div
-            aria-live="polite"
-            className="absolute inset-0 z-[70] bg-[#09070d] flex flex-col items-center justify-center gap-3.5 px-6 text-center pointer-events-auto"
-          >
-            <div className="w-10 h-10 rounded-full border-2 border-pink-500/25 border-t-[#f472b6] animate-spin shadow-[0_0_24px_rgba(244,114,182,0.45)]" />
-            <div className="space-y-1">
-              <p className="text-xs sm:text-sm font-black tracking-[0.22em] uppercase text-[#f472b6]">
-                Loading Episode...
-              </p>
-              {episode && (
-                <p className="text-[11px] sm:text-xs font-semibold text-slate-300/85">
-                  {episode.code}: {episode.title}
-                </p>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Full-Screen 3D Living Environment */}
         <LiveEnvironmentStage
           venueId={activeVenueId}
@@ -1343,32 +1205,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleToggleAutoPlay}
-              title={
-                isAutoPlay
-                  ? 'Auto Play: ON (Dialogue beats advance automatically) — Click to Pause'
-                  : 'Auto Play: OFF (Manual pace — click Next Line when ready) — Click to Enable'
-              }
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 ${
-                isAutoPlay
-                  ? 'bg-emerald-600/30 border border-emerald-400 text-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.3)]'
-                  : 'bg-[#1f182d] text-slate-300 hover:text-white border border-white/10'
-              }`}
-            >
-              {isAutoPlay ? (
-                <>
-                  <Play className="w-3.5 h-3.5 fill-emerald-400 text-emerald-400" />
-                  <span>Auto Play: ON</span>
-                </>
-              ) : (
-                <>
-                  <Pause className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Auto Play: OFF</span>
-                </>
-              )}
-            </button>
             <button
               type="button"
               onClick={onToggleSubtitles}
@@ -1622,15 +1458,15 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                 } transition-transform duration-500 ease-out will-change-transform ${modalCameraShotStyle}`}
               >
                 {isConfessionalView ? (
-                  <div className="relative z-10 h-full w-full max-w-[clamp(220px,46vw,380px)] flex items-end justify-center pointer-events-auto overflow-visible">
+                  <div className="relative z-10 h-full w-full max-w-[clamp(220px,46vw,380px)] flex items-end justify-center pointer-events-auto overflow-visible transition-all duration-300 origin-bottom scale-[1.04] brightness-110">
                     <AnimatedCastCharacter
                       characterId={speaker.id}
                       stageSlot="solo"
                       activeSpeakerSlot="solo"
                       isFocusSpeaker={true}
-                      isActivelySpeakingAudio={normSpeakingSpeakerId === normSpeakerId}
-                      mouthLevel={mouthLevel}
-                      mouthViseme={mouthViseme}
+                      isActivelySpeakingAudio={false}
+                      mouthLevel={0}
+                      mouthViseme="rest"
                       emotion={currentBeat?.emotion || 'confident'}
                       gesture={currentBeat?.gesture || 'clapping_back'}
                       activeOutfitId={relationships[normSpeakerId]?.activeOutfitId}
@@ -1640,7 +1476,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                       beat={currentBeat}
                       isConfessional={true}
                       venueAccentHex={venueMeta.neonPrimary}
-                      onReplayVoice={() => handleReplayVoice()}
                     />
                   </div>
                 ) : (
@@ -1656,12 +1491,18 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                     {sceneCast.map((cid, idx) => {
                       const slot = slotList[idx] || 'center';
                       const isCurrentSpeaker = normSpeakerId === cid;
-                      const isTalkingNow = normSpeakingSpeakerId === cid;
                       const isDirectListener = !isCurrentSpeaker && cid === targetCharacterId;
+                      const hasCastSpeaker = normSpeakerId !== 'narrator' && sceneCast.includes(normSpeakerId);
                       return (
                         <div
                           key={cid}
-                          className="h-full flex-1 min-w-0 flex items-end justify-center pointer-events-auto overflow-visible"
+                          className={`h-full flex-1 min-w-0 flex items-end justify-center pointer-events-auto overflow-visible origin-bottom transition-all duration-300 ${
+                            isCurrentSpeaker
+                              ? 'scale-[1.04] brightness-110 z-20'
+                              : hasCastSpeaker
+                                ? 'brightness-[0.75] z-10'
+                                : 'brightness-95 z-10'
+                          }`}
                         >
                           <AnimatedCastCharacter
                             characterId={cid}
@@ -1669,9 +1510,9 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                             activeSpeakerSlot={activeSpeakerSlot}
                             targetSlot={isCurrentSpeaker ? targetSlot : activeSpeakerSlot}
                             isFocusSpeaker={isCurrentSpeaker}
-                            isActivelySpeakingAudio={isTalkingNow}
-                            mouthLevel={isTalkingNow ? mouthLevel : 0}
-                            mouthViseme={isTalkingNow && mouthViseme ? mouthViseme : 'rest'}
+                            isActivelySpeakingAudio={false}
+                            mouthLevel={0}
+                            mouthViseme="rest"
                             emotion={isCurrentSpeaker && currentBeat ? currentBeat.emotion : 'confident'}
                             speakerEmotion={currentBeat?.emotion}
                             isDirectListener={isDirectListener}
@@ -1685,7 +1526,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                             isFightScene={hitFlash}
                             eliminated={false}
                             venueAccentHex={venueMeta.neonPrimary}
-                            onReplayVoice={() => handleReplayVoice()}
                           />
                         </div>
                       );
@@ -1694,45 +1534,30 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                 )}
               </div>
 
-              {/* Compact Translucent Reality-TV Dialogue & Voice Controls Bar */}
+              {/* Compact Frosted Ivory Reality-TV Dialogue & Controls Bar */}
               <div
-                className={`relative z-50 pointer-events-auto shrink-0 backdrop-blur-md border rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 mb-[env(safe-area-inset-bottom)] space-y-1.5 max-w-[900px] mx-auto w-full shadow-2xl max-h-[30dvh] sm:max-h-[25dvh] overflow-y-auto ${
-                  speaker.id === 'narrator'
-                    ? 'bg-[#0f0817]/95 border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.25)]'
-                    : 'bg-[#0d0915]/92 border-white/20 shadow-[0_0_20px_rgba(0,0,0,0.65)]'
-                }`}
+                onClick={handleModalDialogueTap}
+                className="b2b-dialogue-box relative z-50 pointer-events-auto cursor-pointer shrink-0 rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 mb-[env(safe-area-inset-bottom)] space-y-1.5 max-w-[900px] mx-auto w-full max-h-[30dvh] sm:max-h-[25dvh] overflow-y-auto"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[#D4AF37]/40">
                   <div className="flex items-center gap-1.5 min-w-0">
                     {speaker.id === 'narrator' ? (
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-gradient-to-r from-amber-500 via-rose-600 to-purple-700 text-white font-black text-[11px] sm:text-xs tracking-wider border border-amber-300/80 uppercase">
+                      <div className="b2b-speaker-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-black text-[11px] sm:text-xs tracking-wider uppercase">
                         <span>🎙️ NARRATOR</span>
                       </div>
                     ) : (
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-gradient-to-r from-pink-600 via-fuchsia-600 to-purple-700 text-white font-black text-xs sm:text-sm tracking-wide border border-pink-400/80 uppercase shrink-0">
+                        <div className="b2b-speaker-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-black text-xs sm:text-sm tracking-wide uppercase shrink-0">
                           <span>{speaker.name}</span>
                         </div>
-                        <span className="text-[10px] sm:text-[11px] font-semibold text-pink-200/90 truncate">
+                        <span className="text-[10px] sm:text-[11px] font-bold text-[#E9D5FF] truncate">
                           {EMOTION_LABELS[currentBeat?.emotion || 'confident']}
                         </span>
                       </div>
                     )}
                   </div>
-                  <div className="relative z-50 pointer-events-auto flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono-num text-slate-300 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        audioEngine.unlockAudio();
-                        handleReplayVoice(e);
-                      }}
-                      className="relative z-50 pointer-events-auto min-h-[36px] sm:min-h-[32px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 font-semibold text-white border border-white/20 flex items-center gap-1 transition-all cursor-pointer"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Replay</span>
-                    </button>
-                    <span className="font-semibold">
+                  <div className="relative z-50 pointer-events-auto flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono-num text-[#FFD166] shrink-0">
+                    <span className="font-bold">
                       {beatIndex + 1}/{activeBeats.length}
                     </span>
                   </div>
@@ -1740,12 +1565,16 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   {subtitlesEnabled ? (
-                    <p className="text-[clamp(12px,1.55dvh,14.5px)] font-medium text-slate-100 leading-snug">
-                      “{displayedModalSubtitle}”
+                    <p className="text-[clamp(12.5px,1.62dvh,15.5px)] leading-snug">
+                      <AnimatedDialogueText
+                        text={formattedModalSubtitle}
+                        typedChars={typedChars}
+                        wasInstantCompleted={wasModalInstantCompleted}
+                      />
                     </p>
                   ) : (
-                    <p className="text-xs italic text-slate-400">
-                      Captions hidden — listening to character voice audio.
+                    <p className="text-xs italic text-[#E9D5FF]/85 font-semibold">
+                      Captions hidden — tap to advance.
                     </p>
                   )}
 
@@ -1753,8 +1582,11 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                     {beatIndex > 0 && (
                       <button
                         type="button"
-                        onClick={handlePrevBeat}
-                        title="Go back and replay previous dialogue line"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handlePrevBeat();
+                        }}
+                        title="Go back to previous dialogue line"
                         className="min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3 py-1 rounded-lg bg-[#1b1429] hover:bg-[#271d3b] border border-white/20 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 transition-colors whitespace-nowrap"
                       >
                         <SkipBack className="w-3.5 h-3.5" />
@@ -1764,7 +1596,10 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
 
                     <button
                       type="button"
-                      onClick={handleNextBeat}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleModalDialogueTap();
+                      }}
                       className={`shrink-0 min-h-[44px] sm:min-h-[40px] px-3.5 py-1 rounded-lg font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                         isBeatStalled
                           ? 'bg-amber-400 hover:bg-amber-300 text-[#120b1c] ring-2 ring-amber-200/70'

@@ -333,10 +333,10 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
     );
   }, [activeEpisodeId, activeSeason, completedEpisodes, continuityDb.lastPlayedEpisodeId]);
 
-  const isSeasonUnlocked = (seasonNum: number) => Boolean(seasonNum === 1 || hasFullGame);
+  const isSeasonUnlocked = (seasonNum: number) => Boolean(seasonNum <= 2 || hasFullGame);
 
   const isEpisodeUnlocked = (ep: EpisodeData) =>
-    Boolean(ep.season === 1 || ep.id <= 12 || hasFullGame);
+    Boolean(ep.season <= 2 || ep.id <= 24 || hasFullGame);
 
   const playableCastIds = useMemo(
     () => CAST_IDS.filter((cid) => cid !== 'narrator' && Boolean(CAST_ROSTER[cid])),
@@ -752,8 +752,8 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                     <div className="text-xs font-extrabold text-emerald-300 bg-emerald-500/15 border border-emerald-400/40 px-3.5 py-2 rounded-xl flex items-center gap-1.5">
                       <Check className="w-4 h-4" />
                       <span>
-                        {selectedSeasonMeta.seasonNumber === 1
-                          ? 'Season 1 Free (Ep 1–12)'
+                        {selectedSeasonMeta.seasonNumber <= 2
+                          ? `Season ${selectedSeasonMeta.seasonNumber} Free (Ep 1–12)`
                           : `Season ${selectedSeasonMeta.seasonNumber} Unlocked`}
                       </span>
                     </div>
@@ -825,7 +825,7 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                             {isDone
                               ? `✓ WATCHED${prevChoice ? ` (${prevChoice})` : ''}`
                               : isPaidUnlocked
-                                ? ep.season === 1
+                                ? ep.season <= 2
                                   ? 'FREE'
                                   : 'UNLOCKED'
                                 : 'FULL GAME ($9.99)'}

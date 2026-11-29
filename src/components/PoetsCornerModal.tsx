@@ -131,7 +131,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
   const [theaterStep, setTheaterStep] = useState<TheaterStep>('lobby');
   const [turnIndex, setTurnIndex] = useState(0);
   const [activeReactionIdx, setActiveReactionIdx] = useState<number | null>(null);
-  const [autoAdvance, setAutoAdvance] = useState(true);
+  const autoAdvance = false;
   const [archiveEntries, setArchiveEntries] = useState<PoetryArchiveEntry[]>(() =>
     loadPoetsArchive()
   );
@@ -326,8 +326,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     setArchiveEntries(loadPoetsArchive());
     setSelectedBackdrop(matchedStoryPoem.backdropAngle);
     if (autoStartTheater) {
-      setAutoAdvance(true);
-      autoAdvanceRef.current = true;
+      autoAdvanceRef.current = false;
       setActivePoemId(matchedStoryPoem.id);
       setTurnIndex(0);
       setActiveReactionIdx(null);
@@ -1193,27 +1192,6 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                         }`}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAutoAdvance((v) => {
-                          if (v) clearScheduledAdvance();
-                          return !v;
-                        });
-                      }}
-                      className={`min-h-[30px] px-2.5 py-0.5 rounded-lg text-[11px] font-bold border flex items-center gap-1 ${
-                        autoAdvance
-                          ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                          : 'bg-white/5 border-white/15 text-slate-300'
-                      }`}
-                    >
-                      {autoAdvance ? (
-                        <Play className="w-3 h-3 fill-current" />
-                      ) : (
-                        <Pause className="w-3 h-3" />
-                      )}
-                      <span>{autoAdvance ? 'Auto Play' : 'Manual'}</span>
-                    </button>
                     <button
                       type="button"
                       onClick={() => {

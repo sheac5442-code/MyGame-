@@ -32,6 +32,7 @@ import {
   VenueId,
 } from '../types/game';
 import { AnimatedCastCharacter } from './AnimatedCastCharacter';
+import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
 import { CastPortraitImg } from './CastPortraitImg';
 import { useStageWatchdog } from '../utils/qaFailsafes';
 import { UNIFIED_POST_SPEECH_PAUSE_MS, useActiveAudioRefs } from '../utils/dialoguePlaybackGate';
@@ -68,6 +69,18 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
   const [speakingSpeakerId, setSpeakingSpeakerId] = useState<CharacterId | null>(null);
   const [activeSpokenLine, setActiveSpokenLine] = useState<string>('');
   const [activeSpokenSpeakerName, setActiveSpokenSpeakerName] = useState<string>('');
+  const {
+    typedChars: entranceTypedChars,
+    isComplete: isEntranceTypeComplete,
+    wasInstantCompleted: wasEntranceInstantCompleted,
+    completeNow: completeEntranceTypeNow,
+  } = useHumanTypewriter({
+    text: activeSpokenLine,
+    identityKey: `${step}::${activeReactionIdx}::${activeSpokenLine}`,
+    active: Boolean(activeSpokenLine),
+    speakerId: speakingSpeakerId || 'narrator',
+    playTicks: true,
+  });
 
   useEffect(() => {
     return audioEngine.subscribeMouthLevel((lvl, viseme, speaker) => {
@@ -512,7 +525,7 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
         {/* Lower Dialogue & Lower Third Title Card */}
         <div className="relative z-30 p-4 sm:p-5 bg-gradient-to-t from-black via-black/95 to-black/80 border-t border-white/10 space-y-3">
           {/* Lower Third Reality TV Graphics Card */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-[#170f24] border border-white/15 rounded-2xl p-4 shadow-xl">
+          <div className="b2b-dialogue-box flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl p-4">
             <div className="flex items-center gap-3">
               <CastPortraitImg
                 characterId={newGirl.id}
@@ -526,29 +539,42 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
                   newGirl.name,
                   newGirl.baseRigId
                 )}
-                className="w-14 h-14 rounded-xl object-cover object-top border-2 border-amber-400 shadow-md shrink-0"
+                className="w-14 h-14 rounded-xl object-cover object-top border-2 border-[#D4AF37] shadow-md shrink-0"
               />
               <div>
-                <div className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
-                  <span>{newGirl.name.toUpperCase()}</span>
-                  <span className="text-slate-400 text-xs font-normal">({newGirl.age} yrs)</span>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-bold border border-amber-400/30">
+                <div className="text-sm sm:text-base font-black text-[#F8F4FF] flex items-center gap-1.5 flex-wrap">
+                  <span className="b2b-speaker-badge inline-flex items-center px-2.5 py-0.5 rounded-md text-xs sm:text-sm font-black uppercase tracking-wide">
+                    {newGirl.name.toUpperCase()}
+                  </span>
+                  <span className="text-[#E9D5FF]/85 text-xs font-bold">({newGirl.age} yrs)</span>
+                  <span className="px-2 py-0.5 rounded-full bg-white/10 text-[#FFD166] text-[10px] font-bold border border-[#D4AF37]/60">
                     {newGirl.hometown}
                   </span>
                 </div>
-                <div className="text-xs font-extrabold text-[#f472b6]">
+                <div className="text-xs font-extrabold text-[#C77DFF] mt-0.5">
                   “{newGirl.moniker}” · {newGirl.attitudeSummary}
                 </div>
-                <p className="text-xs sm:text-sm text-white font-medium mt-1 leading-snug">
+                <p
+                  onClick={() => {
+                    if (activeSpokenLine && !isEntranceTypeComplete) {
+                      completeEntranceTypeNow();
+                    }
+                  }}
+                  className="text-xs sm:text-sm mt-1 leading-snug cursor-pointer"
+                >
                   {activeSpokenLine ? (
                     <>
-                      <span className="text-amber-300 font-black uppercase text-[11px] mr-1.5">
+                      <span className="b2b-speaker-badge inline-flex items-center px-2 py-0.5 rounded font-black uppercase text-[10.5px] mr-1.5">
                         {activeSpokenSpeakerName || newGirl.name}:
                       </span>
-                      <span>“{activeSpokenLine}”</span>
+                      <AnimatedDialogueText
+                        text={activeSpokenLine}
+                        typedChars={entranceTypedChars}
+                        wasInstantCompleted={wasEntranceInstantCompleted}
+                      />
                     </>
                   ) : (
-                    <span className="italic text-slate-200">
+                    <span className="italic font-semibold text-[#F8F4FF]/90">
                       “{newGirl.catchphrases?.[0] || entranceData.catchphrase || ''}”
                     </span>
                   )}

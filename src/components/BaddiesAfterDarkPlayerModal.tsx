@@ -28,6 +28,7 @@ import { cutsceneMusicEngine } from '../services/cutsceneMusicEngine';
 import { CharacterId } from '../types/game';
 import { UNIFIED_POST_SPEECH_PAUSE_MS, useActiveAudioRefs } from '../utils/dialoguePlaybackGate';
 import { AnimatedCastCharacter } from './AnimatedCastCharacter';
+import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
 
 interface BaddiesAfterDarkPlayerModalProps {
   isOpen: boolean;
@@ -288,17 +289,7 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
         setAwaitingChoice(true);
         return;
       }
-      const pauseTimer = window.setTimeout(() => {
-        if (
-          !cancelled &&
-          !isPausedRef.current &&
-          !audioEngine.isCurrentlySpeaking() &&
-          !audioEngine.hasFailedTurn()
-        ) {
-          advanceToNextBeatRef.current();
-        }
-      }, postSpeechPauseMs);
-      timersRef.current.push(pauseTimer);
+      // 100% player-paced manual reading: wait for player tap or Next Line button
     };
 
     const minReadMs = Math.max(2400, audioEngine.getMinimumReadingDurationMs(beat.text));
@@ -307,8 +298,11 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
       (isMuted && audioSettings.isMuted) || audioSettings.voiceVolume <= 0.001;
 
     if (!speakerMeta || effectiveMuted) {
-      const t = window.setTimeout(handleBeatDone, minReadMs);
-      timersRef.current.push(t);
+      // Manual pace when muted or silent
+      if (hasChoice) {
+        const t = window.setTimeout(handleBeatDone, minReadMs);
+        timersRef.current.push(t);
+      }
     } else {
       let settled = false;
 
@@ -439,6 +433,20 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
     }
     onClose();
   };
+
+  const afterDarkDialogueText = currentBeat?.text || '';
+  const {
+    typedChars: afterDarkTypedChars,
+    isComplete: isAfterDarkTypeComplete,
+    wasInstantCompleted: wasAfterDarkInstantCompleted,
+    completeNow: completeAfterDarkTypeNow,
+  } = useHumanTypewriter({
+    text: afterDarkDialogueText,
+    identityKey: `${program?.id || 'ad'}::${replayNonce}::${phase}::${beatIndex}`,
+    active: Boolean(isOpen && program && phase === 'playing' && !isPaused && !awaitingChoice),
+    speakerId: currentBeat?.speakerKey || 'narrator',
+    playTicks: true,
+  });
 
   if (!isOpen || !program) return null;
 
@@ -768,31 +776,48 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
         {/* Subtitles & Dialogue Box */}
         {phase === 'playing' && currentBeat && subtitlesEnabled && (
           <div className="absolute inset-x-0 bottom-3 px-4 sm:px-8 z-30 flex justify-center pointer-events-none">
-            <div className="w-full max-w-3xl rounded-2xl bg-[#090512]/90 border border-white/15 backdrop-blur-md px-5 py-4 shadow-2xl">
-              <div className="flex items-center justify-between gap-3 mb-1.5">
+            <div
+              onClick={() => {
+                if (!isAfterDarkTypeComplete) {
+                  completeAfterDarkTypeNow();
+                  return;
+                }
+                if (!awaitingChoice) {
+                  advanceToNextBeat();
+                }
+              }}
+              className="b2b-dialogue-box w-full max-w-3xl rounded-2xl px-5 py-4 pointer-events-auto cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-3 mb-1.5 pb-1 border-b border-[#D4AF37]/40">
                 <div className="flex items-center gap-2 text-xs font-bold">
-                  <span style={{ color: speakerMeta?.accentHex || '#f472b6' }}>
+                  <span className="b2b-speaker-badge inline-flex items-center px-2.5 py-0.5 rounded-md font-black uppercase tracking-wide">
                     {speakerMeta?.displayName || 'Broadcast Host'}
                   </span>
                   {speakerMeta?.roleTag && (
                     <>
-                      <span className="text-slate-600" aria-hidden="true">
+                      <span className="text-[#E9D5FF]/50" aria-hidden="true">
                         ·
                       </span>
-                      <span className="text-slate-400 font-normal">{speakerMeta.roleTag}</span>
+                      <span className="text-[#E9D5FF] font-bold">{speakerMeta.roleTag}</span>
                     </>
                   )}
                 </div>
-                <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                <span className="text-[11px] font-mono tabular-nums font-bold text-[#FFD166]">
                   {beatIndex + 1} / {effectiveBeats.length}
                 </span>
               </div>
               {currentBeat.stageDirection && (
-                <p className="text-xs italic text-amber-200/80 mb-1.5">
+                <p className="text-xs italic font-semibold text-[#E9D5FF]/85 mb-1.5">
                   {currentBeat.stageDirection}
                 </p>
               )}
-              <p className="text-sm sm:text-base text-white leading-relaxed">{currentBeat.text}</p>
+              <p className="text-sm sm:text-base leading-relaxed">
+                <AnimatedDialogueText
+                  text={afterDarkDialogueText}
+                  typedChars={afterDarkTypedChars}
+                  wasInstantCompleted={wasAfterDarkInstantCompleted}
+                />
+              </p>
             </div>
           </div>
         )}
@@ -845,13 +870,17 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
                 audioEngine.stopSpeech();
                 setPhase('playing');
               } else if (phase === 'playing' && !awaitingChoice) {
+                if (!isAfterDarkTypeComplete) {
+                  completeAfterDarkTypeNow();
+                  return;
+                }
                 advanceToNextBeat();
               }
             }}
             disabled={phase === 'finished' || awaitingChoice}
             className="min-h-[38px] px-4 rounded-lg bg-[#ec4899] hover:bg-[#db2777] disabled:opacity-40 text-xs font-bold text-white flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
-            <span>Next Scene</span>
+            <span>Next Line</span>
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
