@@ -442,13 +442,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
 
     clearTimers();
     audioEngine.unlockAudio();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.getVoices();
-      } catch {
-        // ignore browser voice probe errors
-      }
-    }
 
     const scheduleLocalTimer = (fn: () => void, ms: number): number => {
       const id = window.setTimeout(() => {
@@ -474,7 +467,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     // Line 1 from ever being skipped or cut off when a cutscene starts or restarts.
     const STARTUP_BUFFER_MS = 300;
     const pauseBefore = activeBeatIndex === 0 ? STARTUP_BUFFER_MS : (beat.pauseBeforeMs ?? 180);
-    const pauseAfter = Math.max(300, Math.min(500, beat.pauseAfterMs ?? UNIFIED_POST_SPEECH_PAUSE_MS));
+    const pauseAfter = UNIFIED_POST_SPEECH_PAUSE_MS;
 
     const scheduleAdvanceAfterBeat = (delayOverrideMs?: number, requireSilentCheck = true) => {
       if (effectCancelled || isPausedRef.current) return;
@@ -482,7 +475,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
       if (beat.choicePrompt && !selectedChoiceInRunRef.current) {
         scheduleLocalTimer(() => {
           if (effectCancelled || isPausedRef.current) return;
-          if (requireSilentCheck && audioEngine.isCurrentlySpeaking()) return;
+          if (requireSilentCheck && (audioEngine.isCurrentlySpeaking() || audioEngine.hasFailedTurn())) return;
           setAwaitingChoice(true);
         }, finalDelay);
         return;
@@ -490,7 +483,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
 
       scheduleLocalTimer(() => {
         if (effectCancelled || isPausedRef.current) return;
-        if (requireSilentCheck && audioEngine.isCurrentlySpeaking()) return;
+        if (requireSilentCheck && (audioEngine.isCurrentlySpeaking() || audioEngine.hasFailedTurn())) return;
         if (activeBeatIndex < effectiveBeatsRef.current.length - 1) {
           setBeatIndex((prev) => (prev === activeBeatIndex ? activeBeatIndex + 1 : prev));
         } else {
@@ -533,61 +526,26 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
 
       const finishOnce = (fromAudioOnEnd = true) => {
         if (effectCancelled || beatCompleted) return;
+        // Never silently advance when audio failed or did not finish real playback
+        if (!fromAudioOnEnd || audioEngine.hasFailedTurn()) return;
         beatCompleted = true;
-        const elapsedMs = performance.now() - speechStartedAt;
-        // Block premature advance: on Line 1 (Beat 0) or if TTS aborted before audible output
-        // could finish, hold the line for its full fallback reading duration before moving on.
-        const minRequiredElapsedMs =
-          activeBeatIndex === 0
-            ? fullFallbackReadingMs
-            : Math.min(1200, fullFallbackReadingMs);
-        if (!fromAudioOnEnd || elapsedMs < minRequiredElapsedMs) {
-          const remainingReadMs = Math.max(
-            pauseAfter,
-            Math.ceil(fullFallbackReadingMs - elapsedMs)
-          );
-          scheduleAdvanceAfterBeat(remainingReadMs);
-          return;
-        }
         scheduleAdvanceAfterBeat(pauseAfter);
       };
 
-      // Stall-recovery watchdog ONLY: NEVER cuts off a character mid-sentence or advances Line 1
-      // before its audio `onEnd` fires or the full fallback reading duration completes.
-      let consecutiveSilentChecks = 0;
+      // Non-skipping watchdog: NEVER silently auto-advances when Gemini audio is loading, blocked, or failed.
       const pollWatchdog = () => {
         if (effectCancelled || beatCompleted || isPausedRef.current) return;
-        const elapsedMs = performance.now() - speechStartedAt;
 
-        if (audioEngine.hasPendingBlockedTurn()) {
-          // AudioContext is awaiting first user gesture; keep Line 1 locked on screen until unlocked
-          consecutiveSilentChecks = 0;
+        if (
+          audioEngine.hasPendingBlockedTurn() ||
+          audioEngine.hasFailedTurn() ||
+          audioEngine.isCurrentlySpeaking()
+        ) {
           scheduleLocalTimer(pollWatchdog, 1500);
           return;
         }
-
-        if (audioEngine.isCurrentlySpeaking()) {
-          // Strict End-of-Speech Locking: NEVER cut off an actively speaking narrator or character
-          consecutiveSilentChecks = 0;
-          scheduleLocalTimer(pollWatchdog, 1500);
-          return;
-        }
-
-        if (elapsedMs < fullFallbackReadingMs) {
-          consecutiveSilentChecks = 0;
-          scheduleLocalTimer(
-            pollWatchdog,
-            Math.max(800, Math.ceil(fullFallbackReadingMs - elapsedMs) + 400)
-          );
-          return;
-        }
-
-        consecutiveSilentChecks += 1;
-        if (consecutiveSilentChecks >= 3) {
-          finishOnce(false);
-        } else {
-          scheduleLocalTimer(pollWatchdog, 1400);
-        }
+        // Keep waiting on this line until real Gemini audio finishes (`onEnd`) or user taps Retry/Next.
+        scheduleLocalTimer(pollWatchdog, 1500);
       };
 
       const initialWatchdogDelay = Math.max(

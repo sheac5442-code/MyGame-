@@ -1071,7 +1071,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                 autoFlowTimerRef,
                 () => isActiveSlideRef.current && autoFlowRef.current,
                 () => launchPostEpisodeStageEvent(queuedStageEvent),
-                420
+                UNIFIED_POST_SPEECH_PAUSE_MS
               );
               return;
             }
@@ -1080,7 +1080,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
               autoFlowTimerRef,
               () => isActiveSlideRef.current && autoFlowRef.current,
               () => onAdvanceRef.current(episode),
-              450
+              UNIFIED_POST_SPEECH_PAUSE_MS
             );
           },
         });
@@ -1203,6 +1203,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
         stepNow.kind === 'cutscene' ||
         audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
+        audioEngine.hasFailedTurn() ||
         autoFlowTimerRef.current !== null ||
         !isPaidUnlocked
       ) {
@@ -1429,6 +1430,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
         !audioUnlocked ||
         audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
+        audioEngine.hasFailedTurn() ||
         autoFlowTimerRef.current !== null ||
         liveReactionOverrideRef.current
       ) {

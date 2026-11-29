@@ -637,6 +637,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         !audioEngine.isAudioContextRunning() ||
         audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
+        audioEngine.hasFailedTurn() ||
         timerRef.current !== null
       ) {
         return;

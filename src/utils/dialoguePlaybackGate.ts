@@ -53,7 +53,7 @@ export function scheduleUnifiedPostSpeechAdvance(
   timerRef.current = window.setTimeout(() => {
     timerRef.current = null;
     if (!canStillAdvance()) return;
-    if (audioEngine.isCurrentlySpeaking()) return;
+    if (audioEngine.isCurrentlySpeaking() || audioEngine.hasFailedTurn()) return;
     advanceFn();
   }, safePauseMs);
 }

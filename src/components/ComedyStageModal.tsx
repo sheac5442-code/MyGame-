@@ -531,6 +531,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         !audioEngine.isAudioContextRunning() ||
         audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
+        audioEngine.hasFailedTurn() ||
         timerRef.current !== null
       ) {
         return;

@@ -150,7 +150,12 @@ import {
   VENUE_ORDER,
   VENUES,
 } from './data/venuesAndStore';
-import { audioEngine, MouthViseme, QueuedVoiceItem } from './services/audioAndVoice';
+import {
+  audioEngine,
+  AudioFailureState,
+  MouthViseme,
+  QueuedVoiceItem,
+} from './services/audioAndVoice';
 import { cutsceneMusicEngine } from './services/cutsceneMusicEngine';
 import {
   purgeLegacyPortraitCaches,
@@ -3413,7 +3418,7 @@ export default function App() {
         'funnyCommentReaction'
       );
 
-      // Start speaking Turn 1 IMMEDIATELY via local browser speechSynthesis!
+      // Start speaking Turn 1 IMMEDIATELY via Gemini studio voice
       audioEngine.enqueueConversation([
         buildQueuedTurn(speakerA, instantOpenerText, false),
       ]);
@@ -3797,6 +3802,14 @@ export default function App() {
   const upgradeLockRef = useRef<number>(0);
   const claimedMissionsRef = useRef<Set<string>>(new Set());
   const [networkNotice, setNetworkNotice] = useState<string | null>(null);
+  const [audioFailure, setAudioFailure] = useState<AudioFailureState | null>(() =>
+    audioEngine.getAudioFailure()
+  );
+
+  useEffect(() => {
+    setAudioFailure(audioEngine.getAudioFailure());
+    return audioEngine.subscribeAudioFailure(setAudioFailure);
+  }, []);
 
   // Synchronous immediate checkpoint writer so purchases, episode completions, & major choices survive instant reloads
   const flushCriticalCheckpointNow = useCallback(
@@ -5614,6 +5627,27 @@ export default function App() {
             aria-label="Dismiss notice"
           >
             <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Clear Compact Retry Banner when Gemini Voice Audio Fails to Generate */}
+      {audioFailure && (
+        <div
+          role="alert"
+          className="fixed top-[calc(52px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[98] w-[calc(100%-24px)] max-w-sm"
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleUnlockAudio();
+              audioEngine.retryFailedTurn();
+            }}
+            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#241024]/95 hover:bg-[#331433] border border-[#f472b6]/70 shadow-2xl flex items-center justify-center gap-2 text-xs font-bold text-pink-100 backdrop-blur-md transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-[#f472b6] shrink-0" />
+            <span>{audioFailure.message || 'Audio failed to load — Tap to Retry'}</span>
           </button>
         </div>
       )}

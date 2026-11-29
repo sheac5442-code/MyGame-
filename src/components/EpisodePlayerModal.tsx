@@ -955,6 +955,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
         !autoAdvanceRef.current ||
         audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
+        audioEngine.hasFailedTurn() ||
         advanceTimerRef.current !== null
       ) {
         return;

@@ -122,6 +122,7 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
       if (
         audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
+        audioEngine.hasFailedTurn() ||
         !audioEngine.isAudioContextRunning()
       ) {
         return;

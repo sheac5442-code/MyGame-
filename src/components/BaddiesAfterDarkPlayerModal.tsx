@@ -200,40 +200,19 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
       const mutedTimer = window.setTimeout(finishIntro, minReadMs);
       timersRef.current.push(mutedTimer);
     } else {
-      const startedAt = performance.now();
-      let silentChecks = 0;
-
       const schedulePostIntroAdvance = () => {
         if (cancelled || settled) return;
         const pauseT = window.setTimeout(() => {
-          if (cancelled || settled || audioEngine.isCurrentlySpeaking()) return;
+          if (cancelled || settled || audioEngine.isCurrentlySpeaking() || audioEngine.hasFailedTurn()) return;
           finishIntro();
         }, UNIFIED_POST_SPEECH_PAUSE_MS);
         timersRef.current.push(pauseT);
       };
 
-      // Non-destructive silent-only recovery poll: NEVER cuts off active narrator speech
+      // Non-skipping watchdog: never auto-advances when Gemini audio is loading, blocked, or failed
       const pollSilentRecovery = () => {
         if (cancelled || settled) return;
-        if (audioEngine.isCurrentlySpeaking() || audioEngine.hasPendingBlockedTurn()) {
-          silentChecks = 0;
-          timersRef.current.push(window.setTimeout(pollSilentRecovery, 1500));
-          return;
-        }
-        const elapsed = performance.now() - startedAt;
-        if (elapsed < minReadMs) {
-          silentChecks = 0;
-          timersRef.current.push(
-            window.setTimeout(pollSilentRecovery, Math.max(800, Math.ceil(minReadMs - elapsed) + 400))
-          );
-          return;
-        }
-        silentChecks += 1;
-        if (silentChecks >= 3) {
-          schedulePostIntroAdvance();
-        } else {
-          timersRef.current.push(window.setTimeout(pollSilentRecovery, 1400));
-        }
+        timersRef.current.push(window.setTimeout(pollSilentRecovery, 1500));
       };
       timersRef.current.push(window.setTimeout(pollSilentRecovery, Math.max(8000, minReadMs + 4500)));
 
@@ -300,10 +279,7 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
 
     const speakerMeta = CUTSCENE_CAST_META[beat.speakerKey];
     const hasChoice = Boolean(beat.choicePrompt && !selectedChoiceRef.current);
-    const postSpeechPauseMs = Math.max(
-      300,
-      Math.min(500, beat.pauseAfterMs ?? UNIFIED_POST_SPEECH_PAUSE_MS)
-    );
+    const postSpeechPauseMs = UNIFIED_POST_SPEECH_PAUSE_MS;
 
     const handleBeatDone = () => {
       if (cancelled || isPausedRef.current) return;
@@ -313,7 +289,12 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
         return;
       }
       const pauseTimer = window.setTimeout(() => {
-        if (!cancelled && !isPausedRef.current && !audioEngine.isCurrentlySpeaking()) {
+        if (
+          !cancelled &&
+          !isPausedRef.current &&
+          !audioEngine.isCurrentlySpeaking() &&
+          !audioEngine.hasFailedTurn()
+        ) {
           advanceToNextBeatRef.current();
         }
       }, postSpeechPauseMs);
@@ -329,47 +310,18 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
       const t = window.setTimeout(handleBeatDone, minReadMs);
       timersRef.current.push(t);
     } else {
-      const startedAt = performance.now();
       let settled = false;
-      let silentChecks = 0;
 
       const settleOnce = (fromAudioOnEnd = true) => {
-        if (settled || cancelled) return;
+        if (settled || cancelled || !fromAudioOnEnd || audioEngine.hasFailedTurn()) return;
         settled = true;
-        const elapsed = performance.now() - startedAt;
-        if (!fromAudioOnEnd || elapsed < Math.min(900, minReadMs)) {
-          const pad = window.setTimeout(
-            handleBeatDone,
-            Math.max(postSpeechPauseMs, Math.ceil(minReadMs - elapsed))
-          );
-          timersRef.current.push(pad);
-        } else {
-          handleBeatDone();
-        }
+        handleBeatDone();
       };
 
-      // Silent-only recovery poll: NEVER fires while speech is actively playing or waiting on audio unlock
+      // Non-skipping watchdog: never auto-advances when Gemini audio is loading, blocked, or failed
       const pollSilentRecovery = () => {
         if (cancelled || settled || isPausedRef.current) return;
-        if (audioEngine.isCurrentlySpeaking() || audioEngine.hasPendingBlockedTurn()) {
-          silentChecks = 0;
-          timersRef.current.push(window.setTimeout(pollSilentRecovery, 1500));
-          return;
-        }
-        const elapsed = performance.now() - startedAt;
-        if (elapsed < minReadMs) {
-          silentChecks = 0;
-          timersRef.current.push(
-            window.setTimeout(pollSilentRecovery, Math.max(800, Math.ceil(minReadMs - elapsed) + 400))
-          );
-          return;
-        }
-        silentChecks += 1;
-        if (silentChecks >= 3) {
-          settleOnce(false);
-        } else {
-          timersRef.current.push(window.setTimeout(pollSilentRecovery, 1400));
-        }
+        timersRef.current.push(window.setTimeout(pollSilentRecovery, 1500));
       };
       timersRef.current.push(window.setTimeout(pollSilentRecovery, Math.max(8000, minReadMs + 4500)));
 

@@ -24,7 +24,18 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 
 function getAiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const metaEnv =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+      : undefined;
+  const rawKey =
+    metaEnv?.VITE_GEMINI_API_KEY ||
+    metaEnv?.VITE_API_KEY ||
+    process.env.VITE_GEMINI_API_KEY ||
+    process.env.VITE_API_KEY ||
+    process.env.GEMINI_API_KEY ||
+    process.env.API_KEY;
+  const apiKey = typeof rawKey === 'string' ? rawKey.trim() : '';
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
