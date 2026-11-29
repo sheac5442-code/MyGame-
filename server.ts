@@ -1644,7 +1644,7 @@ function synthesizeOrSubscribePcm(params: {
         let completedCleanly = false;
         const activePriority = broadcast.priority;
 
-        // 1. Primary: Dedicated stateless Flagship Flash TTS (`gemini-3.8-flash-tts`) with Voice Design + zero multi-turn drift
+        // 1. Primary: Active Flagship Flash TTS (`gemini-3.8-flash-tts`) with Voice Design + zero multi-turn drift
         try {
           finalRawPcm = await synthesizeViaFlashTtsStream({
             model: 'gemini-3.8-flash-tts',
@@ -1658,8 +1658,8 @@ function synthesizeOrSubscribePcm(params: {
             },
           });
           completedCleanly = true;
-        } catch {
-          // Only fall back to secondary models if we haven't already started audible streaming to subscribers
+        } catch (err) {
+          console.warn('[B2B TTS] gemini-3.8-flash-tts attempt fell back:', err);
           if (broadcast.chunksSoFar.length > 0) {
             const partial = Buffer.concat(broadcast.chunksSoFar);
             if (
@@ -1674,50 +1674,39 @@ function synthesizeOrSubscribePcm(params: {
           }
         }
 
-        // 2. Secondary: Fast dedicated Lite TTS (`gemini-3.8-flash-lite-tts`) — ONLY if zero chunks were committed yet
+        // 2. Secondary: Warm Gemini Live Voice Worker (`gemini-3.8-live`) — ONLY if zero chunks were committed yet
         if (!finalRawPcm && broadcast.chunksSoFar.length === 0) {
           try {
-            finalRawPcm = await synthesizeViaFlashTtsStream({
-              model: 'gemini-3.8-flash-lite-tts',
+            const liveRes = await synthesizeViaLiveFallback({
               voice: params.voice,
               persona: params.persona,
-              flashTtsText: params.dialogue,
-              plainDialogue: params.dialogue,
+              dialogue: params.dialogue,
               priority: broadcast.priority,
               onChunk: (c) => {
                 emitChunkToSubs(c);
               },
             });
-            completedCleanly = true;
-          } catch {
-            if (broadcast.chunksSoFar.length > 0) {
-              const partial = Buffer.concat(broadcast.chunksSoFar);
-              if (
-                partial.length >= getMinValidPcmBytes(params.dialogue) &&
-                isPcmBufferAudible(partial, getMinValidPcmBytes(params.dialogue), 150)
-              ) {
-                finalRawPcm = partial;
-                completedCleanly = false;
-              } else {
-                throw new Error('Secondary TTS stream aborted prematurely');
-              }
-            }
+            finalRawPcm = liveRes.pcm;
+            completedCleanly = liveRes.completedCleanly;
+          } catch (err) {
+            console.warn('[B2B TTS] gemini-3.8-live fallback warning:', err);
           }
         }
 
-        // 3. Tertiary: Warm Gemini Live Voice Worker (`gemini-3.8-live`) — ONLY if zero chunks were committed yet
+        // 3. Last-resort fallback: `gemini-3.8-flash-lite-tts` — ONLY if zero chunks were committed yet
         if (!finalRawPcm && broadcast.chunksSoFar.length === 0) {
-          const liveRes = await synthesizeViaLiveFallback({
+          finalRawPcm = await synthesizeViaFlashTtsStream({
+            model: 'gemini-3.8-flash-lite-tts',
             voice: params.voice,
             persona: params.persona,
-            dialogue: params.dialogue,
+            flashTtsText: params.dialogue,
+            plainDialogue: params.dialogue,
             priority: broadcast.priority,
             onChunk: (c) => {
               emitChunkToSubs(c);
             },
           });
-          finalRawPcm = liveRes.pcm;
-          completedCleanly = liveRes.completedCleanly;
+          completedCleanly = true;
         }
 
         if (

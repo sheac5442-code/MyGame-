@@ -10,8 +10,8 @@ const IDB_STORE_NAME = 'audio_blobs';
 const IDB_LAST_USED_INDEX = 'by_lastUsedAt';
 const CACHE_API_NAME = 'btb-tts-audio-blobs-v1';
 
-const MAX_CACHED_BLOBS = 1500;
-const MAX_CACHED_BYTES = 180 * 1024 * 1024; // 180 MB soft cap
+const MAX_CACHED_BLOBS = 4000;
+const MAX_CACHED_BYTES = 240 * 1024 * 1024; // 240 MB soft cap
 const EVICT_CHECK_INTERVAL = 20;
 const IDB_READ_TIMEOUT_MS = 500;
 

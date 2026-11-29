@@ -141,6 +141,7 @@ export interface QueuedVoiceItem {
   isConfessional?: boolean;
   forceRestart?: boolean;
   ownerKey?: string;
+  lineLockKey?: string;
   onStart?: () => void;
   onEnd?: () => void;
 }
@@ -960,8 +961,9 @@ class UrbanCharacterVoiceEngine {
   private getSilentFallbackReadingDurationMs(text: string): number {
     const clean = stripNonSpokenText(text);
     const words = clean.split(/\s+/).filter(Boolean).length;
-    if (words === 0) return 2600;
-    return Math.max(2800, Math.min(8500, Math.round(1800 + words * 230)));
+    if (words === 0) return 3000;
+    // Natural reading pace (~3–4s for typical dialogue lines, up to 6.5s for longer monologues)
+    return Math.max(3000, Math.min(6500, Math.round(2100 + words * 190)));
   }
 
   private hasAudiblePcmSignal(samples: Int16Array | null | undefined): boolean {
@@ -2684,6 +2686,19 @@ class UrbanCharacterVoiceEngine {
     return `v11::${speakerId}::${voiceProfile.id}::${voiceProfile.geminiVoiceName}::p${pitchTag}::r${rateTag}::${emotion}::${mannerism || 'none'}::${cleanText.toLowerCase()}`;
   }
 
+  private buildSceneLineCacheKey(
+    ownerKey: string | undefined,
+    lineLockKey: string | undefined,
+    voiceName: string,
+    segIdx: number
+  ): string | null {
+    if (!lineLockKey || lineLockKey.startsWith('direct_replay_')) return null;
+    const scenePart = (ownerKey || 'scene').trim().toLowerCase();
+    const linePart = lineLockKey.trim().toLowerCase();
+    const voicePart = (voiceName || 'default').trim().toLowerCase();
+    return `scene_line_v1::${scenePart}::${linePart}::${voicePart}::seg${segIdx}`;
+  }
+
   private buildLineSignature(
     speakerId: CharacterId,
     cleanText: string,
@@ -2908,18 +2923,33 @@ class UrbanCharacterVoiceEngine {
     const primaryVoice = resolvedVp.geminiVoiceName || (resolvedVp.sex === 'male' ? 'Charon' : 'Kore');
     const coreFallbackVoice = resolvedVp.sex === 'male' ? 'Charon' : 'Kore';
 
-    const attempts: Array<{ model: string; voiceName: string; useMetadata: boolean }> = [
+    const attempts: Array<{
+      model: string;
+      voiceName: string;
+      useMetadata: boolean;
+    }> = [
+      // Primary: Active Flagship Gemini 3.8 Flash TTS
       { model: 'gemini-3.8-flash-tts', voiceName: primaryVoice, useMetadata: true },
     ];
     if (priority === 'high') {
-      attempts.push({ model: 'gemini-3.8-flash-tts', voiceName: primaryVoice, useMetadata: false });
+      attempts.push({
+        model: 'gemini-3.8-flash-tts',
+        voiceName: primaryVoice,
+        useMetadata: false,
+      });
       if (primaryVoice !== coreFallbackVoice) {
-        attempts.push({ model: 'gemini-3.8-flash-tts', voiceName: coreFallbackVoice, useMetadata: false });
+        attempts.push({
+          model: 'gemini-3.8-flash-tts',
+          voiceName: coreFallbackVoice,
+          useMetadata: false,
+        });
       }
-      attempts.push({ model: 'gemini-3.8-flash-lite-tts', voiceName: primaryVoice, useMetadata: false });
-      if (primaryVoice !== coreFallbackVoice) {
-        attempts.push({ model: 'gemini-3.8-flash-lite-tts', voiceName: coreFallbackVoice, useMetadata: false });
-      }
+      // Last-resort fallback: Flash Lite TTS
+      attempts.push({
+        model: 'gemini-3.8-flash-lite-tts',
+        voiceName: primaryVoice,
+        useMetadata: false,
+      });
     }
 
     let lastAttemptError = '';
@@ -2981,6 +3011,7 @@ class UrbanCharacterVoiceEngine {
         lastAttemptError = `${attempt.model}: returned empty or silent PCM audio`;
       } catch (err) {
         lastAttemptError = formatAudioErrorMessage(err);
+        console.warn(`[B2B Audio] ${attempt.model} (${attempt.voiceName}) TTS error:`, lastAttemptError);
       }
     }
 
@@ -3344,6 +3375,7 @@ class UrbanCharacterVoiceEngine {
         gesture,
         isConfessional: params.isConfessional,
         ownerKey: params.ownerKey,
+        lineLockKey: params.lineLockKey,
         onEnd: () => {
           if (onEndFired) return;
           onEndFired = true;
@@ -3402,13 +3434,12 @@ class UrbanCharacterVoiceEngine {
       });
     }
 
-    // Force-reset stuck loading/speaking locks, clear stale/failed cache entries, and stop active speech
+    // Force-reset stuck loading/speaking locks and stop active speech; reuse valid persistent IndexedDB cache to avoid duplicate API calls
     this.lastTtsErrorMessage = '';
     this.clearAudioFailure();
     this.resetStuckAudioLocks();
     this.clearLineLock();
     this.stopSpeech();
-    this.evictLineFromCaches(params);
 
     const uniqueReplayLockKey = `direct_replay_${params.speakerId}_${Date.now()}_${Math.random()
       .toString(36)
@@ -3417,7 +3448,7 @@ class UrbanCharacterVoiceEngine {
     void this.speakCharacterLine({
       ...params,
       forceRestart: true,
-      bypassCache: true,
+      bypassCache: false,
       lineLockKey: uniqueReplayLockKey,
     });
   }
@@ -3918,6 +3949,12 @@ class UrbanCharacterVoiceEngine {
       if (token !== this.currentSpeechToken) return;
       const segText = sentenceChunks[segIdx];
       const segCacheKey = this.buildCacheKey(item.speakerId, resolvedVp, segText, emotion, mannerism);
+      const sceneLineCacheKey = this.buildSceneLineCacheKey(
+        item.ownerKey,
+        item.lineLockKey,
+        resolvedVp.geminiVoiceName,
+        segIdx
+      );
 
       // While speaking sentence N of a long monologue, pre-warm sentence N+1 in the background for seamless flow
       const nextSegText = sentenceChunks[segIdx + 1];
@@ -3943,21 +3980,41 @@ class UrbanCharacterVoiceEngine {
       let segHandled = false;
 
       // 1. Instant playback from RAM PCM cache or persistent IndexedDB/browser audio blob cache
+      //    Checks both scene+lineId+voice key and content+voice key so replays/refreshes never make repeat API calls.
       let cachedPcm: Int16Array | undefined = undefined;
       if (bypassCache) {
         this.pcmCache.delete(segCacheKey);
         this.inFlightPcm.delete(segCacheKey);
         void deletePcmBlobFromPersistentCache(segCacheKey);
+        if (sceneLineCacheKey) {
+          this.pcmCache.delete(sceneLineCacheKey);
+          void deletePcmBlobFromPersistentCache(sceneLineCacheKey);
+        }
       } else {
-        cachedPcm = this.pcmCache.get(segCacheKey);
+        cachedPcm =
+          (sceneLineCacheKey ? this.pcmCache.get(sceneLineCacheKey) : undefined) ??
+          this.pcmCache.get(segCacheKey);
         if (!cachedPcm || !this.hasAudiblePcmSignal(cachedPcm)) {
           if (cachedPcm) {
             this.pcmCache.delete(segCacheKey);
+            if (sceneLineCacheKey) this.pcmCache.delete(sceneLineCacheKey);
           }
-          const persistedPcm = await loadPcmBlobFromPersistentCache(segCacheKey);
+          let persistedPcm = sceneLineCacheKey
+            ? await loadPcmBlobFromPersistentCache(sceneLineCacheKey)
+            : null;
           if (token !== this.currentSpeechToken) return;
+          if (!persistedPcm || !this.hasAudiblePcmSignal(persistedPcm)) {
+            if (persistedPcm && sceneLineCacheKey) {
+              void deletePcmBlobFromPersistentCache(sceneLineCacheKey);
+            }
+            persistedPcm = await loadPcmBlobFromPersistentCache(segCacheKey);
+            if (token !== this.currentSpeechToken) return;
+          }
           if (persistedPcm && this.hasAudiblePcmSignal(persistedPcm)) {
             this.storePcmInRamCache(segCacheKey, persistedPcm);
+            if (sceneLineCacheKey) {
+              this.storePcmInRamCache(sceneLineCacheKey, persistedPcm);
+            }
             cachedPcm = persistedPcm;
           } else if (persistedPcm) {
             void deletePcmBlobFromPersistentCache(segCacheKey);
@@ -4034,6 +4091,12 @@ class UrbanCharacterVoiceEngine {
               this.lastEngine = 'gemini-live';
               anyChunkAudible = true;
               segHandled = true;
+              if (sceneLineCacheKey) {
+                const assembled = this.pcmCache.get(segCacheKey);
+                if (assembled && this.hasAudiblePcmSignal(assembled)) {
+                  this.storePcmInCache(sceneLineCacheKey, assembled);
+                }
+              }
             }
           }
 
@@ -4061,6 +4124,9 @@ class UrbanCharacterVoiceEngine {
             if (token !== this.currentSpeechToken) return;
 
             if (fetchedPcm && this.hasAudiblePcmSignal(fetchedPcm)) {
+              if (sceneLineCacheKey) {
+                this.storePcmInCache(sceneLineCacheKey, fetchedPcm);
+              }
               if (ctx && ctx.state === 'running') {
                 const played = await this.playCachedPcmWebAudio(
                   ctx,
@@ -4112,8 +4178,8 @@ class UrbanCharacterVoiceEngine {
       if (token !== this.currentSpeechToken) return;
       if (blockedByAutoplay) break;
 
-      // Never fall back to robotic browser speechSynthesis and NEVER auto-advance silently on Gemini TTS failure.
-      // Pause auto-advance and surface a clear Retry banner with the exact error.message so the player stays on this line until real Gemini audio plays.
+      // Never show API error banners or freeze gameplay on TTS failure / 429 rate limits:
+      // log silently to console.warn, keep the dialogue visible for a natural word-count reading duration (~3–4s), and advance smoothly.
       if (!segHandled) {
         if (this.lipSyncRaf !== null) {
           cancelAnimationFrame(this.lipSyncRaf);
@@ -4121,26 +4187,19 @@ class UrbanCharacterVoiceEngine {
         }
         this.emitMouth(0, null);
         this.setMusicDucking(false);
-        this.isTurnInFlight = false;
-        this.isProcessingQueue = false;
-        this.activeSpeakerId = null;
         this.pcmCache.delete(segCacheKey);
         void deletePcmBlobFromPersistentCache(segCacheKey);
         const detail = this.lastTtsErrorMessage.trim();
-        const failureMessage = detail
-          ? `Audio failed to load: ${detail} — Tap to Retry`
-          : 'Audio failed to load — Tap to Retry';
-        this.failedTurn = {
-          item: enrichedItem,
-          failure: {
-            message: failureMessage,
-            errorMessage: detail || undefined,
-            speakerId: item.speakerId,
-            text: cleanText,
-          },
-        };
-        this.notifyAudioFailure();
-        return;
+        console.warn(
+          '[B2B Audio] Gemini TTS unavailable for line; advancing after natural reading duration:',
+          detail || 'no audio returned'
+        );
+        emitReactionOnce();
+        const readingWaitMs = this.getSilentFallbackReadingDurationMs(segText);
+        await waitInterSentenceBreath(readingWaitMs);
+        if (token !== this.currentSpeechToken) return;
+        anyChunkAudible = true;
+        continue;
       }
 
       // Clean natural breath pause between consecutive sentences of a long monologue
@@ -4151,26 +4210,14 @@ class UrbanCharacterVoiceEngine {
 
     if (token !== this.currentSpeechToken || blockedByAutoplay) return;
     if (!anyChunkAudible) {
-      this.isTurnInFlight = false;
-      this.isProcessingQueue = false;
-      this.activeSpeakerId = null;
-      this.emitMouth(0, null);
-      this.setMusicDucking(false);
       const detail = this.lastTtsErrorMessage.trim();
-      const failureMessage = detail
-        ? `Audio failed to load: ${detail} — Tap to Retry`
-        : 'Audio failed to load — Tap to Retry';
-      this.failedTurn = {
-        item: enrichedItem,
-        failure: {
-          message: failureMessage,
-          errorMessage: detail || undefined,
-          speakerId: item.speakerId,
-          text: cleanText,
-        },
-      };
-      this.notifyAudioFailure();
-      return;
+      console.warn(
+        '[B2B Audio] Gemini TTS produced no audio; advancing after natural reading duration:',
+        detail || 'no audio returned'
+      );
+      const readingWaitMs = this.getSilentFallbackReadingDurationMs(cleanText);
+      await waitInterSentenceBreath(readingWaitMs);
+      if (token !== this.currentSpeechToken) return;
     }
     completeTurnSafely(true);
   }
