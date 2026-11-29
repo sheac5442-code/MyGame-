@@ -5635,19 +5635,24 @@ export default function App() {
       {audioFailure && (
         <div
           role="alert"
-          className="fixed top-[calc(52px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[98] w-[calc(100%-24px)] max-w-sm"
+          onClick={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          className="fixed top-[calc(52px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[98] w-[calc(100%-24px)] max-w-lg pointer-events-auto"
         >
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              audioEngine.unlockAudio();
               handleUnlockAudio();
               audioEngine.retryFailedTurn();
             }}
-            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#241024]/95 hover:bg-[#331433] border border-[#f472b6]/70 shadow-2xl flex items-center justify-center gap-2 text-xs font-bold text-pink-100 backdrop-blur-md transition-colors cursor-pointer"
+            className="relative z-50 pointer-events-auto w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#241024]/95 hover:bg-[#331433] border border-[#f472b6]/70 shadow-2xl flex items-center justify-center gap-2 text-xs font-bold text-pink-100 backdrop-blur-md transition-colors cursor-pointer text-left sm:text-center break-words"
           >
             <RotateCcw className="w-3.5 h-3.5 text-[#f472b6] shrink-0" />
-            <span>{audioFailure.message || 'Audio failed to load — Tap to Retry'}</span>
+            <span className="break-words">
+              {audioFailure.message || 'Audio failed to load — Tap to Retry'}
+            </span>
           </button>
         </div>
       )}

@@ -354,3 +354,37 @@ export async function savePcmBlobToPersistentCache(
     void evictOldestIdbEntries(db);
   }
 }
+
+/**
+ * Deletes a cached TTS PCM blob from IndexedDB and Cache API so manual Replay / Retry
+ * always performs a fresh fetch from Gemini.
+ */
+export async function deletePcmBlobFromPersistentCache(key: string): Promise<void> {
+  if (!key) return;
+  try {
+    const db = await openAudioBlobDb();
+    if (db) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+          tx.objectStore(IDB_STORE_NAME).delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+  } catch {
+    // non-fatal
+  }
+  if (hasCacheApi()) {
+    try {
+      const cache = await window.caches.open(CACHE_API_NAME);
+      await cache.delete(buildCacheApiUrl(key));
+    } catch {
+      // non-fatal
+    }
+  }
+}

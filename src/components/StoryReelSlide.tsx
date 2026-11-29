@@ -2162,7 +2162,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
       {/* ZONE 3: Bottom Compact Centered Dialogue / Choice / Summary Safe-Zone (Unmounted when on Home Screen or any menu/overlay) */}
       {isActiveSlide && (
       <div
-        className={`relative z-[35] shrink-0 w-full pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col justify-end pointer-events-auto ${
+        className={`relative z-50 shrink-0 w-full pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col justify-end pointer-events-auto ${
           isChoicePhase || isSummaryPhase || isCutscenePhase
             ? 'pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] sm:px-6'
             : 'pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] sm:px-6 md:px-8 lg:px-6'
@@ -2497,7 +2497,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
           </div>
         ) : (
           <div
-            className={`border rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 space-y-1.5 shadow-2xl backdrop-blur-md max-h-[30dvh] sm:max-h-[26dvh] md:max-h-[24dvh] overflow-y-auto ${
+            className={`relative z-50 pointer-events-auto border rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 space-y-1.5 shadow-2xl backdrop-blur-md max-h-[30dvh] sm:max-h-[26dvh] md:max-h-[24dvh] overflow-y-auto ${
               displayedSpeakerId === 'narrator'
                 ? 'bg-[#0f0817]/95 border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.25)]'
                 : 'bg-[#0c0814]/92 border-white/20 shadow-[0_0_20px_rgba(0,0,0,0.65)]'
@@ -2533,6 +2533,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
+                    audioEngine.unlockAudio();
                     handleReplayCurrentVoice(e);
                   }}
                   title="Replay Last Line / Voice (keeps current scene & beat)"
@@ -2580,7 +2581,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
               </p>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-white/10">
+            <div className="relative z-50 pointer-events-auto flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-white/10">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"

@@ -1572,7 +1572,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
 
               {/* Compact Translucent Reality-TV Dialogue & Voice Controls Bar */}
               <div
-                className={`relative z-20 shrink-0 backdrop-blur-md border rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 mb-[env(safe-area-inset-bottom)] space-y-1.5 max-w-[900px] mx-auto w-full shadow-2xl max-h-[30dvh] sm:max-h-[25dvh] overflow-y-auto ${
+                className={`relative z-50 pointer-events-auto shrink-0 backdrop-blur-md border rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 mb-[env(safe-area-inset-bottom)] space-y-1.5 max-w-[900px] mx-auto w-full shadow-2xl max-h-[30dvh] sm:max-h-[25dvh] overflow-y-auto ${
                   speaker.id === 'narrator'
                     ? 'bg-[#0f0817]/95 border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.25)]'
                     : 'bg-[#0d0915]/92 border-white/20 shadow-[0_0_20px_rgba(0,0,0,0.65)]'
@@ -1600,6 +1600,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        audioEngine.unlockAudio();
                         handleReplayVoice(e);
                       }}
                       className="relative z-50 pointer-events-auto min-h-[36px] sm:min-h-[32px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 font-semibold text-white border border-white/20 flex items-center gap-1 transition-all cursor-pointer"
@@ -1624,7 +1625,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                     </p>
                   )}
 
-                  <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  <div className="relative z-50 pointer-events-auto flex items-center gap-1.5 shrink-0 ml-auto">
                     {beatIndex > 0 && (
                       <button
                         type="button"
