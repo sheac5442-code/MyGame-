@@ -539,8 +539,9 @@ class UrbanCharacterVoiceEngine {
   private failedTurn: { item: QueuedVoiceItem; failure: AudioFailureState } | null = null;
   private gestureListenersBound = false;
 
-  // Normalized 24kHz PCM cache + background lookahead prefetch worker queue
+  // Normalized 24kHz PCM cache + pre-decoded AudioBuffer cache + background lookahead prefetch worker queue
   private pcmCache = new Map<string, Int16Array>();
+  private decodedBufferCache = new WeakMap<Int16Array, AudioBuffer>();
   private inFlightPcm = new Map<string, Promise<Int16Array | null>>();
   private prefetchQueue: PrefetchJob[] = [];
   private activePrefetchWorkers = 0;
@@ -2707,6 +2708,22 @@ class UrbanCharacterVoiceEngine {
     return `${speakerId}::${emotion}::${cleanText.toLowerCase()}`;
   }
 
+  private predecodePcmBuffer(samples: Int16Array): void {
+    if (!this.hasAudiblePcmSignal(samples) || this.decodedBufferCache.has(samples)) return;
+    const ctx = this.ctx || this.ensureContext();
+    if (!ctx) return;
+    try {
+      const audioBuf = this.createBufferFromInt16(ctx, samples, {
+        allowAutoGain: true,
+        fadeInSamples: 72,
+        fadeOutSamples: 72,
+      });
+      this.decodedBufferCache.set(samples, audioBuf);
+    } catch {
+      // ignore pre-decode errors if AudioContext is restricted before user gesture
+    }
+  }
+
   private storePcmInRamCache(key: string, samples: Int16Array): void {
     // Strictly reject silent or truncated PCM so a broken buffer can NEVER poison the RAM cache
     if (!this.hasAudiblePcmSignal(samples)) return;
@@ -2717,6 +2734,7 @@ class UrbanCharacterVoiceEngine {
       if (oldest) this.pcmCache.delete(oldest);
     }
     this.pcmCache.set(key, samples);
+    this.predecodePcmBuffer(samples);
   }
 
   private storePcmInCache(key: string, samples: Int16Array): void {
@@ -2727,8 +2745,61 @@ class UrbanCharacterVoiceEngine {
   }
 
   /**
+   * Synchronously checks whether a line's opening audio buffer is already cached & decoded in RAM
+   * so episode transitions can reveal immediately at 0ms without flashing a loader.
+   */
+  public isLineAudioReadySync(params: {
+    speakerId: CharacterId;
+    text: string;
+    voiceProfile: VoiceProfile;
+    voiceDirection?: string;
+    emotion?: EmotionState;
+    gesture?: GestureState;
+    ownerKey?: string;
+    lineLockKey?: string;
+  }): boolean {
+    if (this.settings.isMuted || this.settings.voiceVolume <= 0.001) return true;
+    const sanitized = sanitizeTextForTts(params.text);
+    const fullCleanText = sanitized.spokenText;
+    if (!fullCleanText || !params.speakerId) return true;
+    const cleanText = this.splitDialogueIntoSentenceChunks(fullCleanText, 240)[0] || fullCleanText;
+    const resolvedVp = resolveSafeVoiceProfile(
+      params.speakerId,
+      params.voiceProfile?.id,
+      params.voiceProfile
+    );
+    const { emotion, gesture } = this.inferMoodAndGesture(
+      params.voiceDirection,
+      cleanText,
+      params.emotion,
+      params.gesture
+    );
+    const mannerism = this.resolveVocalMannerism(
+      params.speakerId,
+      emotion,
+      gesture,
+      params.voiceDirection,
+      cleanText
+    );
+    const cacheKey = this.buildCacheKey(params.speakerId, resolvedVp, cleanText, emotion, mannerism);
+    const sceneLineKey = this.buildSceneLineCacheKey(
+      params.ownerKey,
+      params.lineLockKey,
+      resolvedVp.geminiVoiceName,
+      0
+    );
+    const cached =
+      (sceneLineKey ? this.pcmCache.get(sceneLineKey) : undefined) ?? this.pcmCache.get(cacheKey);
+    if (cached && this.hasAudiblePcmSignal(cached)) {
+      this.predecodePcmBuffer(cached);
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * Lookahead background voice prefetcher: warms upcoming character dialogue lines into RAM
-   * via `/api/tts-stream` so replays and next lines start in <1ms with each character's exact studio voice.
+   * (and pre-decodes their AudioBuffer) so episode starts, replays, and next lines start in 0ms.
    */
   public prefetchCharacterLine(params: {
     speakerId: CharacterId;
@@ -2739,6 +2810,7 @@ class UrbanCharacterVoiceEngine {
     gesture?: GestureState;
     isConfessional?: boolean;
     highPriority?: boolean;
+    immediate?: boolean;
   }): void {
     if (this.settings.isMuted || this.settings.voiceVolume <= 0.001) return;
     const sanitized = sanitizeTextForTts(params.text);
@@ -2766,11 +2838,36 @@ class UrbanCharacterVoiceEngine {
       cleanText
     );
     const cacheKey = this.buildCacheKey(params.speakerId, resolvedVp, cleanText, emotion, mannerism);
-    if (
-      this.pcmCache.has(cacheKey) ||
-      this.inFlightPcm.has(cacheKey) ||
-      this.queuedPrefetchKeys.has(cacheKey)
-    ) {
+    const existingCached = this.pcmCache.get(cacheKey);
+    if (existingCached && this.hasAudiblePcmSignal(existingCached)) {
+      this.predecodePcmBuffer(existingCached);
+      return;
+    }
+    if (this.inFlightPcm.has(cacheKey)) {
+      return;
+    }
+
+    // Immediate Title Screen / Episode Menu preload: fetch & decode right away at high priority with 0ms delay
+    if (params.immediate) {
+      this.queuedPrefetchKeys.delete(cacheKey);
+      void this.fetchCompletePcm(
+        params.speakerId,
+        cleanText,
+        resolvedVp,
+        params.voiceDirection,
+        'high',
+        undefined,
+        emotion,
+        gesture,
+        params.isConfessional,
+        mannerism
+      ).then((pcm) => {
+        if (pcm) this.predecodePcmBuffer(pcm);
+      });
+      return;
+    }
+
+    if (this.queuedPrefetchKeys.has(cacheKey)) {
       return;
     }
 
@@ -3265,11 +3362,13 @@ class UrbanCharacterVoiceEngine {
     bypassCache?: boolean;
     ownerKey?: string;
     lineLockKey?: string;
+    onStart?: () => void;
     onEnd?: () => void;
   }): Promise<void> {
     const sanitized = sanitizeTextForTts(params.text);
     const cleanText = sanitized.spokenText;
     if ((!cleanText && sanitized.cues.length === 0) || !params.speakerId) {
+      params.onStart?.();
       params.onEnd?.();
       return;
     }
@@ -3317,6 +3416,9 @@ class UrbanCharacterVoiceEngine {
           this.pendingBlockedTurn.ownerKey = params.ownerKey;
         }
       }
+      if (this.lastCompletedLineLockKey === lockKey || this.activeBufferSources.size > 0 || this.activeAudioEl !== null) {
+        params.onStart?.();
+      }
       return;
     }
 
@@ -3326,6 +3428,7 @@ class UrbanCharacterVoiceEngine {
       Date.now() - this.lastCompletedAtMs < 650;
 
     if (!params.forceRestart && recentlyCompletedSameSig) {
+      params.onStart?.();
       params.onEnd?.();
       return;
     }
@@ -3337,6 +3440,9 @@ class UrbanCharacterVoiceEngine {
       this.activeOnEnd = params.onEnd;
       if (this.pendingBlockedTurn && params.ownerKey) {
         this.pendingBlockedTurn.ownerKey = params.ownerKey;
+      }
+      if (this.activeBufferSources.size > 0 || this.activeAudioEl !== null) {
+        params.onStart?.();
       }
       return;
     }
@@ -3376,6 +3482,7 @@ class UrbanCharacterVoiceEngine {
         isConfessional: params.isConfessional,
         ownerKey: params.ownerKey,
         lineLockKey: params.lineLockKey,
+        onStart: params.onStart,
         onEnd: () => {
           if (onEndFired) return;
           onEndFired = true;
@@ -3793,6 +3900,7 @@ class UrbanCharacterVoiceEngine {
       this.activeSpeakerId = null;
       this.emitMouth(0, null);
       this.setMusicDucking(false);
+      item.onStart?.();
       item.onEnd?.();
       return;
     }
@@ -3804,6 +3912,7 @@ class UrbanCharacterVoiceEngine {
       this.activeSpeakerId = null;
       this.emitMouth(0, null);
       this.setMusicDucking(false);
+      item.onStart?.();
       const silentWaitMs = this.getSilentFallbackReadingDurationMs(cleanText);
       await new Promise<void>((resolve) => {
         const t = window.setTimeout(() => {
@@ -4053,6 +4162,7 @@ class UrbanCharacterVoiceEngine {
           if (token !== this.currentSpeechToken) return;
           if (htmlResult === 'blocked') {
             this.lastEngine = 'gemini-live';
+            emitReactionOnce();
             blockedByAutoplay = true;
             break;
           }
@@ -4158,6 +4268,7 @@ class UrbanCharacterVoiceEngine {
                 if (token !== this.currentSpeechToken) return;
                 if (htmlResult === 'blocked') {
                   this.lastEngine = 'gemini-live';
+                  emitReactionOnce();
                   blockedByAutoplay = true;
                   break;
                 }
@@ -4311,11 +4422,15 @@ class UrbanCharacterVoiceEngine {
       this.activeUtteranceGain = utteranceGain;
       this.activeUtteranceFilters = filters;
 
-      const audioBuf = this.createBufferFromInt16(ctx, samples, {
-        allowAutoGain: true,
-        fadeInSamples: 72,
-        fadeOutSamples: 72,
-      });
+      let audioBuf = this.decodedBufferCache.get(samples);
+      if (!audioBuf) {
+        audioBuf = this.createBufferFromInt16(ctx, samples, {
+          allowAutoGain: true,
+          fadeInSamples: 72,
+          fadeOutSamples: 72,
+        });
+        this.decodedBufferCache.set(samples, audioBuf);
+      }
       const src = ctx.createBufferSource();
       src.buffer = audioBuf;
       src.playbackRate.value = playbackRate;

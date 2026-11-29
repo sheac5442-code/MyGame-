@@ -438,6 +438,105 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
 
   const manualReplaySeqRef = useRef<number>(0);
 
+  // Sync episode modal reveal with Narrator opening audio buffer readiness (0-second silence)
+  const openingGateKey = `${modalSceneId}::${replayNonce}`;
+  const [openingReadyKey, setOpeningReadyKey] = useState<string | null>(null);
+  const [openingTypedChars, setOpeningTypedChars] = useState<number>(0);
+
+  const isOpeningNarratorGateEligible =
+    Boolean(episode) &&
+    beatIndex === 0 &&
+    phase === 'opening' &&
+    !isChoicePhase &&
+    Boolean(currentBeat);
+
+  const isOpeningBufferAlreadyCached = (() => {
+    const effectiveMuted = isMuted && audioEngine.getSettings().isMuted;
+    if (!isOpeningNarratorGateEligible || effectiveMuted || !currentBeat) return true;
+    const charId = currentBeat.speakerId;
+    const normCharId = normalizeCastId(charId);
+    const relState = relationships[normCharId] || relationships[charId];
+    const castEntry = CAST_ROSTER[normCharId] || CAST_ROSTER[charId];
+    const voiceProfile =
+      charId === 'narrator'
+        ? VOICE_PROFILES.voice_narrator_broadcast
+        : VOICE_PROFILES[relState?.voiceProfileId] ||
+          (castEntry?.voiceProfileId && VOICE_PROFILES[castEntry.voiceProfileId]) ||
+          VOICE_PROFILES.voice_the_boss_f;
+    return audioEngine.isLineAudioReadySync({
+      speakerId: charId,
+      text: resolvedText,
+      voiceProfile,
+      voiceDirection: currentBeat.voiceDirection,
+      emotion: currentBeat.emotion,
+      gesture: currentBeat.gesture,
+      ownerKey: 'episode_player_modal',
+      lineLockKey: buildCompositeLineKey('opening', 0),
+    });
+  })();
+
+  const isOpeningAudioReady =
+    !isOpeningNarratorGateEligible ||
+    (isMuted && audioEngine.getSettings().isMuted) ||
+    openingReadyKey === openingGateKey ||
+    isOpeningBufferAlreadyCached;
+
+  useEffect(() => {
+    if (!isOpeningNarratorGateEligible || isOpeningAudioReady) return undefined;
+    const failsafeId = window.setTimeout(() => {
+      setOpeningReadyKey(openingGateKey);
+    }, 10_000);
+    return () => window.clearTimeout(failsafeId);
+  }, [isOpeningNarratorGateEligible, isOpeningAudioReady, openingGateKey]);
+
+  const isAwaitingOpeningReveal =
+    isOpeningNarratorGateEligible &&
+    !(isMuted && audioEngine.getSettings().isMuted) &&
+    !isOpeningAudioReady;
+
+  const formattedModalSubtitle = useMemo(
+    () => formatDialogueForSubtitle(resolvedText),
+    [resolvedText]
+  );
+
+  useEffect(() => {
+    if (!isOpeningNarratorGateEligible) {
+      setOpeningTypedChars(formattedModalSubtitle.length);
+      return undefined;
+    }
+    if (isAwaitingOpeningReveal) {
+      setOpeningTypedChars(0);
+      return undefined;
+    }
+    const fullLen = formattedModalSubtitle.length;
+    if (fullLen === 0) {
+      setOpeningTypedChars(0);
+      return undefined;
+    }
+    setOpeningTypedChars(1);
+    const msPerChar = Math.max(12, Math.min(24, Math.round(3200 / Math.max(fullLen, 1))));
+    const startTs = performance.now();
+    let rafId = 0;
+    const tick = (now: number) => {
+      const nextCount = Math.min(fullLen, Math.max(1, Math.floor((now - startTs) / msPerChar) + 1));
+      setOpeningTypedChars(nextCount);
+      if (nextCount < fullLen) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    isOpeningNarratorGateEligible,
+    isAwaitingOpeningReveal,
+    formattedModalSubtitle,
+    openingGateKey,
+  ]);
+
+  const displayedModalSubtitle = isOpeningNarratorGateEligible
+    ? formattedModalSubtitle.slice(0, openingTypedChars)
+    : formattedModalSubtitle;
+
   const speakCurrentBeat = (explicitReplay = false) => {
     const beat = currentBeatRef.current;
     if (!beat || isChoicePhase || phase === 'summary') return;
@@ -504,6 +603,11 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
       forceRestart: explicitReplay,
       ownerKey: 'episode_player_modal',
       lineLockKey: effectiveLineLockKey,
+      onStart: () => {
+        if (beatIndex === 0 && phase === 'opening') {
+          setOpeningReadyKey(openingGateKey);
+        }
+      },
       onEnd: () => {
         completedLineKeyRef.current = currentLineKey;
         if (!autoAdvanceRef.current) return;
@@ -1115,6 +1219,26 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
           hitFlash ? 'animate-camera-shake ring-2 ring-[#ec4899]' : ''
         }`}
       >
+        {/* Sleek Loading Episode Overlay while Narrator's opening audio buffer fetches & decodes */}
+        {isAwaitingOpeningReveal && (
+          <div
+            aria-live="polite"
+            className="absolute inset-0 z-[70] bg-[#09070d] flex flex-col items-center justify-center gap-3.5 px-6 text-center pointer-events-auto"
+          >
+            <div className="w-10 h-10 rounded-full border-2 border-pink-500/25 border-t-[#f472b6] animate-spin shadow-[0_0_24px_rgba(244,114,182,0.45)]" />
+            <div className="space-y-1">
+              <p className="text-xs sm:text-sm font-black tracking-[0.22em] uppercase text-[#f472b6]">
+                Loading Episode...
+              </p>
+              {episode && (
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-300/85">
+                  {episode.code}: {episode.title}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Full-Screen 3D Living Environment */}
         <LiveEnvironmentStage
           venueId={activeVenueId}
@@ -1617,7 +1741,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   {subtitlesEnabled ? (
                     <p className="text-[clamp(12px,1.55dvh,14.5px)] font-medium text-slate-100 leading-snug">
-                      “{formatDialogueForSubtitle(resolvedText)}”
+                      “{displayedModalSubtitle}”
                     </p>
                   ) : (
                     <p className="text-xs italic text-slate-400">

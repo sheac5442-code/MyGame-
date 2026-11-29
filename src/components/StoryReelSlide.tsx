@@ -637,6 +637,113 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
 
   const manualReplaySeqRef = useRef<number>(0);
 
+  // Sync episode reveal with Narrator opening audio buffer readiness (0-second silence on start/switch)
+  const openingGateKey = `${reelId}::${explicitReplayEpoch}`;
+  const [openingReadyKey, setOpeningReadyKey] = useState<string | null>(null);
+  const [openingTypedChars, setOpeningTypedChars] = useState<number>(0);
+
+  const isOpeningNarratorGateEligible =
+    isActiveSlide &&
+    mode === 'episode' &&
+    isPaidUnlocked &&
+    beatIndex === 0 &&
+    phase === 'opening' &&
+    currentStep?.kind === 'dialogue' &&
+    !liveReactionOverride;
+
+  const isOpeningBufferAlreadyCached = (() => {
+    const effectiveMuted = isMuted && audioEngine.getSettings().isMuted;
+    if (!isOpeningNarratorGateEligible || effectiveMuted || !currentBeat) return true;
+    const normSpeakerId = normalizeCastId(currentBeat.speakerId);
+    const member =
+      CAST_ROSTER[normSpeakerId] || CAST_ROSTER[currentBeat.speakerId] || CAST_ROSTER.carmen;
+    const rel =
+      relationships[normSpeakerId] || relationships[currentBeat.speakerId];
+    const vp =
+      (rel?.voiceProfileId && VOICE_PROFILES[rel.voiceProfileId]) ||
+      (member?.voiceProfileId && VOICE_PROFILES[member.voiceProfileId]) ||
+      (currentBeat.speakerId === 'narrator'
+        ? VOICE_PROFILES.voice_narrator_broadcast
+        : VOICE_PROFILES.voice_the_boss_f);
+    return audioEngine.isLineAudioReadySync({
+      speakerId: currentBeat.speakerId,
+      text: resolvedBeatText,
+      voiceProfile: vp,
+      voiceDirection: currentBeat.voiceDirection,
+      emotion: currentBeat.emotion,
+      gesture: currentBeat.gesture,
+      ownerKey: reelId,
+      lineLockKey: buildCompositeLineKey('opening', 0),
+    });
+  })();
+
+  const isOpeningAudioReady =
+    !isOpeningNarratorGateEligible ||
+    (isMuted && audioEngine.getSettings().isMuted) ||
+    openingReadyKey === openingGateKey ||
+    isOpeningBufferAlreadyCached;
+
+  // Safety failsafe so offline/stalled requests can never trap the player on the loader
+  useEffect(() => {
+    if (!isOpeningNarratorGateEligible || isOpeningAudioReady) return undefined;
+    const failsafeId = window.setTimeout(() => {
+      setOpeningReadyKey(openingGateKey);
+    }, 10_000);
+    return () => window.clearTimeout(failsafeId);
+  }, [isOpeningNarratorGateEligible, isOpeningAudioReady, openingGateKey]);
+
+  const isAwaitingOpeningReveal =
+    isOpeningNarratorGateEligible &&
+    !(isMuted && audioEngine.getSettings().isMuted) &&
+    !isOpeningAudioReady;
+
+  const formattedDialogueSubtitle = useMemo(
+    () =>
+      formatDialogueForSubtitle(
+        liveReactionOverride ? liveReactionOverride.text : resolvedBeatText
+      ),
+    [liveReactionOverride, resolvedBeatText]
+  );
+
+  // Start opening Narrator typewriter text at the exact millisecond the scene & audio reveal
+  useEffect(() => {
+    if (!isOpeningNarratorGateEligible) {
+      setOpeningTypedChars(formattedDialogueSubtitle.length);
+      return undefined;
+    }
+    if (isAwaitingOpeningReveal) {
+      setOpeningTypedChars(0);
+      return undefined;
+    }
+    const fullLen = formattedDialogueSubtitle.length;
+    if (fullLen === 0) {
+      setOpeningTypedChars(0);
+      return undefined;
+    }
+    setOpeningTypedChars(1);
+    const msPerChar = Math.max(12, Math.min(24, Math.round(3200 / Math.max(fullLen, 1))));
+    const startTs = performance.now();
+    let rafId = 0;
+    const tick = (now: number) => {
+      const nextCount = Math.min(fullLen, Math.max(1, Math.floor((now - startTs) / msPerChar) + 1));
+      setOpeningTypedChars(nextCount);
+      if (nextCount < fullLen) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    isOpeningNarratorGateEligible,
+    isAwaitingOpeningReveal,
+    formattedDialogueSubtitle,
+    openingGateKey,
+  ]);
+
+  const displayedSubtitleText = isOpeningNarratorGateEligible
+    ? formattedDialogueSubtitle.slice(0, openingTypedChars)
+    : formattedDialogueSubtitle;
+
   const speakBeatNow = (explicitReplay = false) => {
     if (!explicitReplay && !isActiveSlideRef.current) return;
     const step = currentStepRef.current;
@@ -751,6 +858,11 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
       forceRestart: explicitReplay,
       ownerKey: reelId,
       lineLockKey: effectiveLineLockKey,
+      onStart: () => {
+        if (capturedBeatIndex === 0 && step.phase === 'opening') {
+          setOpeningReadyKey(openingGateKey);
+        }
+      },
       onEnd: () => {
         if (!isActiveSlideRef.current) return;
         if (beatIndexRef.current !== capturedBeatIndex) return;
@@ -1661,6 +1773,26 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
         shakeScreen ? 'animate-camera-shake' : ''
       }`}
     >
+      {/* Sleek Loading Episode Overlay while Narrator's opening audio buffer fetches & decodes */}
+      {isAwaitingOpeningReveal && (
+        <div
+          aria-live="polite"
+          className="absolute inset-0 z-[70] bg-[#09070d] flex flex-col items-center justify-center gap-3.5 px-6 text-center pointer-events-auto"
+        >
+          <div className="w-10 h-10 rounded-full border-2 border-pink-500/25 border-t-[#f472b6] animate-spin shadow-[0_0_24px_rgba(244,114,182,0.45)]" />
+          <div className="space-y-1">
+            <p className="text-xs sm:text-sm font-black tracking-[0.22em] uppercase text-[#f472b6]">
+              Loading Episode...
+            </p>
+            {episode && (
+              <p className="text-[11px] sm:text-xs font-semibold text-slate-300/85">
+                S{episode.season}·E{episode.episodeInSeason} · {episode.title}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Full-Screen Living 3D Mansion / Outside World / Reunion Stage Environment */}
       <LiveEnvironmentStage
         venueId={currentBeat?.venueOverride || venueId}
@@ -2569,11 +2701,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
 
             {subtitlesEnabled ? (
               <p className="text-[clamp(12px,1.55dvh,14.5px)] font-medium text-slate-100 leading-snug">
-                “
-                {formatDialogueForSubtitle(
-                  liveReactionOverride ? liveReactionOverride.text : resolvedBeatText
-                )}
-                ”
+                “{displayedSubtitleText}”
               </p>
             ) : (
               <p className="text-[11px] italic text-slate-400">

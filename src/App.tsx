@@ -2582,12 +2582,18 @@ export default function App() {
     const relSnapshot = relationshipsRef.current;
     const warmBeatList = (
       beats: NonNullable<EpisodeData['openingBeats']>,
-      isUrgentNext: boolean
+      isUrgentNext: boolean,
+      immediateFirst = false
     ) => {
       beats.forEach((beat, bIdx) => {
         const girl = CAST_ROSTER[beat.speakerId];
         const rel = relSnapshot[beat.speakerId];
-        const vp = VOICE_PROFILES[rel?.voiceProfileId] || VOICE_PROFILES[girl.voiceProfileId];
+        const vp =
+          beat.speakerId === 'narrator'
+            ? VOICE_PROFILES.voice_narrator_broadcast
+            : VOICE_PROFILES[rel?.voiceProfileId] ||
+              (girl?.voiceProfileId && VOICE_PROFILES[girl.voiceProfileId]) ||
+              VOICE_PROFILES.voice_the_boss_f;
         let textToWarm = beat.text;
         if (
           beat.continuityHook &&
@@ -2605,7 +2611,11 @@ export default function App() {
           text: textToWarm,
           voiceProfile: vp,
           voiceDirection: beat.voiceDirection,
+          emotion: beat.emotion,
+          gesture: beat.gesture,
+          isConfessional: Boolean(beat.isConfessional),
           highPriority: isUrgentNext && bIdx === 0,
+          immediate: immediateFirst && bIdx === 0,
         });
       });
     };
@@ -5551,6 +5561,67 @@ export default function App() {
 
   // Story cutscenes are driven strictly by the single-source-of-truth sequential beatIndex timeline
   // inside StoryProgressionContext so they can NEVER accidentally re-trigger or reset beatIndex.
+
+  // Immediately pre-fetch & decode Episode 1's opening Narrator line (Line 0) as soon as the Title Screen
+  // or Episode Selection Menu loads so clicking "Start New Game" / selecting Ep 1 plays with 0-second silence!
+  useEffect(() => {
+    const isMenuOrTitleActive =
+      showHomeScreen || showHomeMenu || hubDrawerTab === 'episodes';
+    if (!isMenuOrTitleActive) return;
+
+    const relSnapshot = relationshipsRef.current;
+    const preloadEpisodeOpeningLine = (ep: EpisodeData | undefined) => {
+      const openingBeat = ep?.openingBeats?.[0];
+      if (!openingBeat || !openingBeat.text.trim()) return;
+      const girl = CAST_ROSTER[openingBeat.speakerId];
+      const rel = relSnapshot[openingBeat.speakerId];
+      const vp =
+        openingBeat.speakerId === 'narrator'
+          ? VOICE_PROFILES.voice_narrator_broadcast
+          : VOICE_PROFILES[rel?.voiceProfileId] ||
+            (girl?.voiceProfileId && VOICE_PROFILES[girl.voiceProfileId]) ||
+            VOICE_PROFILES.voice_the_boss_f;
+      let textToWarm = openingBeat.text;
+      if (
+        openingBeat.continuityHook &&
+        continuityDb.betrayedCharacterIds.includes(openingBeat.continuityHook.targetCharacterId)
+      ) {
+        textToWarm = openingBeat.continuityHook.overrideText;
+      } else if (
+        openingBeat.memoryCondition &&
+        playerChoices[openingBeat.memoryCondition.choiceKey] ===
+          openingBeat.memoryCondition.expectedOption
+      ) {
+        textToWarm = openingBeat.memoryCondition.overrideText;
+      }
+      audioEngine.prefetchCharacterLine({
+        speakerId: openingBeat.speakerId,
+        text: textToWarm,
+        voiceProfile: vp,
+        voiceDirection: openingBeat.voiceDirection,
+        emotion: openingBeat.emotion,
+        gesture: openingBeat.gesture,
+        isConfessional: Boolean(openingBeat.isConfessional),
+        highPriority: true,
+        immediate: true,
+      });
+    };
+
+    const season1Ep1 = getEpisodesBySeason(1)[0];
+    preloadEpisodeOpeningLine(season1Ep1);
+
+    const activeSeasonEp1 = activeSeasonEpisodes[0];
+    if (activeSeasonEp1 && activeSeasonEp1.id !== season1Ep1?.id) {
+      preloadEpisodeOpeningLine(activeSeasonEp1);
+    }
+  }, [
+    showHomeScreen,
+    showHomeMenu,
+    hubDrawerTab,
+    activeSeasonEpisodes,
+    continuityDb.betrayedCharacterIds,
+    playerChoices,
+  ]);
 
   // Quietly pre-warm Cutscene 1 opening narrator line while on the Home Screen (or before first play)
   // so the narrator starts speaking instantaneously (<50ms) the moment the cutscene opens.
