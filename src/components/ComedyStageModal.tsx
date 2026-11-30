@@ -134,7 +134,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
   const [theaterStep, setTheaterStep] = useState<ComedyTheaterStep>('lobby');
   const [beatIndex, setBeatIndex] = useState(0);
   const [activeCutawayIdx, setActiveCutawayIdx] = useState<number | null>(null);
-  const autoAdvance = true;
+  const autoAdvance = false;
   const [isStageLineDelivering, setIsStageLineDelivering] = useState(false);
   const [archiveEntries, setArchiveEntries] = useState<ComedyArchiveEntry[]>(() =>
     loadComedyArchive()
@@ -256,7 +256,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
     setArchiveEntries(loadComedyArchive());
     setSelectedBackdrop(matchedReunionRoutine.backdropId);
     loggedRunRef.current = null;
-    autoAdvanceRef.current = true;
+    autoAdvanceRef.current = false;
     if (initialTab === 'stage' || autoStartTheater) {
       setActiveRoutineId(matchedReunionRoutine.id);
       setBeatIndex(0);
@@ -592,7 +592,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
     clearScheduledAdvance();
     prefetchComedyLookahead(routine, theaterStep, beatIndex);
 
-    const scheduleStepAdvance = (_spokenText: string, unmutedDelayMs: number, alwaysAdvance = true) => {
+    const scheduleStepAdvance = (_spokenText: string, unmutedDelayMs: number, alwaysAdvance = false) => {
       if (!alwaysAdvance && !autoAdvanceRef.current) return;
       clearScheduledAdvance();
       const delayMs = Math.max(280, Math.min(1300, unmutedDelayMs));
@@ -615,6 +615,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
+          // Always automatically hand off from Narrator intro to the comedians' first line on stage
           scheduleStepAdvance(customHandoffText, UNIFIED_POST_SPEECH_PAUSE_MS, true);
         },
       });
@@ -638,8 +639,8 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
+          // Play opening chuckle, then pause indefinitely waiting for player click/tap or Next button
           audioEngine.playCrowdLaughTrack('chuckle', 0.8);
-          scheduleStepAdvance(routine.duoIntroLine, 540, true);
         },
       });
     } else if (theaterStep === 'performing' && beat) {
@@ -672,20 +673,19 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          // Automatic crowd laugh track / roar SFX matched to each comedy punchline, then auto-advance seamlessly
+          // Play matching crowd laugh track / roar SFX, then wait indefinitely for player click/tap or Next button
           const reactionMap: Record<
             ComedyBeat['audienceReaction'],
-            { intensity: 'chuckle' | 'laugh' | 'uproar' | 'roast' | 'ovation'; vol: number; pauseMs: number }
+            { intensity: 'chuckle' | 'laugh' | 'uproar' | 'roast' | 'ovation'; vol: number }
           > = {
-            smirk_ripples: { intensity: 'chuckle', vol: 0.85, pauseMs: 580 },
-            crowd_laugh: { intensity: 'laugh', vol: 0.95, pauseMs: 780 },
-            uproar: { intensity: 'uproar', vol: 1.05, pauseMs: 980 },
-            ohhh_roast: { intensity: 'roast', vol: 1.0, pauseMs: 920 },
-            standing_ovation: { intensity: 'ovation', vol: 1.1, pauseMs: 1150 },
+            smirk_ripples: { intensity: 'chuckle', vol: 0.85 },
+            crowd_laugh: { intensity: 'laugh', vol: 0.95 },
+            uproar: { intensity: 'uproar', vol: 1.05 },
+            ohhh_roast: { intensity: 'roast', vol: 1.0 },
+            standing_ovation: { intensity: 'ovation', vol: 1.1 },
           };
           const fx = reactionMap[beat.audienceReaction] || reactionMap.crowd_laugh;
           audioEngine.playCrowdLaughTrack(fx.intensity, fx.vol);
-          scheduleStepAdvance(fullBeatSpeech, fx.pauseMs, true);
         },
       });
     } else if (theaterStep === 'cast_cutaway' && cutaway) {
@@ -708,8 +708,8 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
+          // Play crowd chuckle, then pause indefinitely waiting for player click/tap or Next button
           audioEngine.playCrowdLaughTrack('chuckle', 0.75);
-          scheduleStepAdvance(cutaway.reactionLine, 560, true);
         },
       });
     } else if (theaterStep === 'closing_ovation') {
@@ -725,20 +725,9 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          // Standing ovation laugh track + applause SFX, then automatically advance to next scene/season
+          // Play standing ovation laugh track + applause, then wait for player to click Next / tap to resume storyline
           audioEngine.playCrowdLaughTrack('ovation', 1.1);
           audioEngine.playCrowdApplause(1.05, 1.4);
-          if (onAfterCompleteRef.current && !completedCallbackLockRef.current) {
-            clearScheduledAdvance();
-            timerRef.current = window.setTimeout(() => {
-              timerRef.current = null;
-              if (completedCallbackLockRef.current) return;
-              completedCallbackLockRef.current = true;
-              recordRoutineInArchive(routine);
-              stopComedyAudio();
-              onAfterCompleteRef.current?.();
-            }, 1450);
-          }
         },
       });
     }
@@ -994,8 +983,23 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         {activeTab === 'stage' && (
           <div className="h-full min-h-0 flex-1 flex flex-col">
             {theaterStep !== 'lobby' && (
-              /* ACTIVE COMEDY CLUB PERFORMANCE THEATER */
-              <div className="relative flex-1 min-h-0 flex flex-col justify-between overflow-hidden bg-black">
+              /* ACTIVE COMEDY CLUB PERFORMANCE THEATER (Auto-Starts After Narrator, Click/Tap or Next to Advance) */
+              <div
+                onClick={(e) => {
+                  if ((e.target as HTMLElement)?.closest('button, a, input, select, textarea')) {
+                    return;
+                  }
+                  runLocked(() => {
+                    audioEngine.unlockAudio();
+                    if (theaterStep === 'closing_ovation') {
+                      finishAndReturnToReunion();
+                    } else {
+                      advanceTheaterStep();
+                    }
+                  }, 220);
+                }}
+                className="relative flex-1 min-h-0 flex flex-col justify-between overflow-hidden bg-black cursor-pointer"
+              >
                 {/* Uploaded Comedy Club Stage Backdrop */}
                 <div className="absolute inset-0 z-0">
                   <img
@@ -1286,28 +1290,33 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
 
                             <button
                               type="button"
-                              onClick={() => runLocked(() => finishAndReturnToReunion(), 800)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                runLocked(() => finishAndReturnToReunion(), 220);
+                              }}
                               className="min-h-[32px] px-3.5 py-1 rounded-lg bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-white font-display font-black text-[11px] sm:text-xs flex items-center gap-1 shadow-lg whitespace-nowrap"
                             >
-                              <Check className="w-3.5 h-3.5" />
-                              <span>
-                                {onAfterComplete
-                                  ? 'Reunion Ending & Credits'
-                                  : 'Finish Comedy Stage'}
-                              </span>
+                              <span>Next</span>
+                              <ChevronRight className="w-3.5 h-3.5" />
                             </button>
                           </>
                         ) : (
                           <button
                             type="button"
-                            onClick={() => runLocked(() => advanceTheaterStep())}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              runLocked(() => {
+                                audioEngine.unlockAudio();
+                                advanceTheaterStep();
+                              }, 220);
+                            }}
                             className={`min-h-[32px] px-3.5 py-1 rounded-lg font-display font-black text-[11px] sm:text-xs flex items-center gap-1 whitespace-nowrap transition-colors ${
                               isComedyStepStalled
                                 ? 'bg-emerald-400 hover:bg-emerald-300 text-[#09120c] ring-2 ring-emerald-200/70'
                                 : 'bg-amber-500 hover:bg-amber-400 text-[#120804]'
                             }`}
                           >
-                            <span>{isComedyStepStalled ? 'Force Next' : 'Next Beat'}</span>
+                            <span>Next</span>
                             <ChevronRight className="w-3.5 h-3.5" />
                           </button>
                         )}

@@ -136,7 +136,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
   const [theaterStep, setTheaterStep] = useState<TheaterStep>('lobby');
   const [turnIndex, setTurnIndex] = useState(0);
   const [activeReactionIdx, setActiveReactionIdx] = useState<number | null>(null);
-  const autoAdvance = true;
+  const autoAdvance = false;
   const [isStageLineDelivering, setIsStageLineDelivering] = useState(false);
   const [archiveEntries, setArchiveEntries] = useState<PoetryArchiveEntry[]>(() =>
     loadPoetsArchive()
@@ -338,7 +338,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     setActiveTab(initialTab);
     setArchiveEntries(loadPoetsArchive());
     setSelectedBackdrop(matchedStoryPoem.backdropAngle);
-    autoAdvanceRef.current = true;
+    autoAdvanceRef.current = false;
     if (initialTab === 'stage' || autoStartTheater) {
       setActivePoemId(matchedStoryPoem.id);
       markPoemAsUsed(matchedStoryPoem);
@@ -699,7 +699,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     clearScheduledAdvance();
     prefetchPoemLookahead(poem, theaterStep, turnIndex);
 
-    const scheduleStepAdvance = (_spokenText: string, unmutedDelayMs: number, alwaysAdvance = true) => {
+    const scheduleStepAdvance = (_spokenText: string, unmutedDelayMs: number, alwaysAdvance = false) => {
       if (!alwaysAdvance && !autoAdvanceRef.current) return;
       clearScheduledAdvance();
       const delayMs = Math.max(260, Math.min(1200, unmutedDelayMs));
@@ -720,7 +720,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          // Always automatically hand off from Narrator intro to the poet's performance after clean post-speech pause
+          // Always automatically hand off from Narrator intro to the poet's first line on stage
           scheduleStepAdvance(poem.hostAnnouncement, UNIFIED_POST_SPEECH_PAUSE_MS, true);
         },
       });
@@ -751,8 +751,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          // Seamlessly flow from poet intro directly into stanza 1
-          scheduleStepAdvance(poem.poetIntroLine, 280, true);
+          // Pause indefinitely after displaying Line 1 and wait for player click/tap or Next button
         },
       });
     } else if (theaterStep === 'performing' && turn) {
@@ -773,9 +772,8 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          // Automatic poetry lounge finger-snap chorus after each stanza, then auto-advance seamlessly
+          // Play lounge finger-snaps, then wait indefinitely for player click/tap or Next button
           audioEngine.playPoetrySnapChorus(turn.crowdCue ? 0.95 : 0.65);
-          scheduleStepAdvance(fullTurnSpeech, turn.crowdCue ? 780 : 520, true);
         },
       });
     } else if (theaterStep === 'reaction_cutaway' && reaction) {
@@ -794,7 +792,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          scheduleStepAdvance(reaction.reactionLine, 500, true);
+          // Pause indefinitely and wait for player click/tap or Next button
         },
       });
     } else if (theaterStep === 'closing_beat') {
@@ -811,19 +809,9 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          // Automatic closing finger-snaps + warm audience applause SFX, then auto-advance to next scene/comedy set
+          // Play closing finger-snaps + applause, then wait for player to click Next / tap to resume storyline
           audioEngine.playPoetrySnapChorus(1.0);
           audioEngine.playCrowdApplause(0.95, 1.35);
-          if (onAfterCompleteRef.current && !completedCallbackLockRef.current) {
-            clearScheduledAdvance();
-            timerRef.current = window.setTimeout(() => {
-              timerRef.current = null;
-              if (completedCallbackLockRef.current) return;
-              completedCallbackLockRef.current = true;
-              stopPoetAudio();
-              onAfterCompleteRef.current?.(poem.title);
-            }, 1400);
-          }
         },
       });
     }
@@ -1068,8 +1056,30 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
             </div>
 
             {theaterStep !== 'lobby' && (
-              /* ---------- Active 11-Step Theater Stage (Always Auto-Playing, Zero Manual Play Gate) ---------- */
-              <div className="relative z-10 flex-1 flex flex-col justify-between p-2 sm:p-4 max-w-6xl mx-auto w-full min-h-0 overflow-hidden">
+              /* ---------- Active 11-Step Theater Stage (Auto-Starts After Narrator, Click/Tap or Next to Advance) ---------- */
+              <div
+                onClick={(e) => {
+                  if ((e.target as HTMLElement)?.closest('button, a, input, select, textarea')) {
+                    return;
+                  }
+                  runLocked(() => {
+                    audioEngine.unlockAudio();
+                    if (theaterStep === 'closing_beat') {
+                      if (completedCallbackLockRef.current) return;
+                      completedCallbackLockRef.current = true;
+                      stopPoetAudio();
+                      if (onAfterComplete) {
+                        onAfterComplete(activePoem.title);
+                      } else {
+                        onClose();
+                      }
+                    } else {
+                      advanceTheaterStep();
+                    }
+                  }, 220);
+                }}
+                className="relative z-10 flex-1 flex flex-col justify-between p-2 sm:p-4 max-w-6xl mx-auto w-full min-h-0 overflow-hidden cursor-pointer"
+              >
                 {/* Stage Status Strip (Compact single-bar control) */}
                 <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[#0a060f]/82 backdrop-blur-md border border-white/10 rounded-xl px-3 py-1.5">
                   <div className="text-[11px] sm:text-xs font-semibold text-amber-200 truncate">
@@ -1436,41 +1446,42 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              if (completedCallbackLockRef.current) return;
-                              completedCallbackLockRef.current = true;
-                              stopPoetAudio();
-                              if (onAfterComplete) {
-                                onAfterComplete(activePoem.title);
-                              } else {
-                                onClose();
-                              }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              runLocked(() => {
+                                if (completedCallbackLockRef.current) return;
+                                completedCallbackLockRef.current = true;
+                                stopPoetAudio();
+                                if (onAfterComplete) {
+                                  onAfterComplete(activePoem.title);
+                                } else {
+                                  onClose();
+                                }
+                              }, 220);
                             }}
                             className="min-h-[32px] px-3.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#120904] font-display font-black text-[11px] sm:text-xs flex items-center gap-1 whitespace-nowrap"
                           >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>
-                              {onAfterComplete
-                                ? episodeContext &&
-                                  (episodeContext.isReunionEpisode ||
-                                    episodeContext.episodeInSeason === 12)
-                                  ? 'Next: Dezi & Letta Stage'
-                                  : 'Continue Episode'
-                                : 'Finish Stage'}
-                            </span>
+                            <span>Next</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
                           </button>
                         </>
                       ) : (
                         <button
                           type="button"
-                          onClick={() => runLocked(() => advanceTheaterStep())}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            runLocked(() => {
+                              audioEngine.unlockAudio();
+                              advanceTheaterStep();
+                            }, 220);
+                          }}
                           className={`min-h-[32px] px-3.5 py-1 rounded-lg font-display font-black text-[11px] sm:text-xs flex items-center gap-1 whitespace-nowrap transition-colors ${
                             isPoetStepStalled
                               ? 'bg-emerald-400 hover:bg-emerald-300 text-[#09120c] ring-2 ring-emerald-200/70'
                               : 'bg-amber-500 hover:bg-amber-400 text-[#120904]'
                           }`}
                         >
-                          <span>{isPoetStepStalled ? 'Force Continue' : 'Continue Stage'}</span>
+                          <span>Next</span>
                           <ChevronRight className="w-3.5 h-3.5" />
                         </button>
                       )}
