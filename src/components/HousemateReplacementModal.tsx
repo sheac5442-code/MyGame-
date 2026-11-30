@@ -315,10 +315,10 @@ export const HousemateReplacementModal: React.FC<
   const finalizedRef = useRef<boolean>(false);
   const { runLocked } = useActionLock(350);
 
-  // 10-second soft-lock watchdog on mid-season replacement entrance beats
+  // Replacement entrance beats are player-paced; keep watchdog disabled to avoid false Force Next alarms while reading
   const { stalled: isReplacementBeatStalled } = useStageWatchdog(
     `${step}:${beatIdx}`,
-    step === 'dramatic_entrance' && beatIdx < entranceBeats.length - 1,
+    false,
     10000
   );
 
@@ -708,22 +708,6 @@ export const HousemateReplacementModal: React.FC<
                         ))}
                       </select>
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                        Voice Identity
-                      </label>
-                      <select
-                        value={voiceId}
-                        onChange={(e) => setVoiceId(e.target.value)}
-                        className="w-full min-h-[40px] bg-[#0e0a16] border border-white/15 rounded-xl px-3 text-xs text-white"
-                      >
-                        {Object.values(VOICE_PROFILES).map((vp) => (
-                          <option key={vp.id} value={vp.id}>
-                            {vp.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
                   </div>
 
                   <div>
@@ -809,9 +793,7 @@ export const HousemateReplacementModal: React.FC<
                         stageSlot="solo"
                         activeSpeakerSlot="solo"
                         isFocusSpeaker={true}
-                        isActivelySpeakingAudio={
-                          speakingSpeakerId === replacementMember.id
-                        }
+                        isActivelySpeakingAudio={false}
                         emotion={currentBeat.emotion}
                         gesture={currentBeat.gesture}
                         seasonNumber={trigger.seasonNumber}
@@ -841,7 +823,7 @@ export const HousemateReplacementModal: React.FC<
                                   beatSpeaker === cid ? slot : 'center'
                                 }
                                 isFocusSpeaker={beatSpeaker === cid}
-                                isActivelySpeakingAudio={normSpeaker === cid}
+                                isActivelySpeakingAudio={false}
                                 emotion={
                                   beatSpeaker === cid
                                     ? currentBeat.emotion

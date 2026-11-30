@@ -1,5 +1,4 @@
 import { useRef } from 'react';
-import { audioEngine } from '../services/audioAndVoice';
 
 /**
  * Unified post-line pause duration (350ms natural beat) after a line's reading timer finishes.
@@ -36,7 +35,6 @@ export function scheduleUnifiedPostSpeechAdvance(
   timerRef.current = window.setTimeout(() => {
     timerRef.current = null;
     if (!canStillAdvance()) return;
-    if (audioEngine.isCurrentlySpeaking()) return;
     advanceFn();
   }, safePauseMs);
 }

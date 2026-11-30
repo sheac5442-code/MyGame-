@@ -1,8 +1,8 @@
 import { REBOOT_EPISODES_BY_SEASON } from './rebootEpisodes';
 import { EpisodeBlueprint, SeasonMeta, VenueId } from '../types/game';
-import imgGrandFoyerB2B from '../assets/images/grand_foyer_b2b_1795614892389.webp';
-import imgVipLoungeB2B from '../assets/images/vip_lounge_b2b_clean_1795614919260.webp';
-import imgGlamBedroomB2B from '../assets/images/glam_bedroom_b2b_1795614896901.webp';
+const imgGrandFoyerB2B = '/images/backgrounds/grand_foyer_b2b_1795614892389.webp';
+const imgVipLoungeB2B = '/images/backgrounds/vip_lounge_b2b_clean_1795614919260.webp';
+const imgGlamBedroomB2B = '/images/backgrounds/glam_bedroom_b2b_1795614896901.webp';
 
 interface SeasonHeaderSeed {
   seasonNumber: number;
@@ -33,7 +33,7 @@ const GEN1_HEADERS: SeasonHeaderSeed[] = [
       'Miami closer Brielle enters days after tearing Brickell Prime’s 20% poaching bounty in half, helping Keisha save her Philly gym and guiding the cast Co-Op—until a 2005 West End deed and missing key fob #M-09 ignite rooftop chaos.',
     locationTheme: 'Mansion Suites & Historic West End · Season 2',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_rooftop_restaurant.webp',
+    coverUrl: '/images/backgrounds/env_rooftop_restaurant.webp',
   },
   {
     seasonNumber: 3,
@@ -63,7 +63,7 @@ const GEN1_HEADERS: SeasonHeaderSeed[] = [
       'Nyx traces a 1996 satin-jacket messenger back to Aunt Denise and Uncle Darnell, proving two founding deeds sit beneath one roof as injunction battles and Detroit warehouse audits reshape the inner circle.',
     locationTheme: 'The Annex Lot & Executive Mansion · Season 5',
     primaryVenueId: VenueId.NEIGHBORHOOD_STREET,
-    coverUrl: '/assets/bgm3d/env_kitchen.webp',
+    coverUrl: '/images/backgrounds/env_kitchen.webp',
   },
   {
     seasonNumber: 6,
@@ -73,7 +73,7 @@ const GEN1_HEADERS: SeasonHeaderSeed[] = [
       'Atlantic Commercial Mezzanine freezes accounts across five states simultaneously, padlocking community murals and forcing the cast onto open yachts and midnight clubs to reclaim liquidity debt-free.',
     locationTheme: 'Broad Street & Open Water · Season 6',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_international_yacht.webp',
+    coverUrl: '/images/backgrounds/env_international_yacht.webp',
   },
   {
     seasonNumber: 7,
@@ -83,7 +83,7 @@ const GEN1_HEADERS: SeasonHeaderSeed[] = [
       'A surprise $1.84 Million 1995 Founding Tax Assessment drops across the foyer carpet, uniting Carmen, Jayda, Saige, Nylah NyNy, Roxy, Nyx, Keisha, and Tyshea through sisterhood and hustle to lock an ironclad ownership charter and pass the C-suite torch cleanly to Generation Two.',
     locationTheme: 'Grand Mansion & Reunion Arena · Season 7 Gen 1 Finale',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_reunion_stage.webp',
+    coverUrl: '/images/backgrounds/env_reunion_stage.webp',
   },
 ];
 

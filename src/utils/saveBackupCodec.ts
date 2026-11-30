@@ -15,6 +15,7 @@ export interface SaveBackupPayload {
   hasCastingPass: boolean;
   hasFranchisePass: boolean;
   hasVipPass?: boolean;
+  hasBehindTheScenes?: boolean;
   adFreeUnlocked?: boolean;
   cash: number;
   shadeTokens?: number;
@@ -27,7 +28,22 @@ export interface SaveBackupPayload {
   lockedNewGirlSeasons: Record<number, boolean>;
   seasonNewGirlEntrancePlayed: Record<number, boolean>;
   eliminatedCastIds: CharacterId[];
+  playerChoices?: Record<string, 'A' | 'B' | 'C' | 'D'>;
+  relationshipsSummary?: Record<
+    string,
+    {
+      friendship: number;
+      rivalry: number;
+      trust: number;
+      respect: number;
+      inAlliance: boolean;
+      eliminated: boolean;
+      activeOutfitId?: string;
+    }
+  >;
 }
+
+const DEFAULT_FREE_EPISODE_IDS: number[] = Array.from({ length: 24 }, (_, idx) => idx + 1);
 
 const SAVE_PREFIX = 'BGM1';
 
@@ -102,6 +118,7 @@ export function encodeSaveCode(payload: Omit<SaveBackupPayload, 'v' | 'exportedA
     hasCastingPass: Boolean(payload.hasCastingPass),
     hasFranchisePass: Boolean(payload.hasFranchisePass),
     hasVipPass: Boolean(payload.hasVipPass),
+    hasBehindTheScenes: Boolean(payload.hasBehindTheScenes),
     adFreeUnlocked: Boolean(payload.adFreeUnlocked || payload.hasVipPass || payload.hasFranchisePass),
     cash: sanitizeCurrency(payload.cash, 0),
     shadeTokens: sanitizeCurrency(payload.shadeTokens, 0),
@@ -118,6 +135,8 @@ export function encodeSaveCode(payload: Omit<SaveBackupPayload, 'v' | 'exportedA
     eliminatedCastIds: Array.from(
       new Set((payload.eliminatedCastIds || []).filter((id) => typeof id === 'string'))
     ) as CharacterId[],
+    playerChoices: payload.playerChoices || undefined,
+    relationshipsSummary: payload.relationshipsSummary || undefined,
   };
 
   const json = JSON.stringify(fullPayload);
@@ -245,19 +264,19 @@ export function decodeAndValidateSaveCode(
       purchasedEpisodes: Array.isArray(parsed.purchasedEpisodes)
         ? Array.from(
             new Set([
-              1,
-              2,
+              ...DEFAULT_FREE_EPISODE_IDS,
               ...parsed.purchasedEpisodes.filter(
                 (n): n is number =>
                   typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= 300
               ),
             ])
           )
-        : [1, 2],
+        : [...DEFAULT_FREE_EPISODE_IDS],
       hasSeasonPass: Boolean(parsed.hasSeasonPass),
       hasCastingPass: Boolean(parsed.hasCastingPass),
       hasFranchisePass: Boolean(parsed.hasFranchisePass),
       hasVipPass: Boolean(parsed.hasVipPass),
+      hasBehindTheScenes: Boolean(parsed.hasBehindTheScenes),
       adFreeUnlocked: Boolean(
         parsed.adFreeUnlocked || parsed.hasVipPass || parsed.hasFranchisePass
       ),
@@ -298,6 +317,42 @@ export function decodeAndValidateSaveCode(
             new Set(parsed.eliminatedCastIds.filter((id): id is string => typeof id === 'string'))
           ) as CharacterId[])
         : [],
+      playerChoices:
+        parsed.playerChoices && typeof parsed.playerChoices === 'object'
+          ? Object.fromEntries(
+              Object.entries(parsed.playerChoices).filter(
+                ([k, v]) => typeof k === 'string' && (v === 'A' || v === 'B' || v === 'C' || v === 'D')
+              )
+            ) as Record<string, 'A' | 'B' | 'C' | 'D'>
+          : undefined,
+      relationshipsSummary:
+        parsed.relationshipsSummary && typeof parsed.relationshipsSummary === 'object'
+          ? (Object.fromEntries(
+              Object.entries(parsed.relationshipsSummary)
+                .filter(([, v]) => Boolean(v && typeof v === 'object'))
+                .map(([k, v]) => {
+                  const rec = v as Record<string, unknown>;
+                  const clampStat = (n: unknown, def: number) =>
+                    typeof n === 'number' && Number.isFinite(n)
+                      ? Math.min(100, Math.max(0, Math.round(n)))
+                      : def;
+                  return [
+                    k,
+                    {
+                      friendship: clampStat(rec.friendship, 50),
+                      rivalry: clampStat(rec.rivalry, 25),
+                      trust: clampStat(rec.trust, 50),
+                      respect: clampStat(rec.respect, 55),
+                      inAlliance: Boolean(rec.inAlliance),
+                      eliminated: Boolean(rec.eliminated),
+                      ...(typeof rec.activeOutfitId === 'string'
+                        ? { activeOutfitId: rec.activeOutfitId }
+                        : {}),
+                    },
+                  ];
+                })
+            ) as SaveBackupPayload['relationshipsSummary'])
+          : undefined,
     };
 
     return { ok: true, data: validated };

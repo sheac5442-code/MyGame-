@@ -167,6 +167,7 @@ import {
   saveSocialNetworkState,
 } from './services/socialNetworkEngine';
 import {
+  buildInitialMansionTeaState,
   getUnreadMansionTeaCount,
   loadMansionTeaState,
   MansionTeaBanner,
@@ -1069,6 +1070,12 @@ function loadInitialGameSnapshot(): HydratedGameSnapshot {
       if (!hasLegacyMedia) {
         snapshot.socialPosts = parsed!.socialPosts.map((p: SocialPost) => ({
           ...p,
+          mediaUrl: p.mediaUrl
+            ? p.mediaUrl
+                .replace('/assets/bgm3d/char_', '/images/characters/char_')
+                .replace('/assets/bgm3d/', '/images/backgrounds/')
+                .replace('/assets/aistudio/', '/images/gallery/')
+            : p.mediaUrl,
           authorAvatar: sanitizeCharacterPortraitUrl(
             p.authorId,
             p.authorAvatar,
@@ -1663,70 +1670,72 @@ export default function App() {
       open: false,
     }));
 
-    // Post-episode cutscene finished/skipped -> advance cleanly to the NEXT episode without resetting the completed one
-    if (returnPlan?.triggerContext === 'post_episode' && returnPlan.completedEpisode) {
-      const finishedEp = returnPlan.completedEpisode;
-      const currentReel = allReelsRef.current[activeReelIndexRef.current];
-      if (currentReel && currentReel.episode?.id === finishedEp.id) {
-        handleAdvanceToNextReelRef.current(finishedEp);
-        const targetReelAfterAdvance = allReelsRef.current[activeReelIndexRef.current];
-        if (targetReelAfterAdvance && !showHomeScreen) {
-          audioEngine.fadeInBeat(VENUES[targetReelAfterAdvance.venueId]?.bpm ?? 92, 480);
-        }
-        return;
-      }
-    }
-
-    // Pre-episode / manual theater return -> preserve top-level beatIndex & crossfade ambience smoothly back in
+    // Pre-episode / post-episode / manual theater return -> preserve top-level beatIndex (already advanced onto summary for post-episode cutscenes) & crossfade ambience smoothly back in
     const currentReel = allReelsRef.current[activeReelIndexRef.current];
     if (currentReel && !showHomeScreen) {
       audioEngine.fadeInBeat(VENUES[currentReel.venueId]?.bpm ?? 92, 480);
     }
   }, [showHomeScreen, storyProgression]);
 
-  const handleSelectCutscene3Choice = useCallback((option: CutsceneChoiceOption) => {
-    const impact = option.impact;
-    setRelationships((prev) => {
-      const next = { ...prev };
-      const clamp = (v: number) => Math.max(0, Math.min(100, v));
-      const applyDeltas = (
-        map: Partial<Record<CharacterId, number>>,
-        field: 'friendship' | 'rivalry' | 'trust' | 'respect'
-      ) => {
-        Object.entries(map).forEach(([cid, delta]) => {
-          const existing = next[cid as CharacterId];
-          if (!existing || typeof delta !== 'number') return;
-          next[cid as CharacterId] = {
-            ...existing,
-            [field]: clamp((existing[field] ?? 50) + delta),
-          };
-        });
-      };
-      applyDeltas(impact.friendshipDeltas, 'friendship');
-      applyDeltas(impact.rivalryDeltas, 'rivalry');
-      applyDeltas(impact.trustDeltas, 'trust');
-      applyDeltas(impact.respectDeltas, 'respect');
-      return next;
-    });
+  const handleSelectCutscene3Choice = useCallback(
+    (
+      option: CutsceneChoiceOption,
+      cutsceneMeta?: { id: CutsceneId; code?: string; title?: string }
+    ) => {
+      const impact = option.impact;
+      const targetCutsceneKey: string = cutsceneMeta?.id || 'cutscene_03';
+      const logLabel = (cutsceneMeta?.code || cutsceneMeta?.title || 'CUTSCENE 03').toUpperCase();
+      setRelationships((prev) => {
+        const next = { ...prev };
+        const clamp = (v: number) => Math.max(0, Math.min(100, v));
+        const applyDeltas = (
+          map: Partial<Record<CharacterId, number>>,
+          field: 'friendship' | 'rivalry' | 'trust' | 'respect'
+        ) => {
+          Object.entries(map).forEach(([cid, delta]) => {
+            const existing = next[cid as CharacterId];
+            if (!existing || typeof delta !== 'number') return;
+            next[cid as CharacterId] = {
+              ...existing,
+              [field]: clamp((existing[field] ?? 50) + delta),
+            };
+          });
+        };
+        applyDeltas(impact.friendshipDeltas, 'friendship');
+        applyDeltas(impact.rivalryDeltas, 'rivalry');
+        applyDeltas(impact.trustDeltas, 'trust');
+        applyDeltas(impact.respectDeltas, 'respect');
+        return next;
+      });
 
-    setPopularityMeter((p) => Math.max(0, Math.min(100, p + impact.reputationDelta)));
-    setInfluenceMeter((inf) => Math.max(0, Math.min(100, inf + impact.influenceDelta)));
-    setDramaMeter((d) => Math.max(0, Math.min(100, d + impact.dramaDelta)));
-    setMemoryLog((prev) => [`CUTSCENE 03: ${impact.memorySummary}`, ...prev.slice(0, 29)]);
+      setPopularityMeter((p) => Math.max(0, Math.min(100, p + impact.reputationDelta)));
+      setInfluenceMeter((inf) => Math.max(0, Math.min(100, inf + impact.influenceDelta)));
+      setDramaMeter((d) => Math.max(0, Math.min(100, d + impact.dramaDelta)));
+      setMemoryLog((prev) => [`${logLabel}: ${impact.memorySummary}`, ...prev.slice(0, 29)]);
 
-    setCutsceneProgress((prev) => {
-      const next: CinematicCutsceneProgress = {
-        ...prev,
-        cutscene3Choice: option.id,
-        carmenRelationshipScore: Math.max(
-          0,
-          Math.min(100, prev.carmenRelationshipScore + impact.carmenRelationshipDelta)
-        ),
-      };
-      saveCinematicCutsceneProgress(next);
-      return next;
-    });
-  }, []);
+      setCutsceneProgress((prev) => {
+        const isPrimaryCutsceneChoice =
+          !cutsceneMeta?.id ||
+          targetCutsceneKey.includes('03') ||
+          !prev.cutscene3Choice;
+        const next: CinematicCutsceneProgress = {
+          ...prev,
+          cutscene3Choice: isPrimaryCutsceneChoice ? option.id : prev.cutscene3Choice,
+          cutsceneChoicesById: {
+            ...(prev.cutsceneChoicesById || {}),
+            [targetCutsceneKey]: option.id,
+          },
+          carmenRelationshipScore: Math.max(
+            0,
+            Math.min(100, prev.carmenRelationshipScore + impact.carmenRelationshipDelta)
+          ),
+        };
+        saveCinematicCutsceneProgress(next);
+        return next;
+      });
+    },
+    []
+  );
 
   // Max unlocked episode watermark for Baddies After Dark delivery
   const maxUnlockedEpisodeForComms = useMemo(() => {
@@ -1988,21 +1997,13 @@ export default function App() {
     };
   }, [applyVerifiedStripePurchase, stripeEntitlements.claimedSessionIds]);
 
-  // Persisted Independent Audio Preferences (Character Voices vs Music & SFX)
+  // Persisted Audio Preferences (Music & SFX)
   const [initialAudioPrefs] = useState(() => {
     try {
       const raw = localStorage.getItem('bgm_audio_prefs_v1');
       if (raw) {
         const p = JSON.parse(raw);
-        const parsedVoicesEnabled =
-          typeof p.voicesEnabled === 'boolean' ? p.voicesEnabled : true;
-        const parsedVoiceVol =
-          typeof p.voiceVolumeVal === 'number' && Number.isFinite(p.voiceVolumeVal)
-            ? Math.max(0, Math.min(1.25, p.voiceVolumeVal))
-            : 1.0;
         return {
-          voicesEnabled: parsedVoicesEnabled,
-          voiceVolumeVal: parsedVoicesEnabled && parsedVoiceVol <= 0.05 ? 1.0 : parsedVoiceVol,
           musicSfxEnabled: typeof p.musicSfxEnabled === 'boolean' ? p.musicSfxEnabled : true,
           sfxVolumeVal:
             typeof p.sfxVolumeVal === 'number' && Number.isFinite(p.sfxVolumeVal)
@@ -2018,15 +2019,11 @@ export default function App() {
       // ignore storage errors
     }
     return {
-      voicesEnabled: true,
-      voiceVolumeVal: 1.0,
       musicSfxEnabled: true,
       sfxVolumeVal: 0.85,
       bgmVolumeVal: 0.12,
     };
   });
-  const [voicesEnabled, setVoicesEnabled] = useState<boolean>(initialAudioPrefs.voicesEnabled);
-  const [voiceVolumeVal, setVoiceVolumeVal] = useState<number>(initialAudioPrefs.voiceVolumeVal);
   const [musicSfxEnabled, setMusicSfxEnabled] = useState<boolean>(initialAudioPrefs.musicSfxEnabled);
   const [sfxVolumeVal, setSfxVolumeVal] = useState<number>(initialAudioPrefs.sfxVolumeVal);
   const [bgmVolumeVal, setBgmVolumeVal] = useState<number>(initialAudioPrefs.bgmVolumeVal);
@@ -2324,11 +2321,10 @@ export default function App() {
     setMusicMuted(nextMuted);
   }, []);
 
-  // Sync independent Character Voices (TTS) & Music/SFX levels with audioEngine and persist
+  // Sync Music/SFX levels with audioEngine and persist
   useEffect(() => {
     audioEngine.updateSettings({
       isMuted,
-      voiceVolume: voicesEnabled ? voiceVolumeVal : 0,
       musicVolume: musicSfxEnabled ? bgmVolumeVal : 0,
       sfxVolume: musicSfxEnabled ? sfxVolumeVal : 0,
     });
@@ -2336,8 +2332,6 @@ export default function App() {
       localStorage.setItem(
         'bgm_audio_prefs_v1',
         JSON.stringify({
-          voicesEnabled,
-          voiceVolumeVal,
           musicSfxEnabled,
           bgmVolumeVal,
           sfxVolumeVal,
@@ -2346,11 +2340,11 @@ export default function App() {
     } catch {
       // ignore storage quota errors
     }
-  }, [isMuted, voicesEnabled, voiceVolumeVal, musicSfxEnabled, bgmVolumeVal, sfxVolumeVal]);
+  }, [isMuted, musicSfxEnabled, bgmVolumeVal, sfxVolumeVal]);
 
   const [mouthLevel, setMouthLevel] = useState(0);
   const [mouthViseme, setMouthViseme] = useState<MouthViseme>('rest');
-  const [speakingSpeakerId, setSpeakingSpeakerId] = useState<CharacterId | null>(null);
+  const speakingSpeakerId: CharacterId | null = null;
   const [liveReactionOverride, setLiveReactionOverride] = useState<{
     speakerId: CharacterId;
     text: string;
@@ -2956,19 +2950,13 @@ export default function App() {
     shouldPersistLocalProgress,
   ]);
 
-  // Only update React state when activeSpeakerId changes (AnimatedCastCharacter reads 60fps mouth visemes directly via ref!)
-  useEffect(() => {
-    return audioEngine.subscribeMouthLevel((_lvl, _viseme, speaker) => {
-      setSpeakingSpeakerId((prev) => (prev === speaker ? prev : speaker));
-    });
-  }, []);
-
-  // Unlock Web Audio API SFX & Background Music Engines cleanly on the player's very first tap/click
+  // Pre-warm Web Audio API SFX & Cutscene AudioContext immediately on the very first tap
+  // so Beat 0 has zero cold-start lag, while keeping background music gated until legal acceptance.
   const handleUnlockAudio = useCallback(() => {
-    if (needsLegalGate) return;
     const running = audioEngine.unlockAudio();
-    backgroundMusicEngine.unlock();
     cutsceneMusicEngine.unlock();
+    if (needsLegalGate) return;
+    backgroundMusicEngine.unlock();
     if (running) {
       setAudioUnlocked(true);
     }
@@ -3018,14 +3006,14 @@ export default function App() {
 
   useEffect(() => {
     return audioEngine.onAudioUnlocked((running) => {
-      if (running) {
+      if (running && !needsLegalGate) {
         setAudioUnlocked(true);
       }
     });
-  }, []);
+  }, [needsLegalGate]);
 
   useEffect(() => {
-    if (audioUnlocked || needsLegalGate) return;
+    if (audioUnlocked && !needsLegalGate) return;
     const silentUnlock = () => handleUnlockAudio();
     window.addEventListener('pointerdown', silentUnlock, { passive: true });
     window.addEventListener('touchstart', silentUnlock, { passive: true });
@@ -3152,6 +3140,7 @@ export default function App() {
 
           // Rolling over from Episode 12 into Episode 1 of the next Season (and next Generation at S8 / S15 / S21)
         if (nextEp.season !== activeSeasonRef.current) {
+          const queuedElim = pendingEpisodeEliminationRef.current;
           pendingEpisodeEliminationRef.current = null;
           programmaticScrollUntilRef.current = Date.now() + 1100;
           audioEngine.stopSpeech();
@@ -3165,6 +3154,10 @@ export default function App() {
             lastPlayedEpisodeId: nextEp.id,
           }));
           audioEngine.setVenueBpm(VENUES[nextEp.venueId]?.bpm ?? 92);
+
+          if (queuedElim) {
+            setPendingReplacement(queuedElim);
+          }
 
           // Skip duplicate selection screen if a New Girl is already selected/locked for the new season!
           if (!hasLockedNewGirlForSeason(nextEp.season)) {
@@ -3247,6 +3240,15 @@ export default function App() {
       const activePos = ALL_SEASON_NUMBERS.indexOf(activeSeasonRef.current);
       if (activePos >= 0 && activePos < ALL_SEASON_NUMBERS.length - 1) {
         const nextSeason = ALL_SEASON_NUMBERS[activePos + 1];
+        const firstEpOfNextSeason = getEpisodesBySeason(nextSeason)[0];
+        if (firstEpOfNextSeason && !checkEpisodeUnlockedLive(firstEpOfNextSeason.id)) {
+          audioEngine.stopSpeech();
+          setNetworkNotice(
+            'First 2 Seasons (Seasons 1 & 2) are free! Unlock the Full Game ($9.99) to access Seasons 3–25.'
+          );
+          setShowStripeStore(true);
+          return;
+        }
         programmaticScrollUntilRef.current = Date.now() + 1100;
         audioEngine.stopSpeech();
         setActiveSeason(nextSeason);
@@ -3277,6 +3279,7 @@ export default function App() {
       }
     },
     [
+      checkEpisodeUnlockedLive,
       getSavedNewGirlForSeason,
       hasLockedNewGirlForSeason,
       scrollToReel,
@@ -3345,18 +3348,17 @@ export default function App() {
     );
   }, []);
 
-  // Speak a single contextual reaction for a character
+  // Display a single contextual reaction card for a character (text-timed, zero TTS dependency)
   const triggerCharacterSituatedVoice = useCallback(
     (charId: CharacterId, situation: ReactiveSituation, contextLabel: string) => {
       if (isFeedObscuredRef.current || showHomeScreenRef.current) return;
       handleUnlockAudio();
       const member = CAST_ROSTER[charId];
+      if (!member) return;
       const rel = relationships[charId];
-      const vp =
-        VOICE_PROFILES[rel?.voiceProfileId] || VOICE_PROFILES[member.voiceProfileId];
       const line = pickContextualCharacterLine(
         charId,
-        rel?.personalityId || member.personalityId,
+        rel?.personalityId || member.personalityId || 'the_boss',
         situation
       );
 
@@ -3370,26 +3372,13 @@ export default function App() {
         contextLabel,
       });
 
-      // Failsafe clear timer so liveReactionOverride can NEVER remain stuck if speech is interrupted
+      soundEngine.playDialogueAdvance();
+
+      const words = line.trim().split(/\s+/).filter(Boolean).length;
+      const displayDurationMs = Math.max(4200, Math.min(8500, 2600 + words * 320));
       reactionClearTimerRef.current = window.setTimeout(() => {
         setLiveReactionOverride(null);
-      }, 9500);
-
-      audioEngine.speakCharacterLine({
-        speakerId: charId,
-        text: line,
-        voiceProfile: vp,
-        voiceDirection: contextLabel,
-        ownerKey: 'app_live_reaction',
-        onEnd: () => {
-          if (reactionClearTimerRef.current !== null) {
-            window.clearTimeout(reactionClearTimerRef.current);
-          }
-          reactionClearTimerRef.current = window.setTimeout(() => {
-            setLiveReactionOverride(null);
-          }, 1800);
-        },
-      });
+      }, displayDurationMs);
     },
     [handleUnlockAudio, relationships]
   );
@@ -3507,72 +3496,6 @@ export default function App() {
         },
       ];
 
-      let fallbackBadge: string | undefined;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        fallbackBadge = 'OFFLINE LOCAL BANTER';
-      } else {
-        const controller = new AbortController();
-        const timeoutId = window.setTimeout(() => controller.abort(), 5000);
-        try {
-          const resp = await fetch('/api/autonomous-banter', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              venueName,
-              memorySummary: `${CAST_ROSTER[speakerA]?.name || speakerA} just said: "${instantOpenerText}". ${
-                memoryLog[0] || `Season ${activeSeason} drama is heating up.`
-              }`,
-              speakerA: {
-                id: speakerA,
-                name: CAST_ROSTER[speakerA]?.name || speakerA,
-                personality:
-                  PERSONALITY_PROFILES[speakerAPersonalityId]?.title || 'Bold Reality Star',
-                slang:
-                  PERSONALITY_PROFILES[speakerAPersonalityId]?.slang || [],
-              },
-              speakerB: {
-                id: speakerB,
-                name: CAST_ROSTER[speakerB]?.name || speakerB,
-                personality:
-                  PERSONALITY_PROFILES[speakerBPersonalityId]?.title || 'Bold Reality Star',
-                slang:
-                  PERSONALITY_PROFILES[speakerBPersonalityId]?.slang || [],
-              },
-            }),
-          });
-          window.clearTimeout(timeoutId);
-
-          if (resp.ok) {
-            const data = (await resp.json()) as {
-              turns?: Array<{ speakerId: string; text: string }>;
-            };
-            if (Array.isArray(data.turns) && data.turns.length >= 2) {
-              followUps = data.turns.slice(-2).map((t, i) => ({
-                speakerId:
-                  t.speakerId === speakerB
-                    ? speakerB
-                    : t.speakerId === speakerA
-                      ? speakerA
-                      : i % 2 === 0
-                        ? speakerB
-                        : speakerA,
-                text: t.text,
-              }));
-            } else {
-              fallbackBadge = 'LOCAL BANTER FALLBACK';
-            }
-          } else if (resp.status === 429) {
-            fallbackBadge = 'AI LIMIT REACHED · LOCAL MODE';
-          } else {
-            fallbackBadge = 'OFFLINE LOCAL BANTER';
-          }
-        } catch {
-          window.clearTimeout(timeoutId);
-          fallbackBadge = 'OFFLINE LOCAL BANTER';
-        }
-      }
-
       if (isFeedObscuredRef.current || showHomeScreenRef.current) {
         return;
       }
@@ -3582,8 +3505,7 @@ export default function App() {
           buildQueuedTurn(
             turn.speakerId,
             turn.text,
-            idx === followUps.length - 1,
-            fallbackBadge
+            idx === followUps.length - 1
           )
         ),
         freestyleOwnerKey
@@ -3698,12 +3620,12 @@ export default function App() {
             visitReason: isOfficialReturn ? (visitEntry?.reason || 'Official Return') : cur.visitReason,
           };
 
-          if (delta.eliminated && !isWentHomeGraduation && episode.episodeInSeason === 12) {
+          if (delta.eliminated && !isWentHomeGraduation) {
             setEliminatedCastIds((prevIds) => (prevIds.includes(cid) ? prevIds : [...prevIds, cid]));
             pendingEpisodeEliminationRef.current = {
               seasonNumber: episode.season,
               eliminatedCharacterId: cid,
-              episodeInSeason: 12,
+              episodeInSeason: episode.episodeInSeason,
             };
           }
           if (isWentHomeGraduation || isOfficialReturn) {
@@ -5329,13 +5251,20 @@ export default function App() {
     setAuditionsModalState(null);
     setActiveHouseEntrance(null);
     setNewGirlAnnouncement(null);
+    claimedMissionsRef.current.clear();
+    pendingEpisodeEliminationRef.current = null;
+    setPendingReplacement(null);
     clearSeenCutscenes();
     setCutsceneProgress((prev) => {
       const resetProgress: CinematicCutsceneProgress = {
         ...prev,
         watchedIds: [],
+        cutscene3Choice: null,
+        cutsceneChoicesById: {},
+        carmenRelationshipScore: 65,
       };
       cutsceneProgressRef.current = resetProgress;
+      saveCinematicCutsceneProgress(resetProgress);
       return resetProgress;
     });
     storyProgression.resetAllProgression();
@@ -5352,7 +5281,26 @@ export default function App() {
       localStorage.removeItem('b2b_episode_progress_v1');
       localStorage.removeItem('b2b_story_progression_v2');
       localStorage.removeItem('bgm_badgirls_social_network_v1');
+      localStorage.removeItem('b2b_mansion_tea_phone_v1');
     } catch {}
+    const freshTea = buildInitialMansionTeaState();
+    mansionTeaStateRef.current = freshTea;
+    setMansionTeaState(freshTea);
+    setActiveMansionTeaBanner(null);
+    setActiveMansionTeaCall(null);
+    setShowMansionTeaPhone(false);
+    setSocialNetworkState(
+      loadAndSyncSocialNetworkState({
+        activeSeason: 1,
+        completedEpisodeIds: [],
+        lastPlayedEpisodeId: 1,
+        continuityDb: {
+          ...buildInitialContinuityDb(),
+          lastPlayedEpisodeId: 1,
+        },
+        fightHistory: [],
+      })
+    );
     setCash(0);
     setDramaMeter(0);
     setPopularityMeter(0);
@@ -5400,6 +5348,37 @@ export default function App() {
       setAdFreeUnlocked(
         Boolean(payload.adFreeUnlocked || payload.hasVipPass || payload.hasFranchisePass)
       );
+      if (payload.hasBehindTheScenes) {
+        setStripeEntitlements((prev) => ({
+          ...prev,
+          hasBehindTheScenes: true,
+          ownedProductIds: prev.ownedProductIds.includes('b2b_behind_the_scenes')
+            ? prev.ownedProductIds
+            : [...prev.ownedProductIds, 'b2b_behind_the_scenes'],
+        }));
+      }
+      if (payload.playerChoices && typeof payload.playerChoices === 'object') {
+        setPlayerChoices(payload.playerChoices);
+      }
+      if (payload.relationshipsSummary && typeof payload.relationshipsSummary === 'object') {
+        setRelationships((prev) => {
+          const next = { ...prev };
+          Object.entries(payload.relationshipsSummary!).forEach(([cid, summary]) => {
+            const existing = next[cid as CharacterId];
+            if (!existing || !summary) return;
+            next[cid as CharacterId] = {
+              ...existing,
+              friendship: summary.friendship,
+              rivalry: summary.rivalry,
+              trust: summary.trust,
+              respect: summary.respect,
+              inAlliance: summary.inAlliance,
+              eliminated: summary.eliminated,
+            };
+          });
+          return next;
+        });
+      }
       setCash(restoredCash);
       setShadeTokens(sanitizeCurrency(payload.shadeTokens, 5));
       setTeaTokens(sanitizeCurrency(payload.teaTokens, 5));
@@ -5455,6 +5434,16 @@ export default function App() {
   // Switch season and jump directly to a specific Episode Reel in the vertical feed
   const handleSelectActiveSeason = useCallback(
     (seasonNum: number) => {
+      const seasonEps = getEpisodesBySeason(seasonNum);
+      if (seasonEps[0] && !checkEpisodeUnlockedLive(seasonEps[0].id)) {
+        audioEngine.stopSpeech();
+        setNetworkNotice(
+          'First 2 Seasons (Seasons 1 & 2) are free! Unlock the Full Game ($9.99) to access Seasons 3–25.'
+        );
+        setShowStripeStore(true);
+        return;
+      }
+
       handleUnlockAudio();
       programmaticScrollUntilRef.current = Date.now() + 850;
       audioEngine.stopSpeech();
@@ -5469,7 +5458,6 @@ export default function App() {
         setFeedFilter(nextFilter);
       }
 
-      const seasonEps = getEpisodesBySeason(seasonNum);
       const firstUnwatched =
         seasonEps.find((e) => !completedEpisodesRef.current.includes(e.id)) ||
         seasonEps[0];
@@ -5516,6 +5504,7 @@ export default function App() {
     },
     [
       alignFeedToSavedReel,
+      checkEpisodeUnlockedLive,
       getSavedNewGirlForSeason,
       handleUnlockAudio,
       hasLockedNewGirlForSeason,
@@ -6127,7 +6116,15 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setActiveNewGirlModalSeason(activeSeason)}
+            onClick={() => {
+              const firstEp = activeSeasonEpisodes[0];
+              if (firstEp && !checkEpisodeUnlockedLive(firstEp.id)) {
+                audioEngine.stopSpeech();
+                setShowStripeStore(true);
+                return;
+              }
+              setActiveNewGirlModalSeason(activeSeason);
+            }}
             className="shrink-0 min-h-[44px] sm:min-h-[34px] flex items-center gap-1 px-2 py-1 rounded-md bg-gradient-to-r from-fuchsia-600 via-pink-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 text-white border border-pink-300/40 text-[10px] sm:text-[11px] font-extrabold transition-all whitespace-nowrap"
             title="Choose or View Season New Girl"
           >
@@ -6631,6 +6628,7 @@ export default function App() {
           onCreatePlayerPost={handleCreatePlayerPost}
           onReplayFight={(record, slowMo) => {
             setActiveCinematicFight({
+              id: record.id,
               fighter1Id: record.fighter1Id,
               fighter2Id: record.fighter2Id,
               venueId: record.venueId,
@@ -6638,6 +6636,9 @@ export default function App() {
               episodeNumber: record.episodeNumber,
               headline: record.headline,
               cause: record.cause,
+              triggerCause: record.cause,
+              confessional1Quote: record.confessional1Text,
+              confessional2Quote: record.confessional2Text,
               bystanderIds: ['carmen', 'monique'],
               isSlowMotionReplay: slowMo,
             });
@@ -6897,22 +6898,11 @@ export default function App() {
         return (
           <SettingsAndHelpModal
             isMasterMuted={isMuted}
-            voicesEnabled={voicesEnabled}
-            voiceVolume={voiceVolumeVal}
             musicSfxEnabled={musicSfxEnabled}
             bgmVolume={bgmVolumeVal}
             sfxVolume={sfxVolumeVal}
             subtitlesEnabled={subtitlesEnabled}
             onToggleMasterMute={handleToggleMute}
-            onToggleVoicesEnabled={() => {
-              handleUnlockAudio();
-              setVoicesEnabled((prev) => !prev);
-            }}
-            onChangeVoiceVolume={(val) => {
-              handleUnlockAudio();
-              setVoiceVolumeVal(val);
-              if (val > 0 && !voicesEnabled) setVoicesEnabled(true);
-            }}
             onToggleMusicSfxEnabled={() => {
               handleUnlockAudio();
               setMusicSfxEnabled((prev) => !prev);
@@ -6941,6 +6931,7 @@ export default function App() {
               hasFranchisePass,
               hasVipPass,
               adFreeUnlocked,
+              hasBehindTheScenes: stripeEntitlements.hasBehindTheScenes,
               cash,
               shadeTokens,
               teaTokens,
@@ -6952,6 +6943,20 @@ export default function App() {
               lockedNewGirlSeasons,
               seasonNewGirlEntrancePlayed,
               eliminatedCastIds,
+              playerChoices,
+              relationshipsSummary: Object.fromEntries(
+                Object.entries(relationships).map(([cid, rel]) => [
+                  cid,
+                  {
+                    friendship: rel.friendship,
+                    rivalry: rel.rivalry,
+                    trust: rel.trust,
+                    respect: rel.respect,
+                    inAlliance: rel.inAlliance,
+                    eliminated: Boolean(rel.eliminated),
+                  },
+                ])
+              ),
             }}
             currentEpisodeCode={currentEpCode}
             selectedNewGirlName={activeNewGirlName}
@@ -7091,6 +7096,7 @@ export default function App() {
         fightHistory={fightHistory}
         onReplayFight={(record, slowMo) => {
           setActiveCinematicFight({
+            id: record.id,
             fighter1Id: record.fighter1Id,
             fighter2Id: record.fighter2Id,
             venueId: record.venueId,
@@ -7098,6 +7104,9 @@ export default function App() {
             episodeNumber: record.episodeNumber,
             headline: record.headline,
             cause: record.cause,
+            triggerCause: record.cause,
+            confessional1Quote: record.confessional1Text,
+            confessional2Quote: record.confessional2Text,
             bystanderIds: ['carmen', 'monique'],
             isSlowMotionReplay: slowMo,
           });

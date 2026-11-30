@@ -293,8 +293,12 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
     if (!firstEp) return;
     firstEp.openingBeats.slice(0, 2).forEach((beat) => {
       const girl = CAST_ROSTER[beat.speakerId];
+      if (!girl) return;
       const rel = relationships[beat.speakerId];
-      const vp = VOICE_PROFILES[rel?.voiceProfileId] || VOICE_PROFILES[girl.voiceProfileId];
+      const vp =
+        VOICE_PROFILES[rel?.voiceProfileId] ||
+        VOICE_PROFILES[girl.voiceProfileId] ||
+        VOICE_PROFILES.voice_the_boss_f;
       audioEngine.prefetchCharacterLine({
         speakerId: beat.speakerId,
         text: beat.text,
@@ -507,6 +511,11 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      if (!isSeasonUnlocked(continueEpisode.season)) {
+                        audioEngine.stopSpeech();
+                        onOpenVipStore?.();
+                        return;
+                      }
                       onSelectActiveSeason(continueEpisode.season);
                       onStartEpisode(continueEpisode);
                     }}
@@ -644,7 +653,7 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                                   ? `${doneInSeason}/12 Watched`
                                   : unlocked
                                     ? 'OPEN'
-                                    : 'OPEN'}
+                                    : 'LOCKED'}
                           </span>
                         </div>
                         <div className="text-xs font-bold text-white line-clamp-1">
@@ -705,6 +714,10 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                       type="button"
                       onClick={() => {
                         audioEngine.stopSpeech();
+                        if (!isSeasonUnlocked(selectedSeasonMeta.seasonNumber)) {
+                          onOpenVipStore?.();
+                          return;
+                        }
                         onOpenSeasonNewGirlModal(selectedSeasonMeta.seasonNumber);
                       }}
                       className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 via-pink-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 text-xs font-black text-white flex items-center gap-1.5 shadow-lg shadow-pink-500/20 border border-pink-300/40"
@@ -723,6 +736,10 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                       type="button"
                       onClick={() => {
                         audioEngine.stopSpeech();
+                        if (!isSeasonUnlocked(selectedSeasonMeta.seasonNumber)) {
+                          onOpenVipStore?.();
+                          return;
+                        }
                         onOpenSeasonAuditions(selectedSeasonMeta.seasonNumber);
                       }}
                       className="min-h-[42px] px-4 py-2 rounded-xl bg-[#ec4899] hover:bg-[#db2777] text-xs font-extrabold text-white flex items-center gap-1.5 shadow-md"
@@ -738,6 +755,11 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        if (!isSeasonUnlocked(selectedSeasonMeta.seasonNumber)) {
+                          audioEngine.stopSpeech();
+                          onOpenVipStore?.();
+                          return;
+                        }
                         onSelectActiveSeason(selectedSeasonMeta.seasonNumber);
                         onStartEpisode(episodesInBrowsedSeason[0]);
                       }}
@@ -842,7 +864,7 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                           >
                             {ep.isReunionEpisode
                               ? 'Episode 12 · Uncut Reunion Finale'
-                              : 'Episode 10 · Elimination Ceremony'}
+                              : `Episode ${ep.episodeInSeason} · Elimination Ceremony`}
                           </div>
                         )}
                       </div>
@@ -1042,14 +1064,6 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                               fallbackSrc={poetMember.portraitUrl}
                               className="w-36 h-48 rounded-2xl object-cover object-top border-2 border-amber-400 shadow-lg"
                             />
-                            <button
-                              type="button"
-                              onClick={() => handlePreviewPoetVoice(selectedPoetId)}
-                              className="w-36 min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#120904] text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors"
-                            >
-                              <Volume2 className="w-3.5 h-3.5" />
-                              <span>Preview Voice</span>
-                            </button>
                           </div>
 
                           <div className="space-y-3 flex-1 min-w-0">
@@ -1180,14 +1194,6 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                               fallbackSrc={comicMember.portraitUrl}
                               className="w-36 h-48 rounded-2xl object-cover object-top border-2 border-orange-400 shadow-lg"
                             />
-                            <button
-                              type="button"
-                              onClick={() => handlePreviewComedianVoice(selectedComedianId)}
-                              className="w-36 min-h-[36px] px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-400 text-[#120904] text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors"
-                            >
-                              <Volume2 className="w-3.5 h-3.5" />
-                              <span>Preview Voice</span>
-                            </button>
                           </div>
 
                           <div className="space-y-3 flex-1 min-w-0">
@@ -1370,14 +1376,6 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                             >
                               <Camera className="w-3.5 h-3.5" />
                               <span>Edit Portrait</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handlePreviewVoice(selectedGirl)}
-                              className="w-36 min-h-[36px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center gap-1.5 border border-white/10 transition-colors"
-                            >
-                              <Volume2 className="w-3.5 h-3.5" />
-                              <span>Preview Voice</span>
                             </button>
                             {(rel?.eliminated || getCastHomeStatus(selectedGirl).isWentHome) && onReinstateCharacter && (
                               <button
@@ -2053,44 +2051,19 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
             </div>
           )}
 
-          {/* TAB 5: VOICE & AUDIO CONTROLS */}
+          {/* TAB 5: AUDIO & SUBTITLE CONTROLS */}
           {tab === 'settings' && (
             <div className="max-w-xl mx-auto bg-[#171124] border border-white/10 rounded-2xl p-6 space-y-5">
               <div>
                 <h2 className="text-xl font-extrabold text-white">
-                  Urban Mode Voice & Instrumental Beat Controls
+                  Background Music & Subtitles
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Active Voice Mode:{' '}
-                  <span className="text-[#f472b6] font-semibold">
-                    Authentic Urban Mode · 15 Unique Neural Voices (Zero Robotic Voices)
-                  </span>
+                  Configure instrumental lo-fi hip-hop beats, sound effects, and dialogue subtitles.
                 </p>
               </div>
 
               <div className="space-y-4">
-                <div>
-                  <div className="flex justify-between text-xs font-semibold text-slate-200 mb-1.5">
-                    <span>Character Dialogue Voice Volume</span>
-                    <span className="font-mono-num">
-                      {Math.round(audioCfg.voiceVolume * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={audioCfg.voiceVolume}
-                    onChange={(e) =>
-                      setAudioCfg(
-                        audioEngine.updateSettings({ voiceVolume: Number(e.target.value) })
-                      )
-                    }
-                    className="w-full accent-[#ec4899]"
-                  />
-                </div>
-
                 <div>
                   <div className="flex justify-between text-xs font-semibold text-slate-200 mb-1.5">
                     <span>Urban Lo-Fi Hip-Hop Beat Volume</span>
@@ -2107,26 +2080,6 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                     onChange={(e) =>
                       setAudioCfg(
                         audioEngine.updateSettings({ musicVolume: Number(e.target.value) })
-                      )
-                    }
-                    className="w-full accent-[#ec4899]"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs font-semibold text-slate-200 mb-1.5">
-                    <span>Speech Pacing / Speed</span>
-                    <span className="font-mono-num">{audioCfg.speechSpeed.toFixed(2)}x</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.8}
-                    max={1.35}
-                    step={0.05}
-                    value={audioCfg.speechSpeed}
-                    onChange={(e) =>
-                      setAudioCfg(
-                        audioEngine.updateSettings({ speechSpeed: Number(e.target.value) })
                       )
                     }
                     className="w-full accent-[#ec4899]"

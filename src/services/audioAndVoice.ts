@@ -12,9 +12,7 @@ export interface AudioFailureState {
 
 export interface AudioSettings {
   musicVolume: number;
-  voiceVolume: number;
   sfxVolume: number;
-  speechSpeed: number;
   isMuted: boolean;
 }
 
@@ -171,7 +169,7 @@ export function classifySfxCue(rawCue: string): SpokenSfxCueType | null {
 const NON_SPOKEN_STAGE_DIRECTION_PAREN_REGEX =
   /^(?:whispers?|whispering|shouts?|shouting|yells?|yelling|pauses?|beat|silence|rolls?\s+eyes?|leans?\s+(?:in|back)|stands?\s+up|sits?\s+down|walks?\s+(?:away|in|out|over)|shakes?\s+head|nods?|winks?|points?(?:\s+at\s+\w+)?|smirks?|grins?|smiles?|frowns?|stares?|glances?(?:\s+at\s+\w+)?|turns?\s+(?:to|around|away)|lowers?\s+voice|raises?\s+(?:brow|eyebrow)|crosses?\s+arms?|flips?\s+hair|hair\s+flip|softly|quietly|loudly|sarcastically|dramatically|deadpan|earnestly|sincerely|teasingly|playfully|angrily|calmly|coldly|warmly|crying|sobbing|sniffles?|blinks?|shrugs?|waves?|salutes?|bows?|exhales?|inhales?|to\s+(?:camera|self|crowd|room))$/i;
 
-function normalizeAmpersandsForSpeech(text: string): string {
+function normalizeAmpersandsForText(text: string): string {
   return text.replace(/([A-Za-z0-9'’]{2,})\s*&\s*([A-Za-z0-9'’]{2,})/g, '$1 and $2');
 }
 
@@ -214,7 +212,7 @@ export function sanitizeTextForTts(raw: string): SanitizedTtsPayload {
       if (NON_SPOKEN_STAGE_DIRECTION_PAREN_REGEX.test(cleaned)) {
         return ' ';
       }
-      return ` ${normalizeAmpersandsForSpeech(cleaned)} `;
+      return ` ${normalizeAmpersandsForText(cleaned)} `;
     });
   }
 
@@ -272,7 +270,7 @@ export function sanitizeTextForTts(raw: string): SanitizedTtsPayload {
     });
   }
 
-  s = normalizeAmpersandsForSpeech(s)
+  s = normalizeAmpersandsForText(s)
     .replace(/[*~`\[\]()]/g, ' ')
     .replace(/\s*[—–]\s*(?:[—–]\s*)+/g, ' — ')
     .replace(/\s*([,!?;:])\s*/g, '$1 ')
@@ -285,7 +283,7 @@ export function sanitizeTextForTts(raw: string): SanitizedTtsPayload {
     .slice(0, 3200);
 
   if (!/[a-z0-9]/i.test(s)) {
-    const rescue = normalizeAmpersandsForSpeech(
+    const rescue = normalizeAmpersandsForText(
       raw
         .replace(SPEAKER_PREFIX_REGEX, '')
         .replace(/\(\s*`?canon(?:EliminatedId|IncomingId)\s*:[^)]+\)/gi, '')
@@ -342,24 +340,19 @@ export function formatDialogueForSubtitle(raw: string): string {
 }
 
 /**
- * 100% Offline Text-Pacing & Procedural SFX Coordinator.
- * Zero AI TTS API calls, zero window.speechSynthesis, zero lip-sync mouth animations.
- * Drives crisp word-count reading timers and delegates all SFX & ambient room tones to SoundEngine.
+ * 100% Text-Paced Story Reading Timer & Non-Voice Web Audio SFX Coordinator.
+ * Zero TTS, zero speech synthesis, zero voice controls, zero speech-callback dependencies.
  */
 class OfflineStoryAudioEngine {
   private settings: AudioSettings = {
     musicVolume: 0.35,
-    voiceVolume: 0,
     sfxVolume: 0.85,
-    speechSpeed: 1.0,
     isMuted: soundEngine.isMuted(),
   };
 
-  private activeSpeakerId: CharacterId | null = null;
   private activeOwnerKey: string | null = null;
   private currentLineLockKey: string | null = null;
   private readingTimerId: number | null = null;
-  private speaking = false;
   private queue: QueuedVoiceItem[] = [];
   private generationSeq = 0;
 
@@ -393,7 +386,7 @@ class OfflineStoryAudioEngine {
   }
 
   public clearAudioFailure(): void {
-    // No-op: offline engine never enters a TTS failure state
+    // No-op
   }
 
   public retryFailedTurn(): boolean {
@@ -405,11 +398,11 @@ class OfflineStoryAudioEngine {
   }
 
   public getActiveSpeakerId(): CharacterId | null {
-    return this.activeSpeakerId;
+    return null;
   }
 
   public isOwnerActive(ownerKey: string): boolean {
-    return this.speaking && this.activeOwnerKey === ownerKey;
+    return this.readingTimerId !== null && this.activeOwnerKey === ownerKey;
   }
 
   public getActivePlaybackRefs(): {
@@ -435,17 +428,17 @@ class OfflineStoryAudioEngine {
       .filter(Boolean);
   }
 
-  /** Natural comfortable reading duration: 2.2s minimum + 0.35s per word (scaled by speechSpeed) */
+  /** Standard comfortable reading duration: 2.2s minimum + 0.35s per word */
   public getMinimumReadingDurationMs(text: string): number {
     const clean = formatDialogueForSubtitle(text || '');
     const words = clean ? clean.split(/\s+/).filter(Boolean).length : 0;
-    const speed = Math.max(0.7, Math.min(1.6, this.settings.speechSpeed || 1.0));
-    const rawMs = Math.max(2200, Math.round((2200 + words * 350) / speed));
+    const rawMs = Math.max(2200, Math.round(2200 + words * 350));
     return Math.min(14000, rawMs);
   }
 
+  /** Always false: no speech output exists, so UI/timers never wait on speech playback */
   public isCurrentlySpeaking(): boolean {
-    return this.speaking;
+    return false;
   }
 
   public unlockAudio(): boolean {
@@ -454,10 +447,6 @@ class OfflineStoryAudioEngine {
 
   public getSettings(): AudioSettings {
     return { ...this.settings, isMuted: soundEngine.isMuted() };
-  }
-
-  public getLastEngine(): 'gemini-live' | 'web-speech' {
-    return 'web-speech';
   }
 
   public updateSettings(partial: Partial<AudioSettings>): AudioSettings {
@@ -474,7 +463,7 @@ class OfflineStoryAudioEngine {
     return this.getSettings();
   }
 
-  /** Audio-reactive mouth animation is completely disabled; always remains at rest */
+  /** Voice-reactive mouth output is removed; always remains at rest */
   public subscribeMouthLevel(cb: MouthCallback): () => void {
     try {
       cb(0, 'rest', null);
@@ -488,7 +477,6 @@ class OfflineStoryAudioEngine {
     return () => {};
   }
 
-  // Ambient / scene tone controls (replaces synthetic music loops with subtle ambient room tone)
   public startBeat(_bpm = 94): void {
     soundEngine.setAmbientVenue('indoor');
   }
@@ -544,10 +532,6 @@ class OfflineStoryAudioEngine {
 
   public setMusicVolume(vol: number): void {
     this.updateSettings({ musicVolume: vol });
-  }
-
-  public setVoiceVolume(_vol: number): void {
-    this.settings = { ...this.settings, voiceVolume: 0 };
   }
 
   public toggleMute(): boolean {
@@ -661,8 +645,6 @@ class OfflineStoryAudioEngine {
       window.clearTimeout(this.readingTimerId);
       this.readingTimerId = null;
     }
-    this.speaking = false;
-    this.activeSpeakerId = null;
     this.activeOwnerKey = null;
   }
 
@@ -676,7 +658,6 @@ class OfflineStoryAudioEngine {
     this.currentLineLockKey = null;
   }
 
-  /** Always immediately ready — zero audio buffering or network delay */
   public isLineAudioReadySync(_params: {
     speakerId: CharacterId;
     text: string;
@@ -691,7 +672,6 @@ class OfflineStoryAudioEngine {
     return true;
   }
 
-  /** No-op: zero TTS API prefetching */
   public prefetchCharacterLine(_params: {
     speakerId: CharacterId;
     text: string;
@@ -703,13 +683,12 @@ class OfflineStoryAudioEngine {
     highPriority?: boolean;
     immediate?: boolean;
   }): void {
-    // 100% offline: no network TTS prefetching
+    // No-op: TTS completely removed
   }
 
   /**
-   * Drives crisp text-pacing & context-aware Web Audio SFX at 0ms delay.
-   * Fires `onStart()` immediately, plays matching real-life SFX cues, and fires `onEnd()`
-   * after the comfortable word-count reading pause so Auto Play works seamlessly.
+   * Triggers non-voice contextual Web Audio SFX and runs a standard text-reading timer
+   * with zero TTS or speech synthesis dependencies.
    */
   public async speakCharacterLine(params: {
     speakerId: CharacterId;
@@ -731,7 +710,7 @@ class OfflineStoryAudioEngine {
       !params.forceRestart &&
       params.lineLockKey &&
       this.currentLineLockKey === params.lineLockKey &&
-      this.speaking
+      this.readingTimerId !== null
     ) {
       return;
     }
@@ -739,20 +718,26 @@ class OfflineStoryAudioEngine {
     this.stopSpeech();
     const mySeq = this.generationSeq;
     this.currentLineLockKey = params.lineLockKey || null;
-    this.activeSpeakerId = params.speakerId;
     this.activeOwnerKey = params.ownerKey || null;
-    this.speaking = true;
 
-    // Trigger context-aware real-life Web Audio SFX based on dialogue & stage cues
-    soundEngine.triggerContextSfxForBeat({
-      text: params.text,
-      voiceDirection: params.voiceDirection,
-      emotion: params.emotion,
-      gesture: params.gesture,
-      venueId: params.venueId,
-      isCliffhanger: params.isCliffhanger,
-      speakerId: params.speakerId,
-    });
+    const readingDurationMs = this.getMinimumReadingDurationMs(params.text);
+    window.setTimeout(() => {
+      if (this.generationSeq !== mySeq) return;
+      try {
+        soundEngine.triggerContextSfxForBeat({
+          text: params.text,
+          voiceDirection: params.voiceDirection,
+          emotion: params.emotion,
+          gesture: params.gesture,
+          venueId: params.venueId,
+          isCliffhanger: params.isCliffhanger,
+          speakerId: params.speakerId,
+        });
+        backgroundMusicEngine.duckTemporarily(Math.min(readingDurationMs, 2400));
+      } catch {
+        // Never allow SFX errors to disrupt dialogue rendering
+      }
+    }, 0);
 
     try {
       params.onStart?.();
@@ -760,16 +745,9 @@ class OfflineStoryAudioEngine {
       // ignore caller errors
     }
 
-    const readingDurationMs = this.getMinimumReadingDurationMs(params.text);
-
-    // Smoothly auto-duck background music while a character delivers dialogue
-    backgroundMusicEngine.duckTemporarily(Math.min(readingDurationMs, 3200));
-
     this.readingTimerId = window.setTimeout(() => {
       if (this.generationSeq !== mySeq) return;
       this.readingTimerId = null;
-      this.speaking = false;
-      this.activeSpeakerId = null;
       try {
         params.onEnd?.();
       } catch {
@@ -807,7 +785,7 @@ class OfflineStoryAudioEngine {
     if (requiredOwnerKey && this.activeOwnerKey && this.activeOwnerKey !== requiredOwnerKey) {
       return;
     }
-    if (!this.speaking) {
+    if (this.readingTimerId === null) {
       this.enqueueConversation(turns);
       return;
     }

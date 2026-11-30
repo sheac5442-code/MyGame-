@@ -6,14 +6,14 @@ import {
   VenueActionScene,
   VenueId,
 } from '../types/game';
-import imgMansionDriveway from '../assets/images/mansion_entrance_driveway_1794613793817.webp';
-import imgLuxuryBoutique from '../assets/images/luxury_shopping_boutique_1794613794656.webp';
-import imgBoardroomCourt from '../assets/images/executive_boardroom_court_1794613794516.webp';
-import imgSoundstageStudio from '../assets/images/broadcast_soundstage_studio_1794613794825.webp';
-import imgGrandFoyerB2B from '../assets/images/grand_foyer_b2b_1795614892389.webp';
-import imgVipLoungeB2B from '../assets/images/vip_lounge_b2b_clean_1795614919260.webp';
-import imgAuditionStageB2B from '../assets/images/audition_stage_b2b_1795614896484.webp';
-import imgGlamBedroomB2B from '../assets/images/glam_bedroom_b2b_1795614896901.webp';
+const imgMansionDriveway = '/images/backgrounds/mansion_entrance_driveway_1794613793817.webp';
+const imgLuxuryBoutique = '/images/backgrounds/luxury_shopping_boutique_1794613794656.webp';
+const imgBoardroomCourt = '/images/backgrounds/executive_boardroom_court_1794613794516.webp';
+const imgSoundstageStudio = '/images/backgrounds/broadcast_soundstage_studio_1794613794825.webp';
+const imgGrandFoyerB2B = '/images/backgrounds/grand_foyer_b2b_1795614892389.webp';
+const imgVipLoungeB2B = '/images/backgrounds/vip_lounge_b2b_clean_1795614919260.webp';
+const imgAuditionStageB2B = '/images/backgrounds/audition_stage_b2b_1795614896484.webp';
+const imgGlamBedroomB2B = '/images/backgrounds/glam_bedroom_b2b_1795614896901.webp';
 
 export interface VenueMeta {
   id: VenueId;
@@ -52,7 +52,7 @@ export const VENUES: Record<VenueId, VenueMeta> = {
     shortName: 'Kitchen',
     zoneCategory: 'mansion',
     tagline: 'Calacatta marble waterfall island, purple LED cabinetry & 2 AM leftover confrontations.',
-    backgroundUrl: '/assets/bgm3d/env_kitchen.webp',
+    backgroundUrl: '/images/backgrounds/env_kitchen.webp',
     neonPrimary: '#a855f7',
     neonSecondary: '#f59e0b',
     fogColor: '#120d1d',
@@ -94,7 +94,7 @@ export const VENUES: Record<VenueId, VenueMeta> = {
     shortName: 'Pool Deck',
     zoneCategory: 'mansion',
     tagline: 'Turquoise infinity pool, iridescent cabanas, palm breeze & poolside DJ booth.',
-    backgroundUrl: '/assets/bgm3d/env_beach_pool.webp',
+    backgroundUrl: '/images/backgrounds/env_beach_pool.webp',
     neonPrimary: '#06b6d4',
     neonSecondary: '#ec4899',
     fogColor: '#091824',
@@ -122,7 +122,7 @@ export const VENUES: Record<VenueId, VenueMeta> = {
     shortName: 'Confessional',
     zoneCategory: 'broadcast',
     tagline: 'Tufted hot-pink velvet chair, neon crown studio wall & zero-filter reality tea.',
-    backgroundUrl: '/assets/bgm3d/env_confessional.webp',
+    backgroundUrl: '/images/backgrounds/env_confessional.webp',
     neonPrimary: '#ec4899',
     neonSecondary: '#a855f7',
     fogColor: '#120714',
@@ -136,7 +136,7 @@ export const VENUES: Record<VenueId, VenueMeta> = {
     shortName: 'The Block',
     zoneCategory: 'living_world',
     tagline: 'Rain-slicked neon brownstones, street murals, luxury SUVs & unfiltered block pull-ups.',
-    backgroundUrl: '/assets/bgm3d/env_neighborhood_street.webp',
+    backgroundUrl: '/images/backgrounds/env_neighborhood_street.webp',
     neonPrimary: '#a855f7',
     neonSecondary: '#38bdf8',
     fogColor: '#0b0918',
@@ -150,7 +150,7 @@ export const VENUES: Record<VenueId, VenueMeta> = {
     shortName: 'Nightclub',
     zoneCategory: 'living_world',
     tagline: 'Bottle-sparkler parades, sub-bass lasers & velvet-rope bookings where rivalries boil over.',
-    backgroundUrl: '/assets/bgm3d/env_city_nightclub.webp',
+    backgroundUrl: '/images/backgrounds/env_city_nightclub.webp',
     neonPrimary: '#f43f5e',
     neonSecondary: '#8b5cf6',
     fogColor: '#12061c',
@@ -164,7 +164,7 @@ export const VENUES: Record<VenueId, VenueMeta> = {
     shortName: 'Penthouse',
     zoneCategory: 'living_world',
     tagline: 'Floor-to-ceiling downtown skyline glass, designer shopping racks & secret alliance summits.',
-    backgroundUrl: '/assets/bgm3d/env_penthouse_apt.webp',
+    backgroundUrl: '/images/backgrounds/env_penthouse_apt.webp',
     neonPrimary: '#38bdf8',
     neonSecondary: '#e879f9',
     fogColor: '#0c1020',
@@ -178,7 +178,7 @@ export const VENUES: Record<VenueId, VenueMeta> = {
     shortName: 'Rooftop',
     zoneCategory: 'living_world',
     tagline: 'Glowing firepits, skyline dining tables & explosive champagne-toast dinner exposes.',
-    backgroundUrl: '/assets/bgm3d/env_rooftop_restaurant.webp',
+    backgroundUrl: '/images/backgrounds/env_rooftop_restaurant.webp',
     neonPrimary: '#f59e0b',
     neonSecondary: '#ec4899',
     fogColor: '#140c18',
@@ -192,7 +192,7 @@ export const VENUES: Record<VenueId, VenueMeta> = {
     shortName: 'Superyacht',
     zoneCategory: 'living_world',
     tagline: 'International turquoise harbor, teak sunbeds & overseas vacation meltdowns with nowhere to run.',
-    backgroundUrl: '/assets/bgm3d/env_international_yacht.webp',
+    backgroundUrl: '/images/backgrounds/env_international_yacht.webp',
     neonPrimary: '#06b6d4',
     neonSecondary: '#f59e0b',
     fogColor: '#081826',
@@ -206,7 +206,7 @@ export const VENUES: Record<VenueId, VenueMeta> = {
     shortName: 'Reunion',
     zoneCategory: 'broadcast',
     tagline: 'Plush curved couches, 40-foot LED receipt wall & uncut end-of-season reckonings.',
-    backgroundUrl: '/assets/bgm3d/env_reunion_stage.webp',
+    backgroundUrl: '/images/backgrounds/env_reunion_stage.webp',
     neonPrimary: '#eab308',
     neonSecondary: '#ec4899',
     fogColor: '#16091c',
@@ -277,8 +277,8 @@ export const VENUES: Record<VenueId, VenueMeta> = {
     zoneCategory: 'broadcast',
     tagline:
       'Velvet burgundy drapes, brick neon glow & center gold microphone where Ty and Mary deliver raw spoken-word truth.',
-    backgroundUrl: '/assets/aistudio/image_6a0a110e_a90488fc.webp',
-    secondaryBgUrl: '/assets/aistudio/image_88c69801_eb4dd147.webp',
+    backgroundUrl: '/images/gallery/image_6a0a110e_a90488fc.webp',
+    secondaryBgUrl: '/images/gallery/image_88c69801_eb4dd147.webp',
     neonPrimary: '#eab308',
     neonSecondary: '#9333ea',
     fogColor: '#100716',

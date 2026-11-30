@@ -734,7 +734,7 @@ const S09_PART_B: EpisodeScriptSpec[] = [
         },
       ],
     },
-    cliffhanger: 'Amber chandeliers glow low over gold orchids inside tomorrow’s VIP Lounge as Executive Producer Tyshea presents Valentina’s formal Season Nine graduation honor (`canonEliminatedId: valentina`)—moments before Little Havana’s surprise family reel leaves every dry eye soaked!',
+    cliffhanger: 'Amber chandeliers glow low over gold orchids inside tomorrow’s VIP Lounge as Executive Producer Tyshea presents Valentina’s formal Season Nine graduation honor—moments before Little Havana’s surprise family reel leaves every dry eye soaked!',
   },
 
   {
@@ -750,13 +750,13 @@ const S09_PART_B: EpisodeScriptSpec[] = [
       'Golden orchids and glowing velvet sconces frame Tyshea’s Executive chair across from radiant Valentina, beaming Tiana, and sharply dressed Khalil inside VIP Lounge.',
     audioTrackDescription: 'Warm Cuban acoustic guitar melting gently into regal orchestral celebration chords.',
     synopsis:
-      'Tyshea convenes the formal Episode Ten Graduation Summit inside candlelit VIP Lounge—only for Khalil and Tiana to shock an unsuspecting Valentina with a tear-jerking Little Havana family video tribute straight from her mother’s supper club before Tyshea stamps Valentina’s honorable Season Nine departure (`canonEliminatedId: valentina`) and sets Season Ten’s explosive stakes!',
+      'Tyshea convenes the formal Episode Ten Graduation Summit inside candlelit VIP Lounge—only for Khalil and Tiana to shock an unsuspecting Valentina with a tear-jerking Little Havana family video tribute straight from her mother’s supper club before Tyshea stamps Valentina’s honorable Season Nine departure and sets Season Ten’s explosive stakes!',
     openingBeats: [
       ['narrator', undefined, 'confident', 'idle', 'wide_group', 'Heart-swelling high-class VIP Lounge Episode 10 open',
         'Two nights left inside Season Nine, zero hidden conspiracies left standing—just gold orchids, polished wine flutes, and Executive Producer Tyshea preparing Generation Two for a bittersweet, triumphant crown pass.',
       ],
       ['monique', 'valentina', 'confident', 'leaning_in', 'wide_group', 'Warm towering Houston executive grace clasping embossed gold Season 9 Graduation Folio atop velvet ottoman',
-        'Cleared your mama’s supper lounge from fraud Monday morning, shattered neighborhood street revenue Wednesday, shot million-view harbor hits Thursday—now under Official Cycle Law, **Valentina’s honorable Season Nine graduation (`canonEliminatedId: valentina`) steps clear out into twelve sold-out national arenas**, opening Season Ten’s spare bedroom key directly for Compton hitmaker **Trey**!!',
+        'Cleared your mama’s supper lounge from fraud Monday morning, shattered neighborhood street revenue Wednesday, shot million-view harbor hits Thursday—now under Official Cycle Law, **Valentina’s honorable Season Nine graduation steps clear out into twelve sold-out national arenas**, opening Season Ten’s spare bedroom key directly for Compton hitmaker **Trey**!!',
       ],
       ['valentina', 'monique', 'sad', 'shrugging', 'zoom_speaker', 'Deep glistening warm Little Havana gratitude biting bottom lip lightly beneath soft amber chandelier',
         'Walked in Season Eight thinking running VIP velvet doors was my entire ceiling, Tyshea... Sitting here today heading twelve national concert arenas WITH clean contracts AND true lifelong sisters feels completely unreal!! Wait—why’s Khalil grinning so suspiciously beside projector lights right now?!',
@@ -1224,7 +1224,7 @@ const S09_PART_B: EpisodeScriptSpec[] = [
         },
       ],
     },
-    cliffhanger: 'Tomorrow night under thunderous Reunion Stage cheers, Trey drops the electrifying *Mansion Legacy* live anthem while honored graduate **Valentina** claims her 12-Arena Festival crown (`canonEliminatedId: valentina`) and passes Season Ten keys to Compton (`canonIncomingId: trey`)—right as Southside boxing storm **Malik** triggers *Season 10: The Mansion Changes Everything*!',
+    cliffhanger: 'Tomorrow night under thunderous Reunion Stage cheers, Trey drops the electrifying *Mansion Legacy* live anthem while honored graduate **Valentina** claims her 12-Arena Festival crown and passes Season Ten keys to Compton—right as Southside boxing storm **Malik** triggers *Season 10: The Mansion Changes Everything*!',
   },
 
   {
@@ -1240,7 +1240,7 @@ const S09_PART_B: EpisodeScriptSpec[] = [
       'Dazzling sapphire and gold spotlights sweep Reunion Stage white velvet chairs where Valentina glows in crystal pink beside Tiana, Lexi, and Executive Producer Tyshea—while Khalil cheers from wing seats and Trey preps bass boards beside Season Ten’s gleaming key pedestal.',
     audioTrackDescription: 'Explosive live West Coast Reunion bass anthem dropping beneath roaring studio crowd cheers and soaring orchestral swells.',
     synopsis:
-      'Season Nine (*No More Secrets*) explodes into an unforgettable Reunion Stage Finale! Every Brickell forgery lie burns clean under bright lights, Khalil & Trey’s viral street-clash promo draws standing laughs, Tiana honors her sister’s unshakeable loyalty through tears, and **Valentina** steps honorably off active Mansion casting (`canonEliminatedId: valentina`) straight into commanding **12 National Arenas**—handing Season Ten keys cleanly into Compton hitmaker **Trey** (`canonIncomingId: trey`) right as Chicago heavyweight whispers signal *Season 10: The Mansion Changes Everything*!',
+      'Season Nine (*No More Secrets*) explodes into an unforgettable Reunion Stage Finale! Every Brickell forgery lie burns clean under bright lights, Khalil & Trey’s viral street-clash promo draws standing laughs, Tiana honors her sister’s unshakeable loyalty through tears, and **Valentina** steps honorably off active Mansion casting straight into commanding **12 National Arenas**—handing Season Ten keys cleanly into Compton hitmaker **Trey** right as Chicago heavyweight whispers signal *Season 10: The Mansion Changes Everything*!',
     openingBeats: [
       ['narrator', undefined, 'confident', 'idle', 'wide_group', 'Electrified dazzling Season 9 Reunion Finale Episode 12 open',
         'Twelve gripping episodes of forged tablets, dissolved shadow shells, barefoot Grand Foyer salsa, and unmasked hearts reach golden Reunion zenith tonight beneath packed studio chandeliers.',
@@ -1258,7 +1258,7 @@ const S09_PART_B: EpisodeScriptSpec[] = [
         'Plus mark Season Nine officially **ZERO UNRESOLVED CONSPIRACIES**: fugitive Brickell accountant awaiting wire-fraud sentencing, Onyx’s rogue lighting vendor barred permanently, AND *Obsidian Velvet* dissolved off federal books forever!!',
       ],
       ['monique', 'lexi', 'amused', 'hands_on_hips', 'zoom_speaker', 'Steely playful Showrunner tease gesturing subtly toward ringing backstage Chicago alert monitor',
-        'Cleared *Obsidian Velvet* flat, yes—yet before gold confetti drops cleanly tonight, let’s introduce the **live Compton beatmaker stepping straight into Season Ten’s empty suite (`canonIncomingId: trey`)** right beside one loud Southside Chicago storm already rattling outer Season Ten gates!!',
+        'Cleared *Obsidian Velvet* flat, yes—yet before gold confetti drops cleanly tonight, let’s introduce the **live Compton beatmaker stepping straight into Season Ten’s empty suite** right beside one loud Southside Chicago storm already rattling outer Season Ten gates!!',
       ],
       ['valentina', 'confessional', 'confident', 'leaning_in', 'split_confessional', 'Triumphant radiant final Season 9 confessional',
         'No secrets left behind, Mama proud upfront, and twelve arenas shining tomorrow—305 closes undefeated!'],
@@ -1329,7 +1329,7 @@ const S09_PART_B: EpisodeScriptSpec[] = [
       promptBanner: 'CHECKPOINT 2 · VALENTINA BOWS OUT TO ARENAS — TREY CLAIMS SEASON 10 KEY!',
       leadBeats: [
         ['monique', 'valentina', 'confident', 'pointing', 'wide_group', 'Gold spotlights focusing tightly onto twin pedestals: Valentina’s shimmering Arena Plaque beside Season Ten’s gleaming brass Mansion Key awaiting Compton’s finest',
-          'Under Mansion Constitutional Rules, Season Nine Reunion Finale locks **Valentina’s honorable graduation (`canonEliminatedId: valentina`)** outward onto twelve roaring concert arenas (`Live Tour Ambassador`)—while handing Season Ten’s active residence key firmly straight into Compton hitmaker **Trey** (`canonIncomingId: trey`)!!',
+          'Under Mansion Constitutional Rules, Season Nine Reunion Finale locks **Valentina’s honorable graduation** outward onto twelve roaring concert arenas (`Live Tour Ambassador`)—while handing Season Ten’s active residence key firmly straight into Compton hitmaker **Trey**!!',
           VenueId.REUNION_STAGE],
         ['valentina', 'lexi', 'sad', 'leaning_in', 'zoom_speaker', 'Radiant graceful Brickell farewell placing polished brass key softly atop velvet beside Tiana and Lexi',
           'Taking off resident key tonight keeping full heart upstairs forever, Tiana and Lexi!! **Khalil**, don’t burn kitchen almond milk—AND **Trey**, Compton!! Guard my sisters’ peace fiercely Season Ten because whispers tell me Chicago’s loud storm (**Malik**) isn’t knocking politely next Monday!!',
@@ -1341,14 +1341,14 @@ const S09_PART_B: EpisodeScriptSpec[] = [
       options: [
         {
           optionCode: 'A', intentionTag: 'claim_crown', title: 'PASS SEASON 10’S KEY TO TREY CLEANLY — BRING ON SEASON 10: THE MANSION CHANGES EVERYTHING!',
-          actionText: 'Execute the historic Season 9 to Season 10 torch pass cleanly (`canonEliminatedId: valentina`, `canonIncomingId: trey`) as fireworks welcome Compton’s steady genius alongside Tiana, Lexi, and Khalil!',
+          actionText: 'Execute the historic Season 9 to Season 10 torch pass cleanly as fireworks welcome Compton’s steady genius alongside Tiana, Lexi, and Khalil!',
           eventModeLabel: 'Crown Trey Into Season 10', dramaDelta: 17, popularityDelta: 30, reputationDelta: 30, influenceDelta: 30, cashReward: 39500,
           relationshipChanges: { valentina: { friendship: 30 }, tiana: { businessPartnership: 28 }, lexi: { respect: 26 }, monique: { businessPartnership: 28 } },
           memorySummary: 'Sealed Season 9 Reunion triumphantly—honoring Valentina’s move to 12 arenas while installing calm Compton producer Trey full-time for Season 10.',
           continuityTag: 's09e12_cp2_crown_trey',
           resolutionBeats: [
             ['monique', 'lexi', 'confident', 'clapping_back', 'wide_group', 'Thunderous roaring Showrunner finale declaring Season 10 officially greenlit',
-              'Welcome home **Trey** (`canonIncomingId: trey`) into Season Ten beside **Tiana, Lexi, and Khalil**—while **Valentina** conquers twelve national arenas cleanly!!',
+              'Welcome home **Trey** into Season Ten beside **Tiana, Lexi, and Khalil**—while **Valentina** conquers twelve national arenas cleanly!!',
             ],
             ['valentina', 'tiana', 'laughing', 'hair_flip', 'zoom_speaker', 'Glowing triumphant Little Havana parting wave blowing sparkling kisses across stage',
               'Wait till opening concert night drops in Miami next month, sisters!!',
@@ -1400,7 +1400,7 @@ const S09_PART_B: EpisodeScriptSpec[] = [
       promptBanner: 'CHECKPOINT 3 · CURTAIN FALLS ON SEASON 9 — SEASON 10 CHANGES EVERYTHING',
       leadBeats: [
         ['narrator', undefined, 'confident', 'idle', 'wide_group', 'Soaring closing chords washing warmly across shimmering Reunion Stage gold foil',
-          'Season Nine (*No More Secrets*) closes completely victorious (`canonEliminatedId: valentina`)—Little Havana’s supper club clears spotless, *Obsidian Velvet* rests dissolved in ash, and Compton hitmaker **Trey** (`canonIncomingId: trey`) picks up Season Ten keys beside **Tiana, Lexi, and Khalil**!',
+          'Season Nine (*No More Secrets*) closes completely victorious—Little Havana’s supper club clears spotless, *Obsidian Velvet* rests dissolved in ash, and Compton hitmaker **Trey** picks up Season Ten keys beside **Tiana, Lexi, and Khalil**!',
           VenueId.REUNION_STAGE],
         ['tiana', 'lexi', 'confident', 'leaning_in', 'zoom_speaker', 'Steely warm Inglewood nod locking crisp eye contact smoothly beside Brooklyn',
           'Two founding Gen 2 sisters graduated into titans; two remain guarding the throne beside Harlem AND Compton—brace tight because **Season Ten changes everything**!',

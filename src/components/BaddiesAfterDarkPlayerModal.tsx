@@ -22,9 +22,14 @@ import {
   CUTSCENE_CAST_META,
   CutsceneStageActor,
 } from '../data/cinematicCutscenesData';
-import { audioEngine, MouthViseme } from '../services/audioAndVoice';
+import { audioEngine, formatDialogueForSubtitle, MouthViseme } from '../services/audioAndVoice';
 import { getRiggedCharacterAsset } from '../services/characterRigEngine';
 import { cutsceneMusicEngine } from '../services/cutsceneMusicEngine';
+import {
+  DEFAULT_BACKGROUND_IMAGE,
+  DEFAULT_CHARACTER_IMAGE,
+  handleLocalImageError,
+} from '../services/localAssetLoader';
 import { CharacterId } from '../types/game';
 import { UNIFIED_POST_SPEECH_PAUSE_MS, useActiveAudioRefs } from '../utils/dialoguePlaybackGate';
 import { AnimatedCastCharacter } from './AnimatedCastCharacter';
@@ -193,8 +198,7 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
     };
 
     const audioSettings = audioEngine.getSettings();
-    const effectiveMuted =
-      (isMuted && audioSettings.isMuted) || audioSettings.voiceVolume <= 0.001;
+    const effectiveMuted = isMuted && audioSettings.isMuted;
     const minReadMs = Math.max(2800, audioEngine.getMinimumReadingDurationMs(activeProgram.voiceoverIntro));
 
     if (effectiveMuted || !narratorMeta) {
@@ -204,18 +208,11 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
       const schedulePostIntroAdvance = () => {
         if (cancelled || settled) return;
         const pauseT = window.setTimeout(() => {
-          if (cancelled || settled || audioEngine.isCurrentlySpeaking() || audioEngine.hasFailedTurn()) return;
+          if (cancelled || settled || audioEngine.hasFailedTurn()) return;
           finishIntro();
         }, UNIFIED_POST_SPEECH_PAUSE_MS);
         timersRef.current.push(pauseT);
       };
-
-      // Non-skipping watchdog: never auto-advances when Gemini audio is loading, blocked, or failed
-      const pollSilentRecovery = () => {
-        if (cancelled || settled) return;
-        timersRef.current.push(window.setTimeout(pollSilentRecovery, 1500));
-      };
-      timersRef.current.push(window.setTimeout(pollSilentRecovery, Math.max(8000, minReadMs + 4500)));
 
       cutsceneMusicEngine.setDialogueDucking(true);
       void audioEngine.speakCharacterLine({
@@ -243,6 +240,13 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
   const advanceToNextBeat = useCallback(() => {
     const activeProgram = programRef.current;
     if (!activeProgram) return;
+    if (currentBeatRef.current?.choicePrompt && !selectedChoiceRef.current) {
+      clearTimers();
+      audioEngine.stopSpeechIfOwner(ownerKeyRef.current);
+      cutsceneMusicEngine.setDialogueDucking(false);
+      setAwaitingChoice(true);
+      return;
+    }
     clearTimers();
     audioEngine.stopSpeechIfOwner(ownerKeyRef.current);
 
@@ -294,8 +298,7 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
 
     const minReadMs = Math.max(2400, audioEngine.getMinimumReadingDurationMs(beat.text));
     const audioSettings = audioEngine.getSettings();
-    const effectiveMuted =
-      (isMuted && audioSettings.isMuted) || audioSettings.voiceVolume <= 0.001;
+    const effectiveMuted = isMuted && audioSettings.isMuted;
 
     if (!speakerMeta || effectiveMuted) {
       // Manual pace when muted or silent
@@ -311,13 +314,6 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
         settled = true;
         handleBeatDone();
       };
-
-      // Non-skipping watchdog: never auto-advances when Gemini audio is loading, blocked, or failed
-      const pollSilentRecovery = () => {
-        if (cancelled || settled || isPausedRef.current) return;
-        timersRef.current.push(window.setTimeout(pollSilentRecovery, 1500));
-      };
-      timersRef.current.push(window.setTimeout(pollSilentRecovery, Math.max(8000, minReadMs + 4500)));
 
       cutsceneMusicEngine.setDialogueDucking(true);
       void audioEngine.speakCharacterLine({
@@ -368,45 +364,10 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
   const handleReplayLine = (e?: React.MouseEvent<HTMLButtonElement>) => {
     e?.stopPropagation();
     clearTimers();
-    const cur = audioEngine.getSettings();
-    if (cur.isMuted || cur.voiceVolume <= 0.05) {
-      audioEngine.updateSettings({
-        isMuted: false,
-        voiceVolume: cur.voiceVolume <= 0.05 ? 1.0 : cur.voiceVolume,
-      });
-    }
+    audioEngine.stopSpeechIfOwner(ownerKeyRef.current);
+    cutsceneMusicEngine.setDialogueDucking(false);
     setIsPaused(false);
     setAwaitingChoice(false);
-
-    if (program && phase === 'intro') {
-      cutsceneMusicEngine.setDialogueDucking(true);
-      audioEngine.replayCurrentLine({
-        speakerId: 'narrator',
-        text: program.voiceoverIntro,
-        voiceProfile: CUTSCENE_CAST_META.narrator.voiceProfile,
-        voiceDirection: `Late-night television announcer introducing ${program.title}`,
-        ownerKey: ownerKeyRef.current,
-      });
-      return;
-    }
-
-    const activeBeat = currentBeat || effectiveBeats[effectiveBeats.length - 1];
-    if (program && activeBeat && activeBeat.text.trim()) {
-      const speakerMeta =
-        CUTSCENE_CAST_META[activeBeat.speakerKey] || CUTSCENE_CAST_META.narrator;
-      cutsceneMusicEngine.setDialogueDucking(true);
-      audioEngine.replayCurrentLine({
-        speakerId: speakerMeta.rigCharacterId,
-        text: activeBeat.text,
-        voiceProfile: speakerMeta.voiceProfile,
-        voiceDirection:
-          activeBeat.stageDirection ||
-          `${speakerMeta.displayName} speaking on Baddies After Dark: ${program.title}`,
-        ownerKey: ownerKeyRef.current,
-      });
-      return;
-    }
-
     setReplayNonce((n) => n + 1);
   };
 
@@ -434,7 +395,7 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
     onClose();
   };
 
-  const afterDarkDialogueText = currentBeat?.text || '';
+  const afterDarkDialogueText = formatDialogueForSubtitle(currentBeat?.text || '');
   const {
     typedChars: afterDarkTypedChars,
     isComplete: isAfterDarkTypeComplete,
@@ -508,15 +469,6 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
 
           <button
             type="button"
-            onClick={onToggleMute}
-            title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-            className="min-h-[36px] px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 flex items-center gap-1.5 transition-colors"
-          >
-            {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-300" />}
-          </button>
-
-          <button
-            type="button"
             onClick={handleSafeClose}
             className="min-h-[36px] px-3 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
@@ -533,6 +485,7 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
           src={program.backdropUrl}
           alt={program.locationLabel}
           referrerPolicy="no-referrer"
+          onError={(e) => handleLocalImageError(e, DEFAULT_BACKGROUND_IMAGE)}
           className="absolute inset-0 w-full h-full object-cover opacity-80 scale-[1.03] transition-transform duration-1000"
         />
 
@@ -580,6 +533,7 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
                         src={meta.spriteUrl}
                         alt={meta.displayName}
                         referrerPolicy="no-referrer"
+                        onError={(e) => handleLocalImageError(e, DEFAULT_CHARACTER_IMAGE)}
                         className="w-full h-full object-cover object-top"
                       />
                     </div>
@@ -639,11 +593,9 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
                     }
                     activeSpeakerSlot={isSpeaking ? 'center' : null}
                     isFocusSpeaker={isSpeaking}
-                    isActivelySpeakingAudio={
-                      isSpeaking && mouthState.speakerId === meta.rigCharacterId
-                    }
-                    mouthLevel={activeMouthLevel}
-                    mouthViseme={activeViseme}
+                    isActivelySpeakingAudio={false}
+                    mouthLevel={0}
+                    mouthViseme="rest"
                     emotion={actor.emotion}
                     gesture={actor.gesture}
                     venueAccentHex={meta.accentHex}

@@ -1,7 +1,7 @@
 import { SocialPost } from '../types/game';
 import { ILLUSTRATED_2D_SPRITES } from './illustratedCharacterSprites';
-import imgGrandFoyerB2B from '../assets/images/grand_foyer_b2b_1795614892389.webp';
-import imgAuditionStageB2B from '../assets/images/audition_stage_b2b_1795614896484.webp';
+const imgGrandFoyerB2B = '/images/backgrounds/grand_foyer_b2b_1795614892389.webp';
+const imgAuditionStageB2B = '/images/backgrounds/audition_stage_b2b_1795614896484.webp';
 
 export const INITIAL_SOCIAL_POSTS: SocialPost[] = [
   {
@@ -46,7 +46,7 @@ export const INITIAL_SOCIAL_POSTS: SocialPost[] = [
     authorHandle: '@TianaInglewoodCEO',
     authorAvatar: ILLUSTRATED_2D_SPRITES.tiana,
     venueTag: 'Skyline Incubator · Gen 2 Inheritors',
-    mediaUrl: '/assets/bgm3d/env_penthouse_apt.webp',
+    mediaUrl: '/images/backgrounds/env_penthouse_apt.webp',
     caption:
       'Generation Two didn’t move in to be anybody’s students—we’re running Club Onyx, graduating Business School, and tracing every damn dollar without begging the Originals for a bailout.',
     hashtags: ['#Gen2Pressure', '#BossesNotJustBadGirls', '#InglewoodCEO'],
@@ -114,7 +114,7 @@ export const INITIAL_SOCIAL_POSTS: SocialPost[] = [
     authorHandle: '@PriyaGlobalCreative',
     authorAvatar: ILLUSTRATED_2D_SPRITES.priya,
     venueTag: 'Harbor Showcase · S17–S18: Global & Harbor Showcase',
-    mediaUrl: '/assets/bgm3d/env_international_yacht.webp',
+    mediaUrl: '/images/backgrounds/env_international_yacht.webp',
     caption:
       'From Harlem to the international harbor showcase—turns out mansion catchphrases translate VERY differently overseas, but real creative vision travels everywhere!',
     hashtags: ['#BaddiesToBoardrooms', '#BoardroomTea', '#GlobalShowcase', '#Gen3Creative'],

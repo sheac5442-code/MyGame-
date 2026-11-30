@@ -1,7 +1,7 @@
 import { REBOOT_EPISODES_BY_SEASON } from './rebootEpisodes';
 import { EpisodeBlueprint, SeasonMeta, VenueId } from '../types/game';
-import imgGrandFoyerB2B from '../assets/images/grand_foyer_b2b_1795614892389.webp';
-import imgGlamBedroomB2B from '../assets/images/glam_bedroom_b2b_1795614896901.webp';
+const imgGrandFoyerB2B = '/images/backgrounds/grand_foyer_b2b_1795614892389.webp';
+const imgGlamBedroomB2B = '/images/backgrounds/glam_bedroom_b2b_1795614896901.webp';
 
 interface SeasonHeaderSeed {
   seasonNumber: number;
@@ -32,7 +32,7 @@ const GEN2_HEADERS: SeasonHeaderSeed[] = [
       'Harlem stylist Khalil sparks a forensic reckoning when missing logins and forged Brickell documents surface mid-tour—pulling Trey and veterans into deep-water yacht confrontations before Twelve Arenas.',
     locationTheme: 'Penthouse, Yacht & Compton Stage · Season 9',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_international_yacht.webp',
+    coverUrl: '/images/backgrounds/env_international_yacht.webp',
   },
   {
     seasonNumber: 10,
@@ -42,7 +42,7 @@ const GEN2_HEADERS: SeasonHeaderSeed[] = [
       'Compton hitmaker Trey and Brooklyn prodigy Malik collide inside studio suites while zoning ambushes and velvet wiretaps divide housemates over loyalty versus equity.',
     locationTheme: 'VIP Lounge & Audition Studio · Season 10',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_city_nightclub.webp',
+    coverUrl: '/images/backgrounds/env_city_nightclub.webp',
   },
   {
     seasonNumber: 11,
@@ -52,7 +52,7 @@ const GEN2_HEADERS: SeasonHeaderSeed[] = [
       'Bed-Stuy wholesale operator Darius wheels freight trunks straight into luxury glam suites—sparking warehouse raids, bootleg mall takedowns, and a global graduation showdown before Tokyo.',
     locationTheme: 'Neighborhood Streets & Penthouse · Season 11',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_penthouse_apt.webp',
+    coverUrl: '/images/backgrounds/env_penthouse_apt.webp',
   },
   {
     seasonNumber: 12,
@@ -62,7 +62,7 @@ const GEN2_HEADERS: SeasonHeaderSeed[] = [
       'With Tiana off to Tokyo, outside relatives crash marble doors with shady buyout mirages and probate claims—until 305 returns to bury the scheme in coastal surf.',
     locationTheme: 'Executive Suites & Rooftop Skyline · Season 12',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_rooftop_restaurant.webp',
+    coverUrl: '/images/backgrounds/env_rooftop_restaurant.webp',
   },
   {
     seasonNumber: 13,
@@ -82,7 +82,7 @@ const GEN2_HEADERS: SeasonHeaderSeed[] = [
       'Matte-black dossiers hit Darius, Malik, and Khalil—bringing Gen 1 icons Carmen and Saige face-to-face with Gen 2 leaders through sisterhood and brotherhood to seal Clause 15-C, cement their business empires, and pass the keys cleanly to Generation Three.',
     locationTheme: 'Red-Handed VIP & Reunion Arena · Season 14 Gen 2 Finale',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_reunion_stage.webp',
+    coverUrl: '/images/backgrounds/env_reunion_stage.webp',
   },
 ];
 

@@ -1,12 +1,10 @@
 import 'dotenv/config';
-import crypto from 'crypto';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Modality, ThinkingLevel, Type } from '@google/genai';
-import type { LiveServerMessage } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import Stripe from 'stripe';
 import { enforceMildProfanityFilter } from './src/utils/dialogueContentFilter.ts';
 
@@ -49,145 +47,9 @@ function getAiClient(): GoogleGenAI | null {
   });
 }
 
-// Extract vocal emotion cues (<laugh>, <gasp>, <breath>) into persona notes and return clean verbatim spoken text
+// Strip speaker labels and stage-direction/SFX cues from generated dialogue text
 const SPEAKER_PREFIX_REGEX =
   /^\s*(?:CARMEN|JAYDA|SAIGE|NYX|PRIYA|ZENA|AMARA|NYLAH(?:\s+NYNY)?|MONIQUE|TYSHEA|SHEA|KEISHA|VALENTINA|DIAMOND|LEXI|TIANA|ZURI|CHANEL|ROXY|ROXIE|ROXANNE|TATIANA|BRIELLE|KHALIL|TREY|DARIUS|MALIK|RAVEN|JULIAN|NASIR|MARCUS|DEVONTE|AXEL|JADEN|MATEO|ROMEO|PETER|JOHN|DEVON|MILES|TYLER|MAYA|CHLOE|IMANI|ZARI|KENYA|SASHA|GISELE|TASHIA|SKYLAR|RAQUEL|RACQUEL|CAMILLE|KORY|MONAE|ZORA|TALIYAH|CELESTE|SIMONE|PHOENIX|JORDAN|NIA|CAYLA|HOST|SPEAKER|NARRATOR|BROADCAST)\s*:\s*/i;
-
-function getMannerismVocalCueInstruction(mannerism?: string): string {
-  switch ((mannerism || '').toLowerCase()) {
-    case 'exasperated_sigh':
-      return 'Vocal tone: Weary, exasperated reality-TV attitude with natural human pacing (never pronounce stage directions or sound effect words).';
-    case 'loud_scoff':
-      return 'Vocal tone: Sharp, dismissive disbelief with crisp cutting attitude (never pronounce stage directions or sound effect words).';
-    case 'sarcastic_chuckle':
-      return 'Vocal tone: Playful, petty, amused smiling delivery (never pronounce stage directions or sound effect words).';
-    case 'sharp_inhale':
-      return 'Vocal tone: Startled, stunned disbelief with crisp energetic tempo (never pronounce stage directions or sound effect words).';
-    case 'lip_smack':
-    case 'teeth_suck':
-    case 'tsk_snap':
-      return 'Vocal tone: Impatient, unimpressed sharp clapback attitude (never pronounce stage directions or sound effect words).';
-    case 'mm_hmm':
-      return 'Vocal tone: Knowing, shady, unimpressed conversational cadence (never pronounce stage directions or sound effect words).';
-    case 'boss_throat_clear':
-      return 'Vocal tone: Calm, grounded, unbothered executive authority (never pronounce stage directions or sound effect words).';
-    default:
-      return '';
-  }
-}
-
-function injectHiddenNaturalPauses(
-  input: string,
-  emotion: string,
-  gesture: string,
-  mannerism?: string
-): string {
-  let s = input.trim();
-  if (!s) return s;
-
-  // Normalize clunky separators into natural breath pauses
-  s = s.replace(/\s*;\s*/g, ' — ').replace(/\s+-\s+/g, ' — ');
-
-  // Add subtle dramatic beat pauses after classic urban/reality-TV opening hooks
-  s = s.replace(
-    /^((?:Look|Listen|Honestly|Hold up|Wait|Girl|Baby|Sis|Bro|Man|Yo|Nah|Oh|Please|Excuse me|First of all|Excuse you)(?:\s+[a-z']+)?),\s+/i,
-    '$1... '
-  );
-
-  // Shape delivery pacing based on active character emotion & gesture (strictly hidden from UI)
-  if (emotion === 'suspicious' || emotion === 'scheming' || emotion === 'amused') {
-    // Slow-burn side-eye & petty punchline hang-time
-    s = s
-      .replace(/,\s+(and|but|so|because|cause|or)\s+/gi, '... $1 ')
-      .replace(/\?\s+/g, '?... ');
-  } else if (emotion === 'angry' || gesture === 'clapping_back' || gesture === 'pointing') {
-    // Snappy heated clapback punch breaks
-    s = s
-      .replace(/,\s+(and|but|because|cause|before|or)\s+/gi, ' — $1 ')
-      .replace(/!\s+/g, '! — ');
-  } else if (emotion === 'shocked') {
-    // Staccato disbelief pauses
-    s = s.replace(/,\s+/g, '... ').replace(/\?!\s*/g, '?!... ');
-  } else if (emotion === 'confident') {
-    // Executive poise beat before key assertion
-    s = s.replace(/,\s+(because|cause|so)\s+/gi, ' — $1 ');
-  }
-
-  return s.replace(/\s{2,}/g, ' ').trim();
-}
-
-function buildEmotionAcousticStyle(
-  emotion: string,
-  gesture: string,
-  isConfessional?: boolean,
-  mannerism?: string
-): string {
-  const emo = emotion.toLowerCase();
-  const gest = gesture.toLowerCase();
-  const parts: string[] = [];
-
-  const cueText = getMannerismVocalCueInstruction(mannerism);
-  if (cueText) {
-    parts.push(cueText);
-  }
-
-  switch (emo) {
-    case 'angry':
-      parts.push(
-        'Delivery (HEATED): Fiery, raw confrontation energy, sharp onset, fierce pitch spikes on stressed words, cutting attitude.'
-      );
-      break;
-    case 'suspicious':
-      parts.push(
-        'Delivery (SIDE-EYEING): Skeptical, unimpressed slow-burn shade, sarcastic upward inflection, dry dramatic pauses.'
-      );
-      break;
-    case 'amused':
-      parts.push(
-        'Delivery (PETTY SMIRK): Sly, amused superiority dripping with shade, smiling vocal color, teasing cadence on punchlines.'
-      );
-      break;
-    case 'shocked':
-      parts.push(
-        'Delivery (GAGGED): Wide-eyed stunned disbelief, crisp breathless tempo shifts, higher surprise inflections.'
-      );
-      break;
-    case 'scheming':
-      parts.push(
-        'Delivery (PLOTTING): Razor-sharp mastermind poise, controlled knowing cadence with pointed sarcastic emphasis.'
-      );
-      break;
-    case 'laughing':
-      parts.push(
-        'Delivery (ROASTING): Animated comedic roast energy, audible smile and chuckle in the voice, bouncy pitch swings.'
-      );
-      break;
-    case 'confident':
-    default:
-      parts.push(
-        'Delivery (BOSS ENERGY): Bold, grounded chest projection, decisive downward authority on final words, natural human rhythm.'
-      );
-      break;
-  }
-
-  if (gest === 'clapping_back') {
-    parts.push('Rhythmic clapback emphasis hitting key syllables cleanly.');
-  } else if (gest === 'hair_flip') {
-    parts.push('Unbothered diva flair with breezy attitude.');
-  } else if (gest === 'leaning_in') {
-    parts.push('Intimate, direct forward focus.');
-  } else if (gest === 'pointing') {
-    parts.push('Sharp accusing staccato emphasis.');
-  } else if (gest === 'shrugging') {
-    parts.push('Nonchalant upward shrug inflection.');
-  }
-
-  if (isConfessional) {
-    parts.push('Setting: Close-mic Confessional diary room—raw, unfiltered reality-TV commentary.');
-  }
-
-  return parts.join(' ');
-}
 
 const SERVER_ALWAYS_STRIP_SFX_REGEX =
   /\b(?:lip\s+smacks?|smacks?\s+lips|teeth\s+smacks?|smacks?\s+teeth|sucks?\s+teeth|sucking\s+teeth|kiss(?:es|ing)?\s+teeth|tsk(?:s|ing)?|tss+|mwah+|clearing\s+throat|clears?\s+throat|finger\s+snaps?|door\s+slams?|sips?\s+tea|mic\s+drop|drops?\s+mic|crowd\s+laughs?|crowd\s+cheers?|music\s+plays?|beat\s+drops?|uh-?huh|mm-?hmm?|mhm+|pfft+|hmm+)\b/gi;
@@ -220,15 +82,7 @@ function normalizeServerAmpersandsForSpeech(text: string): string {
   return text.replace(/([A-Za-z0-9'’]{2,})\s*&\s*([A-Za-z0-9'’]{2,})/g, '$1 and $2');
 }
 
-function prepareDialogueAndCueNotes(
-  raw: string,
-  opts?: { emotion?: string; gesture?: string; isConfessional?: boolean; mannerism?: string }
-): {
-  spokenDialogue: string;
-  flashTtsText: string;
-  liveTtsText: string;
-  cueNotes: string;
-} {
+function sanitizeCharacterDialogueOnly(raw: string): string {
   const stripAllSfxAndCues = (input: string): string => {
     let s = input.replace(SPEAKER_PREFIX_REGEX, '');
     for (let pass = 0; pass < 3 && /\*\*[^*\n]*(?:\*(?!\*)[^*\n]*)*\*\*/.test(s); pass++) {
@@ -309,313 +163,8 @@ function prepareDialogueAndCueNotes(
     return /[a-z0-9]/i.test(rescue) ? rescue : '';
   };
 
-  const spokenDialogue = enforceMildProfanityFilter(stripAllSfxAndCues(raw));
-  const emotion = (opts?.emotion || 'confident').toLowerCase();
-  const gesture = (opts?.gesture || 'idle').toLowerCase();
-
-  const flashTtsText =
-    injectHiddenNaturalPauses(spokenDialogue, emotion, gesture, opts?.mannerism) || spokenDialogue;
-  const liveTtsText = flashTtsText || spokenDialogue;
-
-  const emotionStyle = buildEmotionAcousticStyle(
-    emotion,
-    gesture,
-    opts?.isConfessional,
-    opts?.mannerism
-  );
-
-  return {
-    spokenDialogue,
-    flashTtsText,
-    liveTtsText,
-    cueNotes: emotionStyle,
-  };
+  return enforceMildProfanityFilter(stripAllSfxAndCues(raw));
 }
-
-function sanitizeCharacterDialogueOnly(raw: string): string {
-  return prepareDialogueAndCueNotes(raw).spokenDialogue;
-}
-
-// Persistent two-tier 24kHz 16-bit mono PCM cache (in-memory LRU + /tmp disk cache across restarts)
-const DISK_CACHE_DIR = '/tmp/bgm_tts_pcm_v11';
-try {
-  fs.mkdirSync(DISK_CACHE_DIR, { recursive: true });
-} catch {
-  // ignore if read-only tmp
-}
-
-/**
- * Broadcast-grade 16-bit signed LE mono PCM loudness normalizer for complete turns.
- * Boosts quiet/husky Live turns (e.g. contralto & low-register reads) up to crisp, loud studio presence
- * with soft-knee limiting so every single character is 100% clearly audible with zero clipping.
- * Strictly returns an even-byte-length Buffer (2-byte Int16LE aligned).
- */
-function normalizePcm16MonoBuffer(rawPcm: Buffer): Buffer {
-  const usableBytes = rawPcm.length - (rawPcm.length % 2);
-  if (usableBytes < 4) return Buffer.alloc(0);
-  const totalSamples = usableBytes / 2;
-
-  // Trim excessive leading/trailing dead silence while preserving clean natural breath margins
-  // (prevents 2+ seconds of trailing zero-silence from stalling turns or triggering watchdogs)
-  const silenceThreshold = 140;
-  let firstActive = -1;
-  let lastActive = -1;
-  for (let i = 0; i < totalSamples; i++) {
-    const abs = Math.abs(rawPcm.readInt16LE(i * 2));
-    if (abs >= silenceThreshold) {
-      if (firstActive === -1) firstActive = i;
-      lastActive = i;
-    }
-  }
-
-  let trimmedPcm = rawPcm.subarray(0, usableBytes);
-  if (firstActive !== -1 && lastActive > firstActive) {
-    // Keep up to 80ms (1920 samples) leading breath and 140ms (3360 samples) natural tail
-    const startSample = Math.max(0, firstActive - 1920);
-    const endSample = Math.min(totalSamples, lastActive + 3360);
-    if (endSample - startSample >= 600) {
-      trimmedPcm = rawPcm.subarray(startSample * 2, endSample * 2);
-    }
-  }
-
-  const trimmedBytes = trimmedPcm.length - (trimmedPcm.length % 2);
-  if (trimmedBytes < 4) return Buffer.alloc(0);
-  const sampleCount = trimmedBytes / 2;
-
-  let sumSq = 0;
-  let activeFrames = 0;
-  let peak = 0;
-  for (let i = 0; i < sampleCount; i++) {
-    const s = trimmedPcm.readInt16LE(i * 2);
-    const abs = Math.abs(s);
-    if (abs > peak) peak = abs;
-    // Only include non-silent frames in RMS calculation so natural pauses don't skew loudness
-    if (abs > 260) {
-      sumSq += s * s;
-      activeFrames += 1;
-    }
-  }
-
-  if (peak < 120) return trimmedPcm.subarray(0, trimmedBytes);
-
-  const rms = Math.sqrt(sumSq / Math.max(1, activeFrames || sampleCount));
-  const targetRms = 7400; // ~ -12.9 dBFS crisp, loud broadcast speech
-  const targetPeak = 30500; // ~ -0.6 dBFS ceiling
-
-  let gain = rms > 100 ? targetRms / rms : targetPeak / peak;
-  gain = Math.max(1.0, Math.min(3.8, gain));
-  if (peak * gain > 33500) {
-    gain = Math.max(1.0, 30800 / peak);
-  }
-
-  if (Math.abs(gain - 1.0) < 0.05) {
-    return trimmedPcm.subarray(0, trimmedBytes);
-  }
-
-  const out = Buffer.allocUnsafe(trimmedBytes);
-  for (let i = 0; i < sampleCount; i++) {
-    let amplified = trimmedPcm.readInt16LE(i * 2) * gain;
-    if (amplified > 28000) {
-      amplified = 28000 + Math.tanh((amplified - 28000) / 6000) * 4200;
-    } else if (amplified < -28000) {
-      amplified = -28000 + Math.tanh((amplified + 28000) / 6000) * 4200;
-    }
-    const clamped = Math.max(-32767, Math.min(32767, Math.round(amplified)));
-    out.writeInt16LE(clamped, i * 2);
-  }
-  return out;
-}
-
-/**
- * Uniform soft-limited presence boost for progressive streaming chunks.
- * Uses a fixed 1.32x gain (never variable per-chunk RMS) so live streaming has zero volume pumping
- * and strictly preserves 2-byte Int16LE sample alignment.
- */
-function boostLiveStreamChunk(evenPcm: Buffer): Buffer {
-  const usableBytes = evenPcm.length - (evenPcm.length % 2);
-  if (usableBytes < 2) return Buffer.alloc(0);
-  const sampleCount = usableBytes / 2;
-  const out = Buffer.allocUnsafe(usableBytes);
-  const liveGain = 1.85;
-  for (let i = 0; i < sampleCount; i++) {
-    let amplified = evenPcm.readInt16LE(i * 2) * liveGain;
-    if (amplified > 25500) {
-      amplified = 25500 + Math.tanh((amplified - 25500) / 8000) * 6500;
-    } else if (amplified < -25500) {
-      amplified = -25500 + Math.tanh((amplified + 25500) / 8000) * 6500;
-    }
-    const clamped = Math.max(-32767, Math.min(32767, Math.round(amplified)));
-    out.writeInt16LE(clamped, i * 2);
-  }
-  return out;
-}
-
-const pcmMemoryCache = new Map<string, Buffer>();
-const MAX_PCM_MEMORY_ITEMS = 600;
-
-function makeCacheHash(
-  characterId: string,
-  voiceName: string,
-  spokenDialogue: string,
-  emotion = 'confident',
-  mannerism = '',
-  styleFingerprint = '',
-  pitchOffset?: number,
-  speakingRate?: number
-): string {
-  const normalized = spokenDialogue.toLowerCase().trim();
-  const normEmotion = emotion.toLowerCase().trim() || 'confident';
-  const normMannerism = mannerism.toLowerCase().trim() || 'none';
-  const normStyle = styleFingerprint.slice(0, 160).toLowerCase().trim();
-  const pitchTag = typeof pitchOffset === 'number' && Number.isFinite(pitchOffset) ? pitchOffset.toFixed(2) : '1.00';
-  const rateTag = typeof speakingRate === 'number' && Number.isFinite(speakingRate) ? speakingRate.toFixed(2) : '1.00';
-  return crypto
-    .createHash('sha1')
-    .update(`v11::${characterId}::${voiceName}::p${pitchTag}::r${rateTag}::${normEmotion}::${normMannerism}::${normStyle}::${normalized}`)
-    .digest('hex');
-}
-
-function isPcmBufferAudible(pcm: Buffer, minBytes = 1200, minPeak = 160): boolean {
-  const usable = pcm.length - (pcm.length % 2);
-  if (usable < minBytes) return false;
-  let peak = 0;
-  for (let i = 0; i < usable; i += 8) {
-    const abs = Math.abs(pcm.readInt16LE(i));
-    if (abs > peak) peak = abs;
-    if (peak >= minPeak) return true;
-  }
-  return peak >= minPeak;
-}
-
-function getCachedPcm(hash: string): Buffer | null {
-  const mem = pcmMemoryCache.get(hash);
-  if (mem && mem.length > 800) {
-    const evenLen = mem.length - (mem.length % 2);
-    const aligned = evenLen === mem.length ? mem : mem.subarray(0, evenLen);
-    if (isPcmBufferAudible(aligned, 1200, 150)) {
-      pcmMemoryCache.delete(hash);
-      pcmMemoryCache.set(hash, aligned);
-      return aligned;
-    }
-    pcmMemoryCache.delete(hash);
-  }
-  try {
-    const filePath = path.join(DISK_CACHE_DIR, `${hash}.pcm`);
-    if (fs.existsSync(filePath)) {
-      const buf = fs.readFileSync(filePath);
-      const evenLen = buf.length - (buf.length % 2);
-      if (evenLen > 800) {
-        const aligned = evenLen === buf.length ? buf : buf.subarray(0, evenLen);
-        if (isPcmBufferAudible(aligned, 1200, 150)) {
-          saveCachedPcmToMem(hash, aligned);
-          return aligned;
-        }
-        // Purge corrupted/silent cached clip from disk so it regenerates cleanly
-        try {
-          fs.unlinkSync(filePath);
-        } catch {
-          // ignore
-        }
-      }
-    }
-  } catch {
-    // ignore disk read errors
-  }
-  return null;
-}
-
-function saveCachedPcmToMem(hash: string, pcm: Buffer): void {
-  if (pcmMemoryCache.size >= MAX_PCM_MEMORY_ITEMS) {
-    const oldest = pcmMemoryCache.keys().next().value;
-    if (oldest) pcmMemoryCache.delete(oldest);
-  }
-  pcmMemoryCache.set(hash, pcm);
-}
-
-function saveCachedPcm(hash: string, rawPcm: Buffer): Buffer {
-  if (rawPcm.length <= 800) return rawPcm.subarray(0, rawPcm.length - (rawPcm.length % 2));
-  const normalized = normalizePcm16MonoBuffer(rawPcm);
-  if (!isPcmBufferAudible(normalized, 1200, 150)) return normalized;
-  saveCachedPcmToMem(hash, normalized);
-  try {
-    const filePath = path.join(DISK_CACHE_DIR, `${hash}.pcm`);
-    fs.writeFile(filePath, normalized, () => {});
-  } catch {
-    // ignore disk write errors
-  }
-  return normalized;
-}
-
-/**
- * Wraps raw 24kHz, 16-bit signed little-endian mono PCM into a standard 44-byte RIFF WAV file.
- */
-function wrapPcm24kMonoToWav(pcmBuffer: Buffer): Buffer {
-  const sampleRate = 24000;
-  const numChannels = 1;
-  const bitsPerSample = 16;
-  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
-  const blockAlign = (numChannels * bitsPerSample) / 8;
-  const dataSize = pcmBuffer.length - (pcmBuffer.length % 2);
-
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + dataSize, 4);
-  header.write('WAVE', 8);
-  header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16); // PCM chunk size
-  header.writeUInt16LE(1, 20); // AudioFormat = 1 (PCM)
-  header.writeUInt16LE(numChannels, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(byteRate, 28);
-  header.writeUInt16LE(blockAlign, 32);
-  header.writeUInt16LE(bitsPerSample, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(dataSize, 40);
-
-  return Buffer.concat([header, pcmBuffer.subarray(0, dataSize)]);
-}
-
-const FEMALE_STUDIO_VOICES = new Set([
-  'Achernar',
-  'Aoede',
-  'Autonoe',
-  'Callirrhoe',
-  'Despina',
-  'Erinome',
-  'Gacrux',
-  'Kore',
-  'Laomedeia',
-  'Leda',
-  'Pulcherrima',
-  'Sulafat',
-  'Vindemiatrix',
-  'Zephyr',
-]);
-const MALE_STUDIO_VOICES = new Set([
-  'Achird',
-  'Algenib',
-  'Algieba',
-  'Alnilam',
-  'Charon',
-  'Enceladus',
-  'Fenrir',
-  'Iapetus',
-  'Orus',
-  'Puck',
-  'Rasalgethi',
-  'Sadachbia',
-  'Sadaltager',
-  'Schedar',
-  'Umbriel',
-  'Zubenelgenubi',
-]);
-const ALLOWED_STUDIO_VOICES = new Set<string>([
-  ...FEMALE_STUDIO_VOICES,
-  ...MALE_STUDIO_VOICES,
-]);
-
-type LiveWorkerVoiceName = 'Kore' | 'Zephyr' | 'Aoede' | 'Leda' | 'Fenrir' | 'Puck' | 'Charon';
-type CoreFlashVoiceName = 'Puck' | 'Charon' | 'Kore' | 'Fenrir' | 'Zephyr';
 
 const AFRICAN_AMERICAN_MALE_IDS = new Set<string>([
   'khalil',
@@ -667,130 +216,7 @@ function normalizeServerCharacterId(rawId: string): string {
   return cleaned;
 }
 
-function mapVoiceToLiveWorker(voice: string): LiveWorkerVoiceName {
-  if (
-    voice === 'Kore' ||
-    voice === 'Zephyr' ||
-    voice === 'Aoede' ||
-    voice === 'Leda' ||
-    voice === 'Fenrir' ||
-    voice === 'Puck' ||
-    voice === 'Charon'
-  ) {
-    return voice;
-  }
-  if (MALE_STUDIO_VOICES.has(voice)) {
-    if (voice === 'Algenib' || voice === 'Algieba' || voice === 'Alnilam' || voice === 'Orus') {
-      return 'Fenrir';
-    }
-    if (voice === 'Iapetus' || voice === 'Rasalgethi' || voice === 'Schedar') {
-      return 'Puck';
-    }
-    return 'Charon';
-  }
-  // Balanced 4-way female Live worker mapping so contrasting cast voices never collide:
-  // Kore: Kore, Gacrux (Tyshea), Sulafat, Pulcherrima
-  // Zephyr: Zephyr (Sasha), Laomedeia, Autonoe
-  // Leda: Leda, Achernar, Erinome
-  // Aoede: Aoede, Despina, Vindemiatrix, Callirrhoe
-  if (voice === 'Gacrux' || voice === 'Sulafat' || voice === 'Pulcherrima') {
-    return 'Kore';
-  }
-  if (voice === 'Laomedeia' || voice === 'Autonoe') {
-    return 'Zephyr';
-  }
-  if (voice === 'Achernar' || voice === 'Erinome') {
-    return 'Leda';
-  }
-  return 'Aoede';
-}
-
-function mapVoiceToCoreFlashFallback(voice: string): CoreFlashVoiceName {
-  const live = mapVoiceToLiveWorker(voice);
-  if (live === 'Aoede') return 'Kore';
-  if (live === 'Leda') return 'Zephyr';
-  return live;
-}
-
-function resolveAuthoritativeVoiceAndPersona(params: {
-  characterId: string;
-  requestedVoiceName: string;
-  stylePrompt: string;
-  cueNotes: string;
-  pitchOffset?: number;
-  speakingRate?: number;
-}): {
-  selectedVoice: string;
-  urbanPersona: string;
-} {
-  const normId = normalizeServerCharacterId(params.characterId);
-  const isAnyMale = ALL_MALE_CHARACTER_IDS.has(normId);
-  const isAaMale = AFRICAN_AMERICAN_MALE_IDS.has(normId);
-  const isYouthMale = normId === 'devon' || normId === 'miles';
-
-  let selectedVoice = ALLOWED_STUDIO_VOICES.has(params.requestedVoiceName)
-    ? params.requestedVoiceName
-    : isAnyMale
-      ? isYouthMale
-        ? 'Puck'
-        : 'Charon'
-      : 'Kore';
-
-  // Enforce strict sex match while preserving all 30 unique studio voices
-  if (isAnyMale && !MALE_STUDIO_VOICES.has(selectedVoice)) {
-    selectedVoice = isYouthMale ? 'Puck' : 'Charon';
-  } else if (!isAnyMale && MALE_STUDIO_VOICES.has(selectedVoice)) {
-    selectedVoice = 'Kore';
-  }
-
-  const isMaleVoice = isAnyMale || MALE_STUDIO_VOICES.has(selectedVoice);
-  const hasDetailedPersona = /Speaker persona:/i.test(params.stylePrompt || '');
-
-  const vocalGuardrail = hasDetailedPersona
-    ? isAaMale && !isYouthMale
-      ? 'Maintain authentic African-American masculine vocal resonance matching the exact age and regional heritage above—never feminine.'
-      : isMaleVoice
-        ? 'Maintain natural masculine vocal resonance matching the exact age and regional heritage above.'
-        : 'Preserve the exact age, vocal texture, pitch register, speaking tempo, cultural heritage, and bilingual pronunciation described above.'
-    : isAaMale && !isYouthMale
-      ? 'Voice identity: Authentic African American male with rich, grounded masculine resonance and natural regional cadence.'
-      : isMaleVoice
-        ? 'Voice identity: Authentic urban American male with natural pacing matching the character age.'
-        : 'Voice identity: Authentic expressive female speaker matching the exact character age and background.';
-
-  let acousticDirection = '';
-  if (typeof params.pitchOffset === 'number' && Number.isFinite(params.pitchOffset) && !/Vocal pitch register:/i.test(params.stylePrompt || '')) {
-    if (!isMaleVoice) {
-      if (params.pitchOffset <= 0.90) {
-        acousticDirection += ' Keep vocal register deeply grounded in a rich low alto tone.';
-      } else if (params.pitchOffset >= 1.12) {
-        acousticDirection += ' Keep vocal register noticeably bright, sharp, and elevated in a higher soprano-mezzo tone.';
-      }
-    } else if (params.pitchOffset <= 0.80) {
-      acousticDirection += ' Keep vocal register deep and resonant in a low bass-baritone.';
-    } else if (params.pitchOffset >= 0.96) {
-      acousticDirection += ' Keep vocal register lighter and brighter in an energetic youthful tenor-baritone.';
-    }
-  }
-  if (typeof params.speakingRate === 'number' && Number.isFinite(params.speakingRate) && !/Speaking tempo:/i.test(params.stylePrompt || '')) {
-    if (params.speakingRate <= 0.94) {
-      acousticDirection += ' Speak at a steady, measured, deliberate pace.';
-    } else if (params.speakingRate >= 1.06) {
-      acousticDirection += ' Speak at a brisk, punchy, energetic pace.';
-    }
-  }
-
-  const cleanStylePrompt = (params.stylePrompt || '')
-    .replace(/(\*[^*\n]+\*|\[[^\]\n]*\]|~[^~\n]+~|<[^>]+>|\|[^|\n]+\|)/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  const urbanPersona = `${cleanStylePrompt}${acousticDirection} ${params.cueNotes} ${vocalGuardrail} Speak clearly into the studio mic with natural human breath, expressive timing, authentic bilingual/regional pronunciation, and zero robotic flatness. Speak ONLY the literal scripted dialogue words—never vocalize sound effects, action verbs, or stage directions aloud.`.trim();
-
-  return { selectedVoice, urbanPersona };
-}
-
-// Server-side TTS synthesis & Live voice workers removed (100% offline Web Audio SFX mode).
+// Server-side TTS synthesis & voice workers removed (100% offline Web Audio SFX mode).
 
 interface StripeStoreProduct {
   id: 'b2b_full_game_no_ads' | 'b2b_behind_the_scenes';
@@ -1095,8 +521,7 @@ async function startServer() {
       ok: true,
       aiConfigured: Boolean(ai),
       stripeConfigured: Boolean(stripe),
-      mode: 'authentic-urban-flash-and-live-tts',
-      cachedClips: pcmMemoryCache.size,
+      mode: 'offline-sfx-and-story-engine',
     });
   });
 
@@ -1327,7 +752,7 @@ Rules:
 - Output ONLY the spoken line with no quotes, no speaker name, and no stage directions.`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: `React in character to this event: ${situation || 'Someone just flexed a new upgrade.'}`,
         config: {
           systemInstruction,
@@ -1400,7 +825,7 @@ Rules:
         .join('\n');
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: `Generate a spontaneous 3-turn back-and-forth urban street reality-TV conversation inside ${body.venueName || 'the VIP Lounge'} between these characters about: "${body.topic || 'who really runs Baddies to Boardrooms today'}".
 Characters:
 ${castBrief}

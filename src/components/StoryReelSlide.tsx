@@ -308,7 +308,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
   const [likeCount, setLikeCount] = useState(() => 28400 + reelIndex * 4150);
   const [useAltCam, setUseAltCam] = useState(false);
   const [shakeScreen, setShakeScreen] = useState(false);
-  const isAutoPlay = false;
+  const isAutoPlay = Boolean(autoPlay);
   const [choiceCountdown, setChoiceCountdown] = useState<number | null>(null);
   const [choiceTimerPaused, setChoiceTimerPaused] = useState(false);
   const [statusBannerExpanded, setStatusBannerExpanded] = useState(false);
@@ -655,16 +655,20 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
     playTicks: true,
   });
 
-  // Trigger subtle episode transition whoosh & ambient room tone on active slide / venue change
+  // Trigger subtle episode transition whoosh & ambient room tone asynchronously so Beat 0 text starts at 0ms
   const prevSlideActiveRef = useRef<boolean>(false);
   useEffect(() => {
-    if (isActiveSlide && !prevSlideActiveRef.current) {
-      soundEngine.playEpisodeTransition();
-    }
+    const shouldPlayTransition = isActiveSlide && !prevSlideActiveRef.current;
     prevSlideActiveRef.current = isActiveSlide;
-    if (isActiveSlide) {
-      soundEngine.setAmbientVenue(currentBeat?.venueOverride || venueId);
-    }
+    if (!isActiveSlide) return undefined;
+    const targetVenue = currentBeat?.venueOverride || venueId;
+    const t = window.setTimeout(() => {
+      if (shouldPlayTransition) {
+        soundEngine.playEpisodeTransition();
+      }
+      soundEngine.setAmbientVenue(targetVenue);
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [isActiveSlide, currentBeat?.venueOverride, venueId]);
 
   const speakBeatNow = (explicitReplay = false) => {
@@ -1142,7 +1146,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
         !isActiveSlideRef.current ||
         !stepNow ||
         stepNow.kind === 'cutscene' ||
-        audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
         audioEngine.hasFailedTurn() ||
         autoFlowTimerRef.current !== null ||
@@ -1212,16 +1215,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
 
   const ensureUnmutedForManualReplay = () => {
     onUnlockAudio();
-    const curSettings = audioEngine.getSettings();
-    if (curSettings.isMuted || curSettings.voiceVolume <= 0.05) {
-      audioEngine.updateSettings({
-        isMuted: false,
-        voiceVolume: curSettings.voiceVolume <= 0.05 ? 0.95 : curSettings.voiceVolume,
-      });
-    }
-    if (isMuted) {
-      onToggleMute();
-    }
   };
 
   const { runLocked } = useActionLock(400);
@@ -1360,7 +1353,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
   // 10-second soft-lock watchdog: unlocks manual Force Advance UI & only auto-advances completed lines (NEVER double-speaks or resets!)
   const { stalled: isBeatStalled } = useStageWatchdog(
     `${reelId}:${phase}:${beatIndex}:${liveReactionOverride?.text || ''}`,
-    Boolean(isActiveSlide && isPaidUnlocked && currentStep?.kind === 'dialogue'),
+    Boolean(isAutoPlay && isActiveSlide && isPaidUnlocked && currentStep?.kind === 'dialogue'),
     10000,
     () => {
       const stepNow = currentStepRef.current;
@@ -1369,7 +1362,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
         stepNow.kind !== 'dialogue' ||
         !autoFlowRef.current ||
         !audioUnlocked ||
-        audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
         audioEngine.hasFailedTurn() ||
         autoFlowTimerRef.current !== null ||
@@ -2054,19 +2046,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
         <div className="flex flex-col items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={onToggleMute}
-            title={isMuted ? 'Unmute Voices' : 'Mute Audio'}
-            className="min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] rounded-full bg-[#0d0915]/80 border border-white/15 flex items-center justify-center text-white"
-          >
-            {isMuted ? (
-              <VolumeX className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-rose-400" />
-            ) : (
-              <Volume2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-300" />
-            )}
-          </button>
-
-          <button
-            type="button"
             onClick={onToggleSubtitles}
             title="Toggle Subtitles"
             className={`min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] rounded-full border flex items-center justify-center ${
@@ -2535,7 +2514,11 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                       : currentStep?.kind === 'dialogue' && !currentStep.isLastInScene
                         ? 'Next Line'
                         : mode === 'episode'
-                          ? 'Next Decision'
+                          ? phase === 'cp3_res'
+                            ? 'Finish Episode'
+                            : phase === 'cp1_res' || phase === 'cp2_res'
+                              ? 'Next Scene'
+                              : 'Next Decision'
                           : venueScene
                             ? 'Complete Showdown'
                             : 'Continue'}

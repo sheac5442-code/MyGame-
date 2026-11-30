@@ -78,10 +78,21 @@ export type PoetStoryTriggerType =
   | 'cast_portrait'
   | 'signature_showcase';
 
+export type PoetryStyleTag =
+  | 'raw_slam_spoken_word'
+  | 'sharp_street_conscious'
+  | 'boardroom_ambition'
+  | 'unfiltered_accountability'
+  | 'soulful_melodic'
+  | 'heartbreak_healing'
+  | 'coastal_confessional'
+  | 'emotional_conflict_grace';
+
 export interface PoetLineTurn {
   id: string;
   poetId: PoetId;
   poseId: PoetPoseId;
+  styleTag?: PoetryStyleTag;
   stanzaLabel?: string;
   lines: string[];
   emotion: EmotionState;
@@ -117,6 +128,9 @@ export interface PoemPiece {
   hideTitleInsidePerformanceBody?: boolean;
   poetId: PoetId | 'both';
   performanceFormat: PoetPerformanceFormat;
+  /** Strict poetry style tag enforcing poet-to-poem voice & theme alignment */
+  styleTag: PoetryStyleTag;
+  secondaryStyleTag?: PoetryStyleTag;
   category: PoetryCategory;
   secondaryCategories?: PoetryCategory[];
   backdropAngle: PoetBackdropAngle;
@@ -167,6 +181,8 @@ export interface PoetProfileSpec {
   hometown: string;
   moniker: string;
   archetypeLabel: string;
+  styleLabel: string;
+  styleTags: PoetryStyleTag[];
   voiceProfileId: string;
   signatureSummary: string;
   styleDescription: string;

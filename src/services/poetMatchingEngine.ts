@@ -1,5 +1,5 @@
 import { CAST_ROSTER } from '../data/charactersAndVoices';
-import { POETS_CORNER_POEMS } from '../data/poetsCornerLibrary';
+import { POETS_CORNER_POEMS, POET_PROFILES } from '../data/poetsCornerLibrary';
 import {
   CharacterId,
   CharacterRelationshipState,
@@ -11,10 +11,25 @@ import {
   PoetPerformanceFormat,
   PoetStoryTriggerType,
   PoetryArchiveEntry,
+  PoetryStyleTag,
 } from '../types/poets';
 
 const POETS_ARCHIVE_KEY = 'bgm_poets_corner_archive_v1';
 const POETS_VERBATIM_KEY = 'bgm_poets_corner_verbatim_v1';
+const POETS_USED_LEDGER_KEY = 'bgm_poets_corner_used_global_v1';
+
+export interface UsedPoemsLedger {
+  ids: string[];
+  titles: string[];
+}
+
+// In-memory global backup so zero-repetition holds even within a session where storage is unavailable
+const memoryUsedPoemIds = new Set<string>();
+const memoryUsedPoemTitles = new Set<string>();
+
+function normalizePoemTitleKey(title: string): string {
+  return title.trim().toLowerCase().replace(/\s+/g, ' ');
+}
 
 export interface VerbatimCreatorOverride {
   poemId: 'poem_ty_what_they_see' | 'poem_mary_conflict_within';
@@ -120,7 +135,102 @@ export function loadPoetsArchive(): PoetryArchiveEntry[] {
   }
 }
 
+/**
+ * Loads the persistent global ledger of every poem ID and title ever shown or performed
+ * across all episodes, scenes, and playthrough states (unioned with archive history).
+ */
+export function loadUsedPoemsLedger(): UsedPoemsLedger {
+  const idSet = new Set<string>(memoryUsedPoemIds);
+  const titleSet = new Set<string>(memoryUsedPoemTitles);
+
+  try {
+    const raw = window.localStorage.getItem(POETS_USED_LEDGER_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<UsedPoemsLedger>;
+      if (Array.isArray(parsed?.ids)) {
+        for (const id of parsed.ids) {
+          if (typeof id === 'string' && id.trim()) idSet.add(id.trim());
+        }
+      }
+      if (Array.isArray(parsed?.titles)) {
+        for (const title of parsed.titles) {
+          if (typeof title === 'string' && title.trim()) {
+            titleSet.add(normalizePoemTitleKey(title));
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read errors and fall back to memory + archive
+  }
+
+  // Union with previously archived poems so players upgrading never see past poems repeat
+  const archive = loadPoetsArchive();
+  for (const entry of archive) {
+    if (entry.poemId) idSet.add(entry.poemId);
+    if (entry.title) titleSet.add(normalizePoemTitleKey(entry.title));
+  }
+
+  return {
+    ids: Array.from(idSet),
+    titles: Array.from(titleSet),
+  };
+}
+
+/**
+ * Permanently marks a poem ID & title as used across the entire game so it is never
+ * auto-selected or displayed a second time in any episode, scene, or playthrough state.
+ */
+export function markPoemAsUsed(poem: Pick<PoemPiece, 'id' | 'title'>): UsedPoemsLedger {
+  const cleanId = poem.id.trim();
+  const cleanTitle = normalizePoemTitleKey(poem.title);
+
+  if (cleanId) memoryUsedPoemIds.add(cleanId);
+  if (cleanTitle) memoryUsedPoemTitles.add(cleanTitle);
+
+  const existing = loadUsedPoemsLedger();
+  const idSet = new Set<string>(existing.ids);
+  const titleSet = new Set<string>(existing.titles);
+  if (cleanId) idSet.add(cleanId);
+  if (cleanTitle) titleSet.add(cleanTitle);
+
+  const next: UsedPoemsLedger = {
+    ids: Array.from(idSet),
+    titles: Array.from(titleSet),
+  };
+
+  try {
+    window.localStorage.setItem(POETS_USED_LEDGER_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  return next;
+}
+
+export function isPoemUsed(
+  poem: Pick<PoemPiece, 'id' | 'title'>,
+  extraExcludeIds: string[] = []
+): boolean {
+  const ledger = loadUsedPoemsLedger();
+  const usedIds = new Set<string>([...ledger.ids, ...extraExcludeIds]);
+  const usedTitles = new Set<string>(ledger.titles);
+  return usedIds.has(poem.id) || usedTitles.has(normalizePoemTitleKey(poem.title));
+}
+
+export function getRemainingUnusedPoems(excludePoemIds: string[] = []): PoemPiece[] {
+  const ledger = loadUsedPoemsLedger();
+  const usedIds = new Set<string>([...ledger.ids, ...excludePoemIds]);
+  const usedTitles = new Set<string>(ledger.titles);
+  return POETS_CORNER_POEMS.map((p) => getEffectivePoemPiece(p)).filter(
+    (poem) => !usedIds.has(poem.id) && !usedTitles.has(normalizePoemTitleKey(poem.title))
+  );
+}
+
 export function savePoetArchiveEntry(entry: PoetryArchiveEntry): PoetryArchiveEntry[] {
+  // Always keep the global zero-repetition ledger locked in sync with archived performances
+  markPoemAsUsed({ id: entry.poemId, title: entry.title });
+
   const current = loadPoetsArchive();
   const deduped = current.filter(
     (item) =>
@@ -145,8 +255,74 @@ export interface ContinuityCheckResult {
 }
 
 /**
+ * Strict poet-to-poem style verification gate:
+ * - Ty (raw slam/spoken word, sharp street-conscious, boardroom ambition, unfiltered accountability)
+ * - Mary (soulful/melodic, heartbreak/healing, coastal confessional, emotional conflict & grace)
+ * Guarantees a soft romantic/coastal poem is never assigned to Ty and a gritty slam indictment is never assigned to Mary.
+ */
+export function verifyPoetStyleMatch(poem: PoemPiece): ContinuityCheckResult {
+  const tyAllowed = new Set<PoetryStyleTag>(POET_PROFILES.ty_poet.styleTags);
+  const maryAllowed = new Set<PoetryStyleTag>(POET_PROFILES.mary_poet.styleTags);
+
+  if (poem.poetId === 'ty_poet') {
+    if (!tyAllowed.has(poem.styleTag)) {
+      return {
+        valid: false,
+        reason: `Poem "${poem.title}" style (${poem.styleTag}) does not match Ty's profile.`,
+      };
+    }
+    const invalidTurn = poem.turns.find((t) => t.poetId !== 'ty_poet');
+    if (invalidTurn) {
+      return {
+        valid: false,
+        reason: `Solo Ty poem "${poem.title}" contains non-Ty turn (${invalidTurn.id}).`,
+      };
+    }
+    return { valid: true };
+  }
+
+  if (poem.poetId === 'mary_poet') {
+    if (!maryAllowed.has(poem.styleTag)) {
+      return {
+        valid: false,
+        reason: `Poem "${poem.title}" style (${poem.styleTag}) does not match Mary's profile.`,
+      };
+    }
+    const invalidTurn = poem.turns.find((t) => t.poetId !== 'mary_poet');
+    if (invalidTurn) {
+      return {
+        valid: false,
+        reason: `Solo Mary poem "${poem.title}" contains non-Mary turn (${invalidTurn.id}).`,
+      };
+    }
+    return { valid: true };
+  }
+
+  // Duet / Two-Perspectives: verify both voices participate and any turn-level styleTag matches its poet
+  const hasTy = poem.turns.some((t) => t.poetId === 'ty_poet');
+  const hasMary = poem.turns.some((t) => t.poetId === 'mary_poet');
+  if (!hasTy || !hasMary) {
+    return {
+      valid: false,
+      reason: `Duet poem "${poem.title}" must include both Ty and Mary turns.`,
+    };
+  }
+  for (const turn of poem.turns) {
+    if (!turn.styleTag) continue;
+    const allowed = turn.poetId === 'ty_poet' ? tyAllowed : maryAllowed;
+    if (!allowed.has(turn.styleTag)) {
+      return {
+        valid: false,
+        reason: `Turn "${turn.id}" style (${turn.styleTag}) mismatches ${turn.poetId}.`,
+      };
+    }
+  }
+  return { valid: true };
+}
+
+/**
  * Fact-verification gate guaranteeing every selected poem aligns cleanly with active cast lore,
- * season progression, and generation bounds with zero plot holes.
+ * season progression, poet style profile, and generation bounds with zero plot holes.
  */
 export function verifyPoemContinuity(
   poem: PoemPiece,
@@ -157,6 +333,11 @@ export function verifyPoemContinuity(
   }
 ): ContinuityCheckResult {
   const { activeSeason, completedEpisodeIds = [], relationships } = options;
+
+  const styleCheck = verifyPoetStyleMatch(poem);
+  if (!styleCheck.valid) {
+    return styleCheck;
+  }
 
   if (poem.minSeason && activeSeason < poem.minSeason) {
     return {
@@ -334,7 +515,8 @@ export interface SelectPoemParams {
 }
 
 /**
- * Picks the highest-resonance, continuity-verified poem for the current Reunion or dramatic turn.
+ * Picks the highest-resonance, continuity-verified, style-matched poem strictly from the
+ * remaining globally UNUSED pool so no poem ID or title ever repeats across episodes or playthroughs.
  */
 export function selectPoemForStoryMoment({
   activeSeason,
@@ -347,38 +529,69 @@ export function selectPoemForStoryMoment({
 }: SelectPoemParams): PoemPiece {
   const trigger = inferStoryTriggerFromEpisode(episode, branch);
   const episodeCast = new Set<string>(episode?.activeCharacters || []);
-  const archive = loadPoetsArchive();
-  const performedIds = new Set<string>([
-    ...excludePoemIds,
-    ...archive.map((a) => a.poemId),
-  ]);
+  const ledger = loadUsedPoemsLedger();
+  const usedIds = new Set<string>([...excludePoemIds, ...ledger.ids]);
+  const usedTitles = new Set<string>(ledger.titles);
 
-  const candidates = POETS_CORNER_POEMS.map((p) => getEffectivePoemPiece(p)).filter((poem) => {
-    // Wait until creator pastes verbatim text before auto-picking signature pending slots in story triggers
-    if (poem.isCreatorSignature && poem.creatorVerbatimPending) {
-      return false;
-    }
-    const check = verifyPoemContinuity(poem, {
-      activeSeason,
-      completedEpisodeIds,
-      relationships,
-    });
-    return check.valid;
-  });
+  const isUnused = (poem: PoemPiece): boolean =>
+    !usedIds.has(poem.id) && !usedTitles.has(normalizePoemTitleKey(poem.title));
 
-  const pool =
-    candidates.length > 0
-      ? candidates
-      : POETS_CORNER_POEMS.filter((p) => !p.creatorVerbatimPending).map(getEffectivePoemPiece);
+  const allReadyPoems = POETS_CORNER_POEMS.map((p) => getEffectivePoemPiece(p)).filter(
+    (poem) =>
+      !(poem.isCreatorSignature && poem.creatorVerbatimPending) &&
+      verifyPoetStyleMatch(poem).valid
+  );
 
-  const recentPerformedIds = new Set<string>(archive.slice(0, 4).map((a) => a.poemId));
+  // STRICT GLOBAL ANTI-REPETITION: Pull strictly from the remaining unused pool first
+  const allUnusedPoems = allReadyPoems.filter(isUnused);
+
+  const continuityValidUnused = allUnusedPoems.filter(
+    (poem) =>
+      verifyPoemContinuity(poem, {
+        activeSeason,
+        completedEpisodeIds,
+        relationships,
+      }).valid
+  );
+
+  // If the player explicitly picked a format, prioritize unused poems matching that format
+  const preferredFormatUnused =
+    preferredFormat !== 'auto'
+      ? continuityValidUnused.filter((p) => p.performanceFormat === preferredFormat)
+      : [];
+
+  let pool: PoemPiece[];
+  if (preferredFormatUnused.length > 0) {
+    pool = preferredFormatUnused;
+  } else if (continuityValidUnused.length > 0) {
+    pool = continuityValidUnused;
+  } else if (allUnusedPoems.length > 0) {
+    // Still strictly unused: expand across seasons rather than ever repeating a used poem
+    const formatMatchedUnused =
+      preferredFormat !== 'auto'
+        ? allUnusedPoems.filter((p) => p.performanceFormat === preferredFormat)
+        : [];
+    pool = formatMatchedUnused.length > 0 ? formatMatchedUnused : allUnusedPoems;
+  } else {
+    // Only reachable once 100% of every poem in the entire library has been performed
+    const continuityValidAny = allReadyPoems.filter(
+      (poem) =>
+        verifyPoemContinuity(poem, {
+          activeSeason,
+          completedEpisodeIds,
+          relationships,
+        }).valid
+    );
+    pool = continuityValidAny.length > 0 ? continuityValidAny : allReadyPoems;
+  }
+
   const combinedStoryContext = `${episode?.title || ''} ${episode?.synopsis || ''} ${
     episode?.settingLabel || ''
   } ${branch?.title || ''} ${branch?.memorySummary || ''} ${
     branch?.eventModeLabel || ''
   }`.toLowerCase();
 
-  let bestPoem = pool[0] || getEffectivePoemPiece(POETS_CORNER_POEMS[2]);
+  let bestPoem = pool[0] || getEffectivePoemPiece(POETS_CORNER_POEMS[0]);
   let bestScore = -Infinity;
 
   for (const poem of pool) {
@@ -420,18 +633,10 @@ export function selectPoemForStoryMoment({
     if (episode && poem.generationFocus === episode.generation) {
       score += 12;
     }
-    if (!performedIds.has(poem.id)) {
-      score += 20;
-    } else if (recentPerformedIds.has(poem.id)) {
-      // Strongly discourage repeating a poem that was just performed recently
-      score -= 36;
-    } else {
-      // Allow a meaningful return in a later season only when theme & trigger fit strongly
-      score -= 12;
-    }
 
-    // Small deterministic tie-breaker per episode so reunions feel fresh across seasons
-    const deterministicJitter = ((poem.id.length * 13 + (episode?.id || activeSeason) * 5) % 9) * 0.5;
+    // Small deterministic tie-breaker per episode so reunions & milestones stay fresh across seasons
+    const deterministicJitter =
+      ((poem.id.length * 13 + (episode?.id || activeSeason) * 5 + ledger.ids.length * 3) % 9) * 0.5;
     score += deterministicJitter;
 
     if (score > bestScore) {

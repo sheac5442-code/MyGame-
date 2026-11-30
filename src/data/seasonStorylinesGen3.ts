@@ -1,7 +1,7 @@
 import { REBOOT_EPISODES_BY_SEASON } from './rebootEpisodes';
 import { EpisodeBlueprint, SeasonMeta, VenueId } from '../types/game';
-import imgAuditionStageB2B from '../assets/images/audition_stage_b2b_1795614896484.webp';
-import imgVipLoungeB2B from '../assets/images/vip_lounge_b2b_clean_1795614919260.webp';
+const imgAuditionStageB2B = '/images/backgrounds/audition_stage_b2b_1795614896484.webp';
+const imgVipLoungeB2B = '/images/backgrounds/vip_lounge_b2b_clean_1795614919260.webp';
 
 interface SeasonHeaderSeed {
   seasonNumber: number;
@@ -32,7 +32,7 @@ const GEN3_HEADERS: SeasonHeaderSeed[] = [
       'Following Priya’s Paris departure, South Beach stylist Julian welcomes Zari and Kenya into high-stakes buyout warfare as Hollis Sterling tries buying Parcel 404 out from under the house.',
     locationTheme: 'Salvador Yacht & Penthouse Boardroom · Season 16',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_international_yacht.webp',
+    coverUrl: '/images/backgrounds/env_international_yacht.webp',
   },
   {
     seasonNumber: 17,
@@ -52,7 +52,7 @@ const GEN3_HEADERS: SeasonHeaderSeed[] = [
       'Priya sweeps back from Paris armed with international regulatory receipts—uniting eight cast leaders to torch island extortion plots, expose shady cutaways, and sweep the Reunion unopposed.',
     locationTheme: 'City Nightclub & Beach Shores · Season 18',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_beach_pool.webp',
+    coverUrl: '/images/backgrounds/env_beach_pool.webp',
   },
   {
     seasonNumber: 19,
@@ -62,7 +62,7 @@ const GEN3_HEADERS: SeasonHeaderSeed[] = [
       'Gen 1 heavyweight Carmen, Gen 2 Counsel Lexi Cross, and Gen 3 architect Zuri converge on twin mahogany doors to settle two decades of receipts and ratify an unbreakable Constitution.',
     locationTheme: 'Three-Era Summit Mansion · Season 19',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_penthouse_apt.webp',
+    coverUrl: '/images/backgrounds/env_penthouse_apt.webp',
   },
   {
     seasonNumber: 20,
@@ -72,7 +72,7 @@ const GEN3_HEADERS: SeasonHeaderSeed[] = [
       'Founder Tyshea joins legends across all three generations to smash carriage blackouts, open the Permanent Creator Complex, seal an eternal cast-owned endowment, and take the final bow as business owners, founders, and boardroom CEOs on Stage 240.',
     locationTheme: 'Permanent Creator Complex & Finale Arena · Season 20',
     primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/assets/bgm3d/env_reunion_stage.webp',
+    coverUrl: '/images/backgrounds/env_reunion_stage.webp',
   },
 ];
 

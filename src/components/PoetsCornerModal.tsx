@@ -30,9 +30,14 @@ import {
 } from '../data/poetsCornerLibrary';
 import { audioEngine, MouthViseme } from '../services/audioAndVoice';
 import {
+  DEFAULT_BACKGROUND_IMAGE,
+  handleLocalImageError,
+} from '../services/localAssetLoader';
+import {
   getEffectivePoemPiece,
   getVerbatimCreatorOverrides,
   loadPoetsArchive,
+  markPoemAsUsed,
   savePoetArchiveEntry,
   saveVerbatimCreatorOverride,
   selectPoemForStoryMoment,
@@ -136,6 +141,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     loadPoetsArchive()
   );
   const [verbatimVersion, setVerbatimVersion] = useState(0);
+  const [usedLedgerVersion, setUsedLedgerVersion] = useState(0);
 
   // Meet the Poets interactive state
   const [tyPreviewPoseIdx, setTyPreviewPoseIdx] = useState(0);
@@ -267,6 +273,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
 
   const matchedStoryPoem = useMemo(() => {
     void verbatimVersion;
+    void usedLedgerVersion;
     return selectPoemForStoryMoment({
       activeSeason,
       episode: episodeContext,
@@ -277,6 +284,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     });
   }, [
     verbatimVersion,
+    usedLedgerVersion,
     activeSeason,
     episodeContext,
     branchContext,
@@ -310,9 +318,11 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
       spokenStepKeyRef.current = '';
       completedStepKeyRef.current = '';
       stopPoetAudio();
+      setActivePoemId(null);
       setTheaterStep('lobby');
       setTurnIndex(0);
       setActiveReactionIdx(null);
+      setUsedLedgerVersion((v) => v + 1);
       return;
     }
     if (wasOpenRef.current) {
@@ -328,13 +338,15 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     if (autoStartTheater) {
       autoAdvanceRef.current = false;
       setActivePoemId(matchedStoryPoem.id);
+      markPoemAsUsed(matchedStoryPoem);
+      setUsedLedgerVersion((v) => v + 1);
       setTurnIndex(0);
       setActiveReactionIdx(null);
       setTheaterStep('host_intro');
     } else {
       setTheaterStep('lobby');
     }
-  }, [isOpen, initialTab, autoStartTheater, matchedStoryPoem.id, matchedStoryPoem.backdropAngle, stopPoetAudio]);
+  }, [isOpen, initialTab, autoStartTheater, matchedStoryPoem, stopPoetAudio]);
 
   useEffect(() => {
     return () => {
@@ -625,16 +637,15 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     }
   }, [isOpen, activePoem.id]);
 
-  // 10-second soft-lock watchdog: unlocks Force Continue UI & only auto-advances if already completed (NEVER double-speaks!)
+  // 10-second soft-lock watchdog: only active when autoAdvance is enabled (never flashes during manual reading)
   const { stalled: isPoetStepStalled } = useStageWatchdog(
     `${activePoem.id}:${theaterStep}:${turnIndex}:${activeReactionIdx ?? 'none'}`,
-    Boolean(isOpen && activeTab === 'stage' && theaterStep !== 'lobby' && theaterStep !== 'closing_beat'),
+    Boolean(isOpen && autoAdvance && activeTab === 'stage' && theaterStep !== 'lobby' && theaterStep !== 'closing_beat'),
     10000,
     () => {
       if (
         !autoAdvanceRef.current ||
         !audioEngine.isAudioContextRunning() ||
-        audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
         audioEngine.hasFailedTurn() ||
         timerRef.current !== null
@@ -681,17 +692,13 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     clearScheduledAdvance();
     prefetchPoemLookahead(poem, theaterStep, turnIndex);
 
-    const scheduleStepAdvance = (spokenText: string, unmutedDelayMs: number, alwaysAdvance = false) => {
+    const scheduleStepAdvance = (_spokenText: string, unmutedDelayMs: number, alwaysAdvance = false) => {
       if (!alwaysAdvance && !autoAdvanceRef.current) return;
       clearScheduledAdvance();
-      const effectiveMuted = isMutedRef.current && audioEngine.getSettings().isMuted;
-      const delayMs = effectiveMuted
-        ? getMutedReadingDelayMs(spokenText)
-        : Math.max(300, Math.min(500, unmutedDelayMs));
+      const delayMs = Math.max(300, Math.min(500, unmutedDelayMs));
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         if (!alwaysAdvance && !autoAdvanceRef.current) return;
-        if (!effectiveMuted && audioEngine.isCurrentlySpeaking()) return;
         advanceTheaterStepRef.current();
       }, delayMs);
     };
@@ -836,7 +843,6 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     if (!stepAlreadyCompleted) return;
     if (
       (theaterStep === 'performing' || theaterStep === 'reaction_cutaway') &&
-      !audioEngine.isCurrentlySpeaking() &&
       timerRef.current === null
     ) {
       timerRef.current = window.setTimeout(() => {
@@ -847,7 +853,6 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     } else if (
       theaterStep === 'closing_beat' &&
       onAfterCompleteRef.current &&
-      !audioEngine.isCurrentlySpeaking() &&
       timerRef.current === null
     ) {
       timerRef.current = window.setTimeout(() => {
@@ -862,14 +867,12 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
   const startPerformance = (poem: PoemPiece) => {
     runLocked(() => {
       audioEngine.unlockAudio();
-      if (isMuted) {
-        audioEngine.updateSettings({ isMuted: false });
-        onToggleMute();
-      }
       audioEngine.clearLineLock();
       stopPoetAudio();
       spokenStepKeyRef.current = '';
       completedStepKeyRef.current = '';
+      markPoemAsUsed(poem);
+      setUsedLedgerVersion((v) => v + 1);
       setActivePoemId(poem.id);
       setSelectedBackdrop(poem.backdropAngle);
       setTurnIndex(0);
@@ -1006,18 +1009,6 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={onToggleMute}
-            aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-            className="min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg sm:rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-slate-200"
-          >
-            {isMuted ? (
-              <VolumeX className="w-4 h-4 text-rose-400" />
-            ) : (
-              <Volume2 className="w-4 h-4 text-amber-300" />
-            )}
-          </button>
-          <button
-            type="button"
             onClick={() => {
               stopPoetAudio();
               onClose();
@@ -1046,6 +1037,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
               <img
                 src={backdropMeta.imageUrl}
                 alt={backdropMeta.label}
+                onError={(e) => handleLocalImageError(e, DEFAULT_BACKGROUND_IMAGE)}
                 className={`w-full h-full object-cover object-center transition-all duration-1000 ${
                   theaterStep === 'lights_dim'
                     ? 'brightness-[0.3] scale-105'
@@ -1196,6 +1188,8 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                       type="button"
                       onClick={() => {
                         stopPoetAudio();
+                        setActivePoemId(null);
+                        setUsedLedgerVersion((v) => v + 1);
                         setTheaterStep('lobby');
                       }}
                       className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/15 text-[11px] font-bold text-slate-200"
@@ -1248,7 +1242,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                         stageSlot="solo"
                         activeSpeakerSlot="solo"
                         isFocusSpeaker={true}
-                        isActivelySpeakingAudio={speakingSpeakerId === activeReaction.characterId}
+                        isActivelySpeakingAudio={false}
                         mouthLevel={mouthLevel}
                         mouthViseme={mouthViseme}
                         emotion={activeReaction.emotion}
@@ -1283,7 +1277,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                           isFocusSpeaker={
                             theaterStep === 'poet_intro' || activeTurn?.poetId === 'ty_poet'
                           }
-                          isActivelySpeakingAudio={speakingSpeakerId === 'ty_poet'}
+                          isActivelySpeakingAudio={false}
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={
@@ -1322,7 +1316,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                               : 'right'
                           }
                           isFocusSpeaker={activeTurn?.poetId === 'mary_poet'}
-                          isActivelySpeakingAudio={speakingSpeakerId === 'mary_poet'}
+                          isActivelySpeakingAudio={false}
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={
@@ -1362,9 +1356,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                         stageSlot="solo"
                         activeSpeakerSlot="solo"
                         isFocusSpeaker={true}
-                        isActivelySpeakingAudio={
-                          speakingSpeakerId === 'ty_poet' || speakingSpeakerId === 'mary_poet'
-                        }
+                        isActivelySpeakingAudio={false}
                         mouthLevel={mouthLevel}
                         mouthViseme={mouthViseme}
                         emotion={activeTurn?.emotion || 'confident'}
@@ -1490,16 +1482,6 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                         onClick={(e) => {
                           e.stopPropagation();
                           audioEngine.unlockAudio();
-                          const cur = audioEngine.getSettings();
-                          if (cur.isMuted || cur.voiceVolume <= 0.05) {
-                            audioEngine.updateSettings({
-                              isMuted: false,
-                              voiceVolume: cur.voiceVolume <= 0.05 ? 0.95 : cur.voiceVolume,
-                            });
-                          }
-                          if (isMuted) {
-                            onToggleMute();
-                          }
                           clearScheduledAdvance();
                           audioEngine.clearLineLock();
                           audioEngine.stopSpeech();

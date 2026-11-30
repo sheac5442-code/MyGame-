@@ -8,8 +8,6 @@ import {
   FileText,
   HelpCircle,
   LifeBuoy,
-  Mic,
-  MicOff,
   Music,
   Pause,
   Play,
@@ -32,17 +30,13 @@ import { LegalSupportTab } from './LegalAndSupportModal';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsAndHelpModalProps {
-  // Independent Audio State
+  // Audio State (Music & SFX)
   isMasterMuted: boolean;
-  voicesEnabled: boolean;
-  voiceVolume: number;
   musicSfxEnabled: boolean;
   bgmVolume: number;
   sfxVolume: number;
   subtitlesEnabled: boolean;
   onToggleMasterMute: () => void;
-  onToggleVoicesEnabled: () => void;
-  onChangeVoiceVolume: (val: number) => void;
   onToggleMusicSfxEnabled: () => void;
   onChangeBgmVolume: (val: number) => void;
   onChangeSfxVolume: (val: number) => void;
@@ -66,15 +60,11 @@ interface SettingsAndHelpModalProps {
 
 export const SettingsAndHelpModal: React.FC<SettingsAndHelpModalProps> = ({
   isMasterMuted,
-  voicesEnabled,
-  voiceVolume,
   musicSfxEnabled,
   bgmVolume,
   sfxVolume,
   subtitlesEnabled,
   onToggleMasterMute,
-  onToggleVoicesEnabled,
-  onChangeVoiceVolume,
   onToggleMusicSfxEnabled,
   onChangeBgmVolume,
   onChangeSfxVolume,
@@ -205,58 +195,8 @@ export const SettingsAndHelpModal: React.FC<SettingsAndHelpModalProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Independent Character Voices (TTS) Card */}
-              <div className="bg-[#181028] border border-white/10 rounded-2xl p-3.5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    {voicesEnabled && !isMasterMuted ? (
-                      <Mic className="w-4 h-4 text-[#f472b6]" />
-                    ) : (
-                      <MicOff className="w-4 h-4 text-slate-400" />
-                    )}
-                    <div>
-                      <div className="text-xs font-extrabold text-white">
-                        Character Voices (TTS)
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Cast dialogue &amp; narration
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onToggleVoicesEnabled}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border transition-colors ${
-                      voicesEnabled
-                        ? 'bg-[#ec4899] border-[#f472b6] text-white'
-                        : 'bg-white/5 border-white/15 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {voicesEnabled ? 'ON' : 'OFF'}
-                  </button>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px] font-mono-num">
-                    <span className="text-slate-400">Voice Level</span>
-                    <span className="text-[#f472b6] font-bold">
-                      {voicesEnabled ? `${Math.round(voiceVolume * 100)}%` : '0%'}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1.25"
-                    step="0.05"
-                    value={voicesEnabled ? voiceVolume : 0}
-                    onChange={(e) => onChangeVoiceVolume(parseFloat(e.target.value))}
-                    className="w-full accent-[#ec4899] cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {/* Independent Background Music & SFX Card */}
+            <div className="grid grid-cols-1 gap-3">
+              {/* Background Music & SFX Card */}
               <div className="bg-[#181028] border border-white/10 rounded-2xl p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">

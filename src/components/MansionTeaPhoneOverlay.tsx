@@ -49,6 +49,7 @@ import {
 } from '../services/mansionTeaEngine';
 import { soundEngine } from '../services/soundEngine';
 import { CharacterId, CharacterRelationshipState, EmotionState, EpisodeData } from '../types/game';
+import { computeNextHumanCharDelayMs } from './AnimatedDialogueText';
 import { CastPortraitImg } from './CastPortraitImg';
 
 interface MansionTeaPhoneOverlayProps {
@@ -74,6 +75,14 @@ function formatCallDuration(totalSec: number): string {
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function computeCallPostTypeReadingPauseMs(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 3000;
+  const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+  // Mandatory 3.0s floor after typing finishes, scaled dynamically (~0.35s per word)
+  return Math.max(3000, Math.round(wordCount * 350));
 }
 
 function resolveName(cid?: string): string {
@@ -241,30 +250,6 @@ const EMOTION_EXPRESSION_META: Record<
   },
 };
 
-const AudioWaveformBars: React.FC<{ active: boolean; colorClass?: string }> = ({
-  active,
-  colorClass = 'bg-[#ec4899]',
-}) => {
-  const heights = [38, 82, 55, 100, 65, 92, 46, 86, 62, 95, 48, 72];
-  return (
-    <div className="flex items-center gap-[3px] h-5" aria-hidden="true">
-      {heights.map((h, i) => (
-        <span
-          key={i}
-          className={`w-[3px] rounded-full transition-all duration-150 ${colorClass} ${
-            active ? 'animate-pulse' : 'opacity-30'
-          }`}
-          style={{
-            height: active ? `${Math.max(24, h)}%` : '22%',
-            animationDelay: `${(i % 5) * 90}ms`,
-            animationDuration: `${420 + (i % 4) * 110}ms`,
-          }}
-        />
-      ))}
-    </div>
-  );
-};
-
 export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
   isOpen,
   initialTab,
@@ -296,9 +281,12 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
   const [dualExchangeIndex, setDualExchangeIndex] = useState<number>(0);
   const [showDualInterruptMenu, setShowDualInterruptMenu] = useState<boolean>(false);
   const [playerCallTypedChars, setPlayerCallTypedChars] = useState<number>(0);
+  const [playerCallCompletedKey, setPlayerCallCompletedKey] = useState<string>('');
   const [dualTypedChars, setDualTypedChars] = useState<number>(0);
+  const [dualCompletedKey, setDualCompletedKey] = useState<string>('');
   const [groupExchangeIndex, setGroupExchangeIndex] = useState<number>(0);
   const [groupTypedChars, setGroupTypedChars] = useState<number>(0);
+  const [groupCompletedKey, setGroupCompletedKey] = useState<string>('');
   const [groupMicMuted, setGroupMicMuted] = useState<boolean>(false);
   const [groupCamOff, setGroupCamOff] = useState<boolean>(false);
 
@@ -306,6 +294,11 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
   const floatingBadgeTimerRef = useRef<number | null>(null);
   const callSessionTotalsRef = useRef<CallSessionStatTotals>(createEmptyCallTotals());
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
+  const playerCallTypeTimerRef = useRef<number | null>(null);
+  const dualTypeTimerRef = useRef<number | null>(null);
+  const dualAutoAdvanceTimerRef = useRef<number | null>(null);
+  const groupTypeTimerRef = useRef<number | null>(null);
+  const groupAutoAdvanceTimerRef = useRef<number | null>(null);
 
   const showToast = (msg: string) => {
     setImpactToast(msg);
@@ -481,9 +474,12 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
     setDualExchangeIndex(0);
     setShowDualInterruptMenu(false);
     setPlayerCallTypedChars(0);
+    setPlayerCallCompletedKey('');
     setDualTypedChars(0);
+    setDualCompletedKey('');
     setGroupExchangeIndex(0);
     setGroupTypedChars(0);
+    setGroupCompletedKey('');
     setGroupMicMuted(false);
     setGroupCamOff(false);
     callSessionTotalsRef.current = createEmptyCallTotals();
@@ -498,7 +494,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
     return () => window.clearInterval(timer);
   }, [activeCall?.id, activeCall?.status]);
 
-  // Typewriter for active Player Call dialogue
+  // Typewriter for active Player Call dialogue (comfortable 55-65ms/char human cadence)
   const activePlayerCallText = useMemo(() => {
     if (!activeCall || activeCall.mode !== 'player_call') return '';
     if (activeCall.selectedPlayerChoiceId && activeCall.playerCallChoices) {
@@ -510,27 +506,73 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
     return activeCall.openingLine || '';
   }, [activeCall]);
 
+  const playerCallLineKey = `${activeCall?.id || ''}:${activePlayerCallText}`;
+  const isPlayerCallLineComplete =
+    !activePlayerCallText ||
+    (playerCallCompletedKey === playerCallLineKey &&
+      playerCallTypedChars >= activePlayerCallText.length);
+
   useEffect(() => {
+    if (playerCallTypeTimerRef.current !== null) {
+      window.clearTimeout(playerCallTypeTimerRef.current);
+      playerCallTypeTimerRef.current = null;
+    }
     if (!activeCall || activeCall.mode !== 'player_call' || activeCall.status !== 'active') {
       return undefined;
     }
     const full = activePlayerCallText;
-    if (!full) return undefined;
+    if (!full) {
+      setPlayerCallTypedChars(0);
+      setPlayerCallCompletedKey(playerCallLineKey);
+      return undefined;
+    }
+
+    let cancelled = false;
+    let typed = 1;
     setPlayerCallTypedChars(1);
-    const startTs = performance.now();
-    let rafId = 0;
-    const tick = (now: number) => {
-      const nextCount = Math.min(full.length, Math.max(1, Math.floor((now - startTs) / 22) + 1));
-      setPlayerCallTypedChars(nextCount);
-      if (nextCount < full.length) {
-        rafId = requestAnimationFrame(tick);
+    setPlayerCallCompletedKey(full.length <= 1 ? playerCallLineKey : '');
+
+    if (full.length <= 1) {
+      return undefined;
+    }
+
+    const scheduleNext = () => {
+      const delayMs = computeNextHumanCharDelayMs(full, typed - 1);
+      playerCallTypeTimerRef.current = window.setTimeout(() => {
+        if (cancelled) return;
+        typed += 1;
+        setPlayerCallTypedChars(typed);
+        if (typed < full.length) {
+          scheduleNext();
+        } else {
+          playerCallTypeTimerRef.current = null;
+          setPlayerCallCompletedKey(playerCallLineKey);
+        }
+      }, delayMs);
+    };
+
+    scheduleNext();
+
+    return () => {
+      cancelled = true;
+      if (playerCallTypeTimerRef.current !== null) {
+        window.clearTimeout(playerCallTypeTimerRef.current);
+        playerCallTypeTimerRef.current = null;
       }
     };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [activeCall?.id, activeCall?.status, activeCall?.mode, activePlayerCallText]);
+  }, [activeCall?.id, activeCall?.status, activeCall?.mode, activePlayerCallText, playerCallLineKey]);
 
-  // Typewriter & auto-pace for Split-Screen Dual Call exchanges
+  const handleTapPlayerCallDialogue = () => {
+    if (!activePlayerCallText || isPlayerCallLineComplete) return;
+    if (playerCallTypeTimerRef.current !== null) {
+      window.clearTimeout(playerCallTypeTimerRef.current);
+      playerCallTypeTimerRef.current = null;
+    }
+    setPlayerCallTypedChars(activePlayerCallText.length);
+    setPlayerCallCompletedKey(playerCallLineKey);
+  };
+
+  // Typewriter & comfortable post-typing reading pace for Split-Screen Dual Call exchanges
   const currentDualExchange =
     activeCall?.mode === 'dual_call' && activeCall.exchanges
       ? activeCall.exchanges[Math.min(dualExchangeIndex, activeCall.exchanges.length - 1)]
@@ -545,7 +587,18 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
     );
   }, [activeCall]);
 
+  const dualLineText = currentDualExchange?.text || '';
+  const dualLineKey = `${activeCall?.id || ''}:${dualExchangeIndex}:${dualLineText}`;
+  const isDualLineComplete =
+    Boolean(dualLineText) &&
+    dualCompletedKey === dualLineKey &&
+    dualTypedChars >= dualLineText.length;
+
   useEffect(() => {
+    if (dualTypeTimerRef.current !== null) {
+      window.clearTimeout(dualTypeTimerRef.current);
+      dualTypeTimerRef.current = null;
+    }
     if (
       !activeCall ||
       activeCall.mode !== 'dual_call' ||
@@ -554,45 +607,133 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
     ) {
       return undefined;
     }
-    const text = currentDualExchange?.text || '';
-    if (!text) return undefined;
-    setDualTypedChars(1);
-    const startTs = performance.now();
-    let rafId = 0;
-    const tick = (now: number) => {
-      const nextCount = Math.min(text.length, Math.max(1, Math.floor((now - startTs) / 22) + 1));
-      setDualTypedChars(nextCount);
-      if (nextCount < text.length) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-    rafId = requestAnimationFrame(tick);
-
-    const exchangesLen = activeCall.exchanges?.length || 0;
-    let autoAdvanceId: number | null = null;
-    if (!showDualInterruptMenu && dualExchangeIndex < exchangesLen - 1) {
-      autoAdvanceId = window.setTimeout(() => {
-        soundEngine.playDialogueAdvance();
-        setDualExchangeIndex((idx) => Math.min(idx + 1, exchangesLen - 1));
-      }, Math.max(3200, text.length * 24 + 1400));
+    const text = dualLineText;
+    if (!text) {
+      setDualTypedChars(0);
+      setDualCompletedKey(dualLineKey);
+      return undefined;
     }
 
+    let cancelled = false;
+    let typed = 1;
+    setDualTypedChars(1);
+    setDualCompletedKey(text.length <= 1 ? dualLineKey : '');
+
+    if (text.length <= 1) {
+      return undefined;
+    }
+
+    const scheduleNext = () => {
+      const delayMs = computeNextHumanCharDelayMs(text, typed - 1);
+      dualTypeTimerRef.current = window.setTimeout(() => {
+        if (cancelled) return;
+        typed += 1;
+        setDualTypedChars(typed);
+        if (typed < text.length) {
+          scheduleNext();
+        } else {
+          dualTypeTimerRef.current = null;
+          setDualCompletedKey(dualLineKey);
+        }
+      }, delayMs);
+    };
+
+    scheduleNext();
+
     return () => {
-      cancelAnimationFrame(rafId);
-      if (autoAdvanceId !== null) window.clearTimeout(autoAdvanceId);
+      cancelled = true;
+      if (dualTypeTimerRef.current !== null) {
+        window.clearTimeout(dualTypeTimerRef.current);
+        dualTypeTimerRef.current = null;
+      }
     };
   }, [
     activeCall?.id,
     activeCall?.status,
     activeCall?.mode,
-    currentDualExchange?.text,
-    dualExchangeIndex,
-    showDualInterruptMenu,
+    dualLineText,
+    dualLineKey,
     selectedDualInterrupt,
-    activeCall?.exchanges?.length,
   ]);
 
-  // Typewriter & live pacing for Group FaceTime / Video Calls
+  // Dual Call post-typing reading pause: ONLY arms after full line finishes typing (min 3.0s, ~0.35s/word)
+  useEffect(() => {
+    if (dualAutoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(dualAutoAdvanceTimerRef.current);
+      dualAutoAdvanceTimerRef.current = null;
+    }
+    const exchangesLen = activeCall?.exchanges?.length || 0;
+    if (
+      !activeCall ||
+      activeCall.mode !== 'dual_call' ||
+      activeCall.status !== 'active' ||
+      selectedDualInterrupt ||
+      showDualInterruptMenu ||
+      !isDualLineComplete ||
+      dualExchangeIndex >= exchangesLen - 1
+    ) {
+      return undefined;
+    }
+
+    const readingPauseMs = computeCallPostTypeReadingPauseMs(dualLineText);
+    dualAutoAdvanceTimerRef.current = window.setTimeout(() => {
+      dualAutoAdvanceTimerRef.current = null;
+      soundEngine.playDialogueAdvance();
+      setDualExchangeIndex((idx) => Math.min(idx + 1, exchangesLen - 1));
+    }, readingPauseMs);
+
+    return () => {
+      if (dualAutoAdvanceTimerRef.current !== null) {
+        window.clearTimeout(dualAutoAdvanceTimerRef.current);
+        dualAutoAdvanceTimerRef.current = null;
+      }
+    };
+  }, [
+    activeCall?.id,
+    activeCall?.status,
+    activeCall?.mode,
+    activeCall?.exchanges?.length,
+    selectedDualInterrupt,
+    showDualInterruptMenu,
+    isDualLineComplete,
+    dualExchangeIndex,
+    dualLineText,
+  ]);
+
+  const handleTapDualCallDialogue = () => {
+    if (
+      !activeCall ||
+      activeCall.mode !== 'dual_call' ||
+      activeCall.status !== 'active' ||
+      selectedDualInterrupt ||
+      !dualLineText
+    ) {
+      return;
+    }
+    soundEngine.unlock();
+    // Tap 1 while typing: instantly complete current line without advancing
+    if (!isDualLineComplete) {
+      if (dualTypeTimerRef.current !== null) {
+        window.clearTimeout(dualTypeTimerRef.current);
+        dualTypeTimerRef.current = null;
+      }
+      setDualTypedChars(dualLineText.length);
+      setDualCompletedKey(dualLineKey);
+      return;
+    }
+    // Tap 2 after line is fully typed: advance to next speaker
+    const exchangesLen = activeCall.exchanges?.length || 0;
+    if (!showDualInterruptMenu && dualExchangeIndex < exchangesLen - 1) {
+      if (dualAutoAdvanceTimerRef.current !== null) {
+        window.clearTimeout(dualAutoAdvanceTimerRef.current);
+        dualAutoAdvanceTimerRef.current = null;
+      }
+      soundEngine.playDialogueAdvance();
+      setDualExchangeIndex((idx) => Math.min(idx + 1, exchangesLen - 1));
+    }
+  };
+
+  // Typewriter & comfortable post-typing reading pace for Group FaceTime / Video Calls
   const currentGroupExchange =
     activeCall?.mode === 'group_video_call' && activeCall.groupExchanges
       ? activeCall.groupExchanges[
@@ -609,7 +750,18 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
     );
   }, [activeCall]);
 
+  const groupLineText = currentGroupExchange?.text || '';
+  const groupLineKey = `${activeCall?.id || ''}:${groupExchangeIndex}:${groupLineText}`;
+  const isGroupLineComplete =
+    Boolean(groupLineText) &&
+    groupCompletedKey === groupLineKey &&
+    groupTypedChars >= groupLineText.length;
+
   useEffect(() => {
+    if (groupTypeTimerRef.current !== null) {
+      window.clearTimeout(groupTypeTimerRef.current);
+      groupTypeTimerRef.current = null;
+    }
     if (
       !activeCall ||
       activeCall.mode !== 'group_video_call' ||
@@ -618,42 +770,129 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
     ) {
       return undefined;
     }
-    const text = currentGroupExchange?.text || '';
-    if (!text) return undefined;
-    setGroupTypedChars(1);
-    const startTs = performance.now();
-    let rafId = 0;
-    const tick = (now: number) => {
-      const nextCount = Math.min(text.length, Math.max(1, Math.floor((now - startTs) / 21) + 1));
-      setGroupTypedChars(nextCount);
-      if (nextCount < text.length) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-    rafId = requestAnimationFrame(tick);
-
-    const exchangesLen = activeCall.groupExchanges?.length || 0;
-    let autoAdvanceId: number | null = null;
-    if (groupExchangeIndex < exchangesLen - 1) {
-      autoAdvanceId = window.setTimeout(() => {
-        soundEngine.playDialogueAdvance();
-        setGroupExchangeIndex((idx) => Math.min(idx + 1, exchangesLen - 1));
-      }, Math.max(3000, text.length * 24 + 1350));
+    const text = groupLineText;
+    if (!text) {
+      setGroupTypedChars(0);
+      setGroupCompletedKey(groupLineKey);
+      return undefined;
     }
 
+    let cancelled = false;
+    let typed = 1;
+    setGroupTypedChars(1);
+    setGroupCompletedKey(text.length <= 1 ? groupLineKey : '');
+
+    if (text.length <= 1) {
+      return undefined;
+    }
+
+    const scheduleNext = () => {
+      const delayMs = computeNextHumanCharDelayMs(text, typed - 1);
+      groupTypeTimerRef.current = window.setTimeout(() => {
+        if (cancelled) return;
+        typed += 1;
+        setGroupTypedChars(typed);
+        if (typed < text.length) {
+          scheduleNext();
+        } else {
+          groupTypeTimerRef.current = null;
+          setGroupCompletedKey(groupLineKey);
+        }
+      }, delayMs);
+    };
+
+    scheduleNext();
+
     return () => {
-      cancelAnimationFrame(rafId);
-      if (autoAdvanceId !== null) window.clearTimeout(autoAdvanceId);
+      cancelled = true;
+      if (groupTypeTimerRef.current !== null) {
+        window.clearTimeout(groupTypeTimerRef.current);
+        groupTypeTimerRef.current = null;
+      }
     };
   }, [
     activeCall?.id,
     activeCall?.status,
     activeCall?.mode,
-    currentGroupExchange?.text,
-    groupExchangeIndex,
+    groupLineText,
+    groupLineKey,
     selectedGroupChoice,
-    activeCall?.groupExchanges?.length,
   ]);
+
+  // Group FaceTime post-typing reading pause: ONLY arms after full line finishes typing (min 3.0s, ~0.35s/word)
+  useEffect(() => {
+    if (groupAutoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(groupAutoAdvanceTimerRef.current);
+      groupAutoAdvanceTimerRef.current = null;
+    }
+    const exchangesLen = activeCall?.groupExchanges?.length || 0;
+    if (
+      !activeCall ||
+      activeCall.mode !== 'group_video_call' ||
+      activeCall.status !== 'active' ||
+      selectedGroupChoice ||
+      !isGroupLineComplete ||
+      groupExchangeIndex >= exchangesLen - 1
+    ) {
+      return undefined;
+    }
+
+    const readingPauseMs = computeCallPostTypeReadingPauseMs(groupLineText);
+    groupAutoAdvanceTimerRef.current = window.setTimeout(() => {
+      groupAutoAdvanceTimerRef.current = null;
+      soundEngine.playDialogueAdvance();
+      setGroupExchangeIndex((idx) => Math.min(idx + 1, exchangesLen - 1));
+    }, readingPauseMs);
+
+    return () => {
+      if (groupAutoAdvanceTimerRef.current !== null) {
+        window.clearTimeout(groupAutoAdvanceTimerRef.current);
+        groupAutoAdvanceTimerRef.current = null;
+      }
+    };
+  }, [
+    activeCall?.id,
+    activeCall?.status,
+    activeCall?.mode,
+    activeCall?.groupExchanges?.length,
+    selectedGroupChoice,
+    isGroupLineComplete,
+    groupExchangeIndex,
+    groupLineText,
+  ]);
+
+  const handleTapGroupCallDialogue = () => {
+    if (
+      !activeCall ||
+      activeCall.mode !== 'group_video_call' ||
+      activeCall.status !== 'active' ||
+      selectedGroupChoice ||
+      !groupLineText
+    ) {
+      return;
+    }
+    soundEngine.unlock();
+    // Tap 1 while typing: instantly complete current line without advancing
+    if (!isGroupLineComplete) {
+      if (groupTypeTimerRef.current !== null) {
+        window.clearTimeout(groupTypeTimerRef.current);
+        groupTypeTimerRef.current = null;
+      }
+      setGroupTypedChars(groupLineText.length);
+      setGroupCompletedKey(groupLineKey);
+      return;
+    }
+    // Tap 2 after line is fully typed: advance to next speaker
+    const exchangesLen = activeCall.groupExchanges?.length || 0;
+    if (groupExchangeIndex < exchangesLen - 1) {
+      if (groupAutoAdvanceTimerRef.current !== null) {
+        window.clearTimeout(groupAutoAdvanceTimerRef.current);
+        groupAutoAdvanceTimerRef.current = null;
+      }
+      soundEngine.playDialogueAdvance();
+      setGroupExchangeIndex((idx) => Math.min(idx + 1, Math.max(0, exchangesLen - 1)));
+    }
+  };
 
   // --- Handlers: Feed ---
   const handleToggleLikePost = (postId: string) => {
@@ -1848,7 +2087,6 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                                     <Voicemail className="w-3 h-3" />
                                     <span>Voicemail Transcript</span>
                                   </span>
-                                  <AudioWaveformBars active colorClass="bg-amber-300" />
                                 </div>
                                 <p className="text-[11.5px] text-slate-100 leading-relaxed bg-[#120a1f] border border-white/10 rounded-xl p-2.5 italic">
                                   “{vm.transcript}”
@@ -2334,14 +2572,13 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                   />
                 </div>
                 <h2 className="text-lg font-black text-white">{activeCall.callerName}</h2>
-                <AudioWaveformBars
-                  active={playerCallTypedChars < activePlayerCallText.length || true}
-                  colorClass="bg-[#f472b6]"
-                />
               </div>
 
-              {/* Caller Live Speech Bubble */}
-              <div className="w-full rounded-2xl bg-[#19102b]/95 border border-white/15 p-3.5 text-xs sm:text-[13px] text-slate-100 leading-relaxed shadow-inner">
+              {/* Caller Live Speech Bubble (Tap once to finish typing immediately) */}
+              <div
+                onClick={handleTapPlayerCallDialogue}
+                className="w-full rounded-2xl bg-[#19102b]/95 border border-white/15 p-3.5 text-xs sm:text-[13px] text-slate-100 leading-relaxed shadow-inner cursor-pointer"
+              >
                 <div className="text-[10px] font-black uppercase tracking-wider text-[#f472b6] mb-1">
                   {activeCall.callerName}
                 </div>
@@ -2485,7 +2722,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                         />
                       </div>
 
-                      {/* Top Corner Name + Animated Voice Waveform */}
+                      {/* Top Corner Name Badge */}
                       <div className="absolute top-2 inset-x-2.5 flex items-center justify-between z-10">
                         <span
                           className={`px-2 py-0.5 rounded-md text-[10.5px] font-black uppercase tracking-wide border ${
@@ -2496,17 +2733,14 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                         >
                           {charName}
                         </span>
-                        <div className="px-2 py-0.5 rounded-full bg-black/70 border border-white/15">
-                          <AudioWaveformBars
-                            active={isActiveSpeaker}
-                            colorClass={slot === 'top' ? 'bg-[#f472b6]' : 'bg-amber-300'}
-                          />
-                        </div>
                       </div>
 
-                      {/* Active Subtitle Caption Inside Frame */}
+                      {/* Active Subtitle Caption Inside Frame (Tap once to finish typing, tap again to advance) */}
                       {spokenText && (
-                        <div className="relative z-10 w-full m-2 px-3 py-2 rounded-xl bg-black/80 backdrop-blur-md border border-white/15 text-xs text-white leading-snug">
+                        <div
+                          onClick={handleTapDualCallDialogue}
+                          className="relative z-10 w-full m-2 px-3 py-2 rounded-xl bg-black/80 backdrop-blur-md border border-white/15 text-xs text-white leading-snug cursor-pointer"
+                        >
                           “{spokenText}”
                         </div>
                       )}
@@ -2783,27 +3017,25 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                               </span>
                             </div>
 
-                            {/* Room Label & Active Speaker Live Audio Bars */}
+                            {/* Room Label */}
                             {!captionText && (
                               <div className="relative z-10 w-full px-2 pb-1.5 flex items-center justify-between">
                                 <span className="px-1.5 py-0.5 rounded bg-black/65 text-[9px] font-bold text-slate-300 truncate">
                                   {p.roomLabel}
                                 </span>
-                                <AudioWaveformBars
-                                  active={isActiveSpeaker}
-                                  colorClass="bg-amber-300"
-                                />
                               </div>
                             )}
 
-                            {/* Active Speaker Real-Time Caption Inside Camera Frame */}
+                            {/* Active Speaker Real-Time Caption Inside Camera Frame (Tap once to finish typing, tap again to advance) */}
                             {captionText && (
-                              <div className="relative z-10 w-full m-1.5 px-2.5 py-1.5 rounded-xl bg-black/82 backdrop-blur-md border border-amber-400/50 text-[11px] text-white leading-snug shadow-lg">
+                              <div
+                                onClick={handleTapGroupCallDialogue}
+                                className="relative z-10 w-full m-1.5 px-2.5 py-1.5 rounded-xl bg-black/82 backdrop-blur-md border border-amber-400/50 text-[11px] text-white leading-snug shadow-lg cursor-pointer"
+                              >
                                 <div className="flex items-center justify-between gap-2 mb-0.5">
                                   <span className="text-[9px] font-black uppercase tracking-wider text-amber-300">
                                     {p.roomLabel}
                                   </span>
-                                  <AudioWaveformBars active colorClass="bg-[#f472b6]" />
                                 </div>
                                 <p>“{captionText}”</p>
                               </div>
@@ -2843,13 +3075,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => {
-                                soundEngine.unlock();
-                                soundEngine.playDialogueAdvance();
-                                setGroupExchangeIndex((idx) =>
-                                  Math.min(idx + 1, Math.max(0, exchangesLen - 1))
-                                );
-                              }}
+                              onClick={handleTapGroupCallDialogue}
                               className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-extrabold cursor-pointer"
                             >
                               Next Speaker →

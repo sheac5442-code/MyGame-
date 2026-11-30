@@ -369,10 +369,10 @@ export const MiniVisualTutorialModal: React.FC<MiniVisualTutorialModalProps> = (
                   <div className="bg-[#140d21]/95 border border-white/15 rounded-xl p-2.5 space-y-1">
                     <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#f472b6]">
                       <Volume2 className="w-3.5 h-3.5" />
-                      <span>Split Audio</span>
+                      <span>Music &amp; SFX</span>
                     </div>
                     <p className="text-[10px] text-slate-300 leading-snug">
-                      Mute or mix Character Voices &amp; Music/SFX independently.
+                      Adjust background music beats, sound effects, and subtitles anytime.
                     </p>
                   </div>
 
@@ -400,12 +400,11 @@ export const MiniVisualTutorialModal: React.FC<MiniVisualTutorialModalProps> = (
 
               <div className="space-y-1.5">
                 <h3 className="text-base sm:text-lg font-extrabold text-white">
-                  4. Settings, Independent Audio &amp; Save Backup
+                  4. Settings, Music &amp; SFX, and Save Backup
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  Open the <strong className="text-white">Settings gear icon</strong> in the top header anytime to mute{' '}
-                  <strong className="text-[#f472b6]">Character Voices</strong> and{' '}
-                  <strong className="text-amber-300">Music / SFX</strong> separately, copy a{' '}
+                  Open the <strong className="text-white">Settings gear icon</strong> in the top header anytime to adjust{' '}
+                  <strong className="text-amber-300">Background Music &amp; SFX</strong>, toggle subtitles, copy a{' '}
                   <strong className="text-emerald-400">Save Backup Code</strong> so you never lose progress, or contact Support.
                 </p>
               </div>

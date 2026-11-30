@@ -1,7 +1,7 @@
-import imgHeroBanner from '../assets/images/after_dark_hero_banner_1795793953145.webp';
-import imgReunionStage from '../assets/images/after_dark_reunion_stage_1795793954257.webp';
-import imgHotSeatStudio from '../assets/images/after_dark_hotseat_studio_1795793954972.webp';
-import imgSecretTapes from '../assets/images/after_dark_secret_tapes_1795793956859.webp';
+const imgHeroBanner = '/images/backgrounds/after_dark_hero_banner_1795793953145.webp';
+const imgReunionStage = '/images/backgrounds/after_dark_reunion_stage_1795793954257.webp';
+const imgHotSeatStudio = '/images/backgrounds/after_dark_hotseat_studio_1795793954972.webp';
+const imgSecretTapes = '/images/backgrounds/after_dark_secret_tapes_1795793956859.webp';
 import type {
   CutsceneBeat,
   CutsceneStageActor,

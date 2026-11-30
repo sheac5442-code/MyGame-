@@ -1,6 +1,6 @@
-import executiveFullBodySprite from '../assets/images/char_3d_executive_fullbody_1795710954645.webp';
-import executivePortrait from '../assets/images/char_3d_executive_1795574832667.webp';
-import investorsPanelImg from '../assets/images/char_3d_investors_1795574832484.webp';
+const executiveFullBodySprite = '/images/characters/char_3d_executive_fullbody_1795710954645.webp';
+const executivePortrait = '/images/characters/char_3d_executive_1795574832667.webp';
+const investorsPanelImg = '/images/characters/char_3d_investors_1795574832484.webp';
 import {
   CAST_ROSTER,
   getCharacterVoiceProfile,
@@ -1761,6 +1761,7 @@ export const SEEN_CUTSCENES_STORAGE_KEY = 'b2b_seen_cutscenes';
 export interface CinematicCutsceneProgress {
   watchedIds: CutsceneId[];
   cutscene3Choice: 'A' | 'B' | 'C' | null;
+  cutsceneChoicesById?: Record<string, 'A' | 'B' | 'C'>;
   carmenRelationshipScore: number;
   cinematicCameraMode: boolean;
 }
@@ -1814,6 +1815,7 @@ export function loadCinematicCutsceneProgress(): CinematicCutsceneProgress {
       return {
         watchedIds: seenList,
         cutscene3Choice: null,
+        cutsceneChoicesById: {},
         carmenRelationshipScore: 65,
         cinematicCameraMode: true,
       };
@@ -1832,6 +1834,14 @@ export function loadCinematicCutsceneProgress(): CinematicCutsceneProgress {
         : typeof parsed[legacyScoreKey] === 'number'
           ? (parsed[legacyScoreKey] as number)
           : 65;
+    const cleanedChoiceMap: Record<string, 'A' | 'B' | 'C'> = {};
+    if (parsed.cutsceneChoicesById && typeof parsed.cutsceneChoicesById === 'object') {
+      Object.entries(parsed.cutsceneChoicesById).forEach(([k, v]) => {
+        if (v === 'A' || v === 'B' || v === 'C') {
+          cleanedChoiceMap[k] = v;
+        }
+      });
+    }
     return {
       watchedIds: mergedWatched,
       cutscene3Choice:
@@ -1840,6 +1850,7 @@ export function loadCinematicCutsceneProgress(): CinematicCutsceneProgress {
         parsed.cutscene3Choice === 'C'
           ? parsed.cutscene3Choice
           : null,
+      cutsceneChoicesById: cleanedChoiceMap,
       carmenRelationshipScore: Math.max(0, Math.min(100, rawScore)),
       cinematicCameraMode: parsed.cinematicCameraMode !== false,
     };
@@ -1847,6 +1858,7 @@ export function loadCinematicCutsceneProgress(): CinematicCutsceneProgress {
     return {
       watchedIds: seenList,
       cutscene3Choice: null,
+      cutsceneChoicesById: {},
       carmenRelationshipScore: 65,
       cinematicCameraMode: true,
     };

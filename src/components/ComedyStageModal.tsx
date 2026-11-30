@@ -30,6 +30,10 @@ import {
 } from '../data/comedyStageLibrary';
 import { audioEngine, MouthViseme } from '../services/audioAndVoice';
 import {
+  DEFAULT_BACKGROUND_IMAGE,
+  handleLocalImageError,
+} from '../services/localAssetLoader';
+import {
   loadComedyArchive,
   saveComedyArchiveEntry,
   selectComedyRoutineForReunion,
@@ -340,8 +344,8 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
           text: routine.duoIntroLine,
           voiceProfile: resolveComedyVoiceProfile('letta_comedian'),
           voiceDirection:
-            'Burst onto the two-mic club stage chuckling brightly under the neon BADDIES TO BOARDROOMS REUNION marquee.',
-          emotion: 'laughing',
+            'Smooth, commanding Sacramento NorCal authority stepping up to the mic with heavy attitude, an iconic pause, and fearless deadpan confidence.',
+          emotion: 'confident',
           gesture: 'clapping_back',
           highPriority: true,
         });
@@ -519,16 +523,15 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
     [activeSeason, episodeContext?.id, episodeContext?.season]
   );
 
-  // 10-second soft-lock watchdog: unlocks Force Next UI & only auto-advances if already completed (NEVER double-speaks!)
+  // 10-second soft-lock watchdog: only active when autoAdvance is enabled (never flashes during manual reading)
   const { stalled: isComedyStepStalled } = useStageWatchdog(
     `${activeRoutine.id}:${theaterStep}:${beatIndex}:${activeCutawayIdx ?? 'none'}`,
-    Boolean(isOpen && activeTab === 'stage' && theaterStep !== 'lobby' && theaterStep !== 'closing_ovation'),
+    Boolean(isOpen && autoAdvance && activeTab === 'stage' && theaterStep !== 'lobby' && theaterStep !== 'closing_ovation'),
     10000,
     () => {
       if (
         !autoAdvanceRef.current ||
         !audioEngine.isAudioContextRunning() ||
-        audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
         audioEngine.hasFailedTurn() ||
         timerRef.current !== null
@@ -580,17 +583,13 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
     clearScheduledAdvance();
     prefetchComedyLookahead(routine, theaterStep, beatIndex);
 
-    const scheduleStepAdvance = (spokenText: string, unmutedDelayMs: number, alwaysAdvance = false) => {
+    const scheduleStepAdvance = (_spokenText: string, unmutedDelayMs: number, alwaysAdvance = false) => {
       if (!alwaysAdvance && !autoAdvanceRef.current) return;
       clearScheduledAdvance();
-      const effectiveMuted = isMutedRef.current && audioEngine.getSettings().isMuted;
-      const delayMs = effectiveMuted
-        ? getMutedReadingDelayMs(spokenText)
-        : Math.max(300, Math.min(500, unmutedDelayMs));
+      const delayMs = Math.max(300, Math.min(500, unmutedDelayMs));
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         if (!alwaysAdvance && !autoAdvanceRef.current) return;
-        if (!effectiveMuted && audioEngine.isCurrentlySpeaking()) return;
         advanceTheaterStepRef.current();
       }, delayMs);
     };
@@ -623,8 +622,8 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         speakerId: 'letta_comedian',
         text: routine.duoIntroLine,
         voiceDirection:
-          'Burst onto the two-mic club stage chuckling brightly under the neon BADDIES TO BOARDROOMS REUNION marquee.',
-        emotion: 'laughing',
+          'Smooth, commanding Sacramento NorCal authority stepping up to the mic with heavy attitude, an iconic pause, and fearless deadpan confidence.',
+        emotion: 'confident',
         gesture: 'clapping_back',
         lineLockKey: effectiveLineKey,
         forceRestart: isExplicitStageReplay,
@@ -743,7 +742,6 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
     if (!stepAlreadyCompleted) return;
     if (
       (theaterStep === 'performing' || theaterStep === 'cast_cutaway') &&
-      !audioEngine.isCurrentlySpeaking() &&
       timerRef.current === null
     ) {
       timerRef.current = window.setTimeout(() => {
@@ -754,7 +752,6 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
     } else if (
       theaterStep === 'closing_ovation' &&
       onAfterCompleteRef.current &&
-      !audioEngine.isCurrentlySpeaking() &&
       timerRef.current === null
     ) {
       timerRef.current = window.setTimeout(() => {
@@ -769,10 +766,6 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
   const startComedySet = (routine: ComedyRoutine) => {
     runLocked(() => {
       audioEngine.unlockAudio();
-      if (isMuted) {
-        audioEngine.updateSettings({ isMuted: false });
-        onToggleMute();
-      }
       audioEngine.clearLineLock();
       stopComedyAudio();
       spokenStepKeyRef.current = '';
@@ -941,19 +934,6 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
 
           <button
             type="button"
-            onClick={onToggleMute}
-            title={isMuted ? 'Unmute Voices' : 'Mute Voices'}
-            className={`min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg sm:rounded-xl border text-xs font-bold flex items-center justify-center ${
-              isMuted
-                ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-                : 'bg-white/10 border-white/15 text-slate-200 hover:text-white'
-            }`}
-          >
-            {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
-
-          <button
-            type="button"
             onClick={() => {
               stopComedyAudio();
               onClose();
@@ -1021,6 +1001,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                         <img
                           src={bg.imageUrl}
                           alt={bg.label}
+                          onError={(e) => handleLocalImageError(e, DEFAULT_BACKGROUND_IMAGE)}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-[#130a1e] via-transparent to-black/30" />
@@ -1048,6 +1029,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                   <img
                     src={activeStageBackdrop.imageUrl}
                     alt={activeStageBackdrop.label}
+                    onError={(e) => handleLocalImageError(e, DEFAULT_BACKGROUND_IMAGE)}
                     className={`w-full h-full object-cover object-center transition-all duration-700 ${
                       theaterStep === 'club_lights' ? 'brightness-90 scale-[1.02]' : 'brightness-95'
                     }`}
@@ -1095,7 +1077,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                           stageSlot="solo"
                           activeSpeakerSlot="solo"
                           isFocusSpeaker={true}
-                          isActivelySpeakingAudio={speakingSpeakerId === activeCutaway.characterId}
+                          isActivelySpeakingAudio={false}
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={activeCutaway.emotion}
@@ -1127,7 +1109,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                           stageSlot="solo"
                           activeSpeakerSlot="solo"
                           isFocusSpeaker={true}
-                          isActivelySpeakingAudio={speakingSpeakerId === activeBeat.speakerId}
+                          isActivelySpeakingAudio={false}
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={activeBeat.emotion}
@@ -1161,7 +1143,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                           isFocusSpeaker={
                             theaterStep === 'performing' && activeBeat?.speakerId === 'dezi_comedian'
                           }
-                          isActivelySpeakingAudio={speakingSpeakerId === 'dezi_comedian'}
+                          isActivelySpeakingAudio={false}
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={
@@ -1206,7 +1188,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                             theaterStep === 'duo_entrance' ||
                             (theaterStep === 'performing' && activeBeat?.speakerId === 'letta_comedian')
                           }
-                          isActivelySpeakingAudio={speakingSpeakerId === 'letta_comedian'}
+                          isActivelySpeakingAudio={false}
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={
@@ -1272,16 +1254,6 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                           onClick={(e) => {
                             e.stopPropagation();
                             audioEngine.unlockAudio();
-                            const cur = audioEngine.getSettings();
-                            if (cur.isMuted || cur.voiceVolume <= 0.05) {
-                              audioEngine.updateSettings({
-                                isMuted: false,
-                                voiceVolume: cur.voiceVolume <= 0.05 ? 0.95 : cur.voiceVolume,
-                              });
-                            }
-                            if (isMuted) {
-                              onToggleMute();
-                            }
                             clearScheduledAdvance();
                             audioEngine.clearLineLock();
                             audioEngine.stopSpeech();

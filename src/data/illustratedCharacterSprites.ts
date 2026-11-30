@@ -1,40 +1,40 @@
-import axel3d from '../assets/images/char_3d_axel_1795135693876.webp';
-import cayla3d from '../assets/images/char_3d_cayla_v2_1795625140112.webp';
-import chloe3d from '../assets/images/char_3d_chloe_1795135574681.webp';
-import darius3d from '../assets/images/char_3d_darius_1795135693919.webp';
-import devon3d from '../assets/images/char_3d_devon_v2_1795625143541.webp';
-import devonte3d from '../assets/images/char_3d_devonte_1795135697523.webp';
-import deziComedian3d from '../assets/images/char_3d_dezi_comedian_1795313447020.webp';
-import gisele3d from '../assets/images/char_3d_gisele_1795135575436.webp';
-import imani3d from '../assets/images/char_3d_imani_1795135577278.webp';
-import jaden3d from '../assets/images/char_3d_jaden_1795135693796.webp';
-import jordan3d from '../assets/images/char_3d_jordan_1795135574894.webp';
-import julian3d from '../assets/images/char_3d_julian_1795135693262.webp';
-import kenya3d from '../assets/images/char_3d_kenya_1795135575850.webp';
-import khalil3d from '../assets/images/char_3d_khalil_1795135695356.webp';
-import lettaComedian3d from '../assets/images/char_3d_letta_comedian_1795313448271.webp';
-import luna3d from '../assets/images/char_3d_luna_1795574831215.webp';
-import malik3d from '../assets/images/char_3d_malik_1795135694772.webp';
-import marcus3d from '../assets/images/char_3d_marcus_1795135694404.webp';
-import maryPoet3d from '../assets/images/char_3d_mary_poet_v2_1795455000128.webp';
-import mateo3d from '../assets/images/char_3d_mateo_1795135694574.webp';
-import maya3d from '../assets/images/char_3d_maya_1795135575099.webp';
-import miles3d from '../assets/images/char_3d_miles_v2_1795625142907.webp';
-import narrator3d from '../assets/images/char_3d_narrator_1795135574265.webp';
-import nasir3d from '../assets/images/char_3d_nasir_1795135695479.webp';
-import nia3d from '../assets/images/char_3d_nia_1795135575693.webp';
-import phoenix3d from '../assets/images/char_3d_phoenix_v2_1795625140703.webp';
-import raquel3d from '../assets/images/char_3d_raquel_1795135575356.webp';
-import raven3d from '../assets/images/char_3d_raven_1795135694123.webp';
-import romeo3d from '../assets/images/char_3d_romeo_1795135693343.webp';
-import sasha3d from '../assets/images/char_3d_sasha_1795135574228.webp';
-import simone3d from '../assets/images/char_3d_simone_distinct_1795618329896.webp';
-import skylar3d from '../assets/images/char_3d_skylar_1795135574227.webp';
-import tashia3d from '../assets/images/char_3d_tashia_1795135574940.webp';
-import tatiana3d from '../assets/images/char_3d_tatiana_1795135575144.webp';
-import trey3d from '../assets/images/char_3d_trey_1795135693053.webp';
-import tyPoet3d from '../assets/images/char_3d_ty_poet_v2_1795454998151.webp';
-import zari3d from '../assets/images/char_3d_zari_1795135575482.webp';
+const axel3d = '/images/characters/char_3d_axel_1795135693876.webp';
+const cayla3d = '/images/characters/char_3d_cayla_v2_1795625140112.webp';
+const chloe3d = '/images/characters/char_3d_chloe_1795135574681.webp';
+const darius3d = '/images/characters/char_3d_darius_1795135693919.webp';
+const devon3d = '/images/characters/char_3d_devon_v2_1795625143541.webp';
+const devonte3d = '/images/characters/char_3d_devonte_1795135697523.webp';
+const deziComedian3d = '/images/characters/char_3d_dezi_comedian_1795313447020.webp';
+const gisele3d = '/images/characters/char_3d_gisele_1795135575436.webp';
+const imani3d = '/images/characters/char_3d_imani_1795135577278.webp';
+const jaden3d = '/images/characters/char_3d_jaden_1795135693796.webp';
+const jordan3d = '/images/characters/char_3d_jordan_1795135574894.webp';
+const julian3d = '/images/characters/char_3d_julian_1795135693262.webp';
+const kenya3d = '/images/characters/char_3d_kenya_1795135575850.webp';
+const khalil3d = '/images/characters/char_3d_khalil_1795135695356.webp';
+const lettaComedian3d = '/images/characters/char_3d_letta_comedian_1795313448271.webp';
+const luna3d = '/images/characters/char_3d_luna_1795574831215.webp';
+const malik3d = '/images/characters/char_3d_malik_1795135694772.webp';
+const marcus3d = '/images/characters/char_3d_marcus_1795135694404.webp';
+const maryPoet3d = '/images/characters/char_3d_mary_poet_v2_1795455000128.webp';
+const mateo3d = '/images/characters/char_3d_mateo_1795135694574.webp';
+const maya3d = '/images/characters/char_3d_maya_1795135575099.webp';
+const miles3d = '/images/characters/char_3d_miles_v2_1795625142907.webp';
+const narrator3d = '/images/characters/char_3d_narrator_1795135574265.webp';
+const nasir3d = '/images/characters/char_3d_nasir_1795135695479.webp';
+const nia3d = '/images/characters/char_3d_nia_1795135575693.webp';
+const phoenix3d = '/images/characters/char_3d_phoenix_v2_1795625140703.webp';
+const raquel3d = '/images/characters/char_3d_raquel_1795135575356.webp';
+const raven3d = '/images/characters/char_3d_raven_1795135694123.webp';
+const romeo3d = '/images/characters/char_3d_romeo_1795135693343.webp';
+const sasha3d = '/images/characters/char_3d_sasha_1795135574228.webp';
+const simone3d = '/images/characters/char_3d_simone_distinct_1795618329896.webp';
+const skylar3d = '/images/characters/char_3d_skylar_1795135574227.webp';
+const tashia3d = '/images/characters/char_3d_tashia_1795135574940.webp';
+const tatiana3d = '/images/characters/char_3d_tatiana_1795135575144.webp';
+const trey3d = '/images/characters/char_3d_trey_1795135693053.webp';
+const tyPoet3d = '/images/characters/char_3d_ty_poet_v2_1795454998151.webp';
+const zari3d = '/images/characters/char_3d_zari_1795135575482.webp';
 
 /**
  * Unified Semi-Realistic 3D Full-Body Character Sprites (matching Lexi's smooth 3D CGI style).
@@ -43,32 +43,32 @@ import zari3d from '../assets/images/char_3d_zari_1795135575482.webp';
  * with natural adult proportions, tactile fabrics, smooth studio lighting, and zero 2D cartoon outlines.
  */
 export const ILLUSTRATED_2D_SPRITES = {
-  amara: '/assets/bgm3d/char_amara.webp',
+  amara: '/images/characters/char_amara.webp',
   axel: axel3d,
-  brielle: '/assets/bgm3d/char_brielle.webp',
-  camille: '/assets/bgm3d/char_camille.webp',
-  carmen: '/assets/bgm3d/char_carmen.webp',
+  brielle: '/images/characters/char_brielle.webp',
+  camille: '/images/characters/char_camille.webp',
+  carmen: '/images/characters/char_carmen.webp',
   cayla: cayla3d,
-  celeste: '/assets/bgm3d/char_celeste.webp',
-  chanel: '/assets/bgm3d/char_chanel.webp',
+  celeste: '/images/characters/char_celeste.webp',
+  chanel: '/images/characters/char_chanel.webp',
   chloe: chloe3d,
   darius: darius3d,
   devon: devon3d,
   devonte: devonte3d,
   dezi_comedian: deziComedian3d,
-  diamond: '/assets/bgm3d/char_diamond.webp',
+  diamond: '/images/characters/char_diamond.webp',
   gisele: gisele3d,
   imani: imani3d,
   jaden: jaden3d,
-  jayda: '/assets/bgm3d/char_jayda.webp',
+  jayda: '/images/characters/char_jayda.webp',
   jordan: jordan3d,
   julian: julian3d,
-  keisha: '/assets/bgm3d/char_keisha.webp',
+  keisha: '/images/characters/char_keisha.webp',
   kenya: kenya3d,
   khalil: khalil3d,
-  kory: '/assets/bgm3d/char_kory.webp',
+  kory: '/images/characters/char_kory.webp',
   letta_comedian: lettaComedian3d,
-  lexi: '/assets/bgm3d/char_lexi.webp',
+  lexi: '/images/characters/char_lexi.webp',
   luna: luna3d,
   malik: malik3d,
   marcus: marcus3d,
@@ -76,34 +76,34 @@ export const ILLUSTRATED_2D_SPRITES = {
   mateo: mateo3d,
   maya: maya3d,
   miles: miles3d,
-  monae: '/assets/bgm3d/char_monae.webp',
-  monique: '/assets/bgm3d/char_monique.webp',
+  monae: '/images/characters/char_monae.webp',
+  monique: '/images/characters/char_monique.webp',
   narrator: narrator3d,
   nasir: nasir3d,
   nia: nia3d,
-  nyx: '/assets/bgm3d/char_nyx.webp',
+  nyx: '/images/characters/char_nyx.webp',
   phoenix: phoenix3d,
-  priya: '/assets/bgm3d/char_priya.webp',
+  priya: '/images/characters/char_priya.webp',
   raquel: raquel3d,
   raven: raven3d,
   romeo: romeo3d,
-  roxie: '/assets/bgm3d/char_roxie.webp',
-  roxy: '/assets/bgm3d/char_roxy.webp',
-  saige: '/assets/bgm3d/char_saige.webp',
+  roxie: '/images/characters/char_roxie.webp',
+  roxy: '/images/characters/char_roxy.webp',
+  saige: '/images/characters/char_saige.webp',
   sasha: sasha3d,
   simone: simone3d,
   skylar: skylar3d,
-  taliyah: '/assets/bgm3d/char_taliyah.webp',
+  taliyah: '/images/characters/char_taliyah.webp',
   tashia: tashia3d,
   tatiana: tatiana3d,
-  tiana: '/assets/bgm3d/char_tiana.webp',
+  tiana: '/images/characters/char_tiana.webp',
   trey: trey3d,
   ty_poet: tyPoet3d,
-  valentina: '/assets/bgm3d/char_valentina.webp',
+  valentina: '/images/characters/char_valentina.webp',
   zari: zari3d,
-  zena: '/assets/bgm3d/char_zena.webp',
-  zora: '/assets/bgm3d/char_zora.webp',
-  zuri: '/assets/bgm3d/char_zuri.webp',
+  zena: '/images/characters/char_zena.webp',
+  zora: '/images/characters/char_zora.webp',
+  zuri: '/images/characters/char_zuri.webp',
 } as const;
 
 export type Illustrated2DCharacterId = keyof typeof ILLUSTRATED_2D_SPRITES;

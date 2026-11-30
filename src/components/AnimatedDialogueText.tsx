@@ -523,6 +523,11 @@ export function computeNextHumanCharDelayMs(text: string, justTypedIndex: number
   const organicJitter = ((justTypedIndex * 17 + ch.charCodeAt(0) * 7) % 11) - 5; // -5..+5
   const baseMs = 60 + organicJitter; // 55ms..65ms
 
+  // Zero pause right after the very first character so every line flows immediately on scene load
+  if (justTypedIndex <= 0) {
+    return baseMs;
+  }
+
   // Sentence-ending punctuation pause (~400ms), avoiding triple-stutter inside "..." or "?!"
   if (ch === '.' || ch === '!' || ch === '?' || ch === '…') {
     const nextIsTerminalPunct =
@@ -613,19 +618,33 @@ export function useHumanTypewriter({
   speakerId = 'narrator',
   playTicks = true,
 }: UseHumanTypewriterOptions): UseHumanTypewriterResult {
-  const [typedChars, setTypedChars] = useState<number>(0);
-  const [wasInstantCompleted, setWasInstantCompleted] = useState<boolean>(false);
-  const timerRef = useRef<number | null>(null);
-  const typedCharsRef = useRef<number>(0);
-  const fullLenRef = useRef<number>(text.length);
-  const activeOwnerIdRef = useRef<string>('');
-  typedCharsRef.current = typedChars;
-  fullLenRef.current = text.length;
+  const lineKey = active ? `${identityKey}::${text}` : '';
+  const [state, setState] = useState<{
+    key: string;
+    typedChars: number;
+    wasInstantCompleted: boolean;
+  }>(() => ({
+    key: lineKey,
+    typedChars: !active ? text.length : text.length > 0 ? 1 : 0,
+    wasInstantCompleted: !active,
+  }));
 
-  const clearTimer = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
+  const rafRef = useRef<number | null>(null);
+  const fullLenRef = useRef<number>(text.length);
+  const lineKeyRef = useRef<string>(lineKey);
+  const activeOwnerIdRef = useRef<string>('');
+  const speakerIdRef = useRef<string>(speakerId);
+  const playTicksRef = useRef<boolean>(playTicks);
+
+  fullLenRef.current = text.length;
+  lineKeyRef.current = lineKey;
+  speakerIdRef.current = speakerId;
+  playTicksRef.current = playTicks;
+
+  const clearScheduler = useCallback(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
   }, []);
 
@@ -645,100 +664,126 @@ export function useHumanTypewriter({
   }, []);
 
   const completeNow = useCallback(() => {
-    clearTimer();
+    clearScheduler();
     stopLipSyncIfOwner();
-    setWasInstantCompleted(true);
-    setTypedChars(fullLenRef.current);
-  }, [clearTimer, stopLipSyncIfOwner]);
+    setState({
+      key: lineKeyRef.current,
+      typedChars: fullLenRef.current,
+      wasInstantCompleted: true,
+    });
+  }, [clearScheduler, stopLipSyncIfOwner]);
 
   useEffect(() => {
-    clearTimer();
+    clearScheduler();
     const fullLen = text.length;
-    const myIdentity = `${identityKey}::${speakerId}`;
+    const myIdentity = `${identityKey}::${speakerIdRef.current}`;
     activeOwnerIdRef.current = myIdentity;
 
     if (!active) {
       stopLipSyncIfOwner();
-      setWasInstantCompleted(true);
-      setTypedChars(fullLen);
+      setState({
+        key: '',
+        typedChars: fullLen,
+        wasInstantCompleted: true,
+      });
       return undefined;
     }
     if (fullLen === 0) {
       stopLipSyncIfOwner();
-      setWasInstantCompleted(false);
-      setTypedChars(0);
+      setState({
+        key: lineKey,
+        typedChars: 0,
+        wasInstantCompleted: false,
+      });
       return undefined;
     }
 
-    setWasInstantCompleted(false);
-    setTypedChars(1);
+    // Start immediately on character 1 with zero delay or audio dependency
     let currentCount = 1;
     let lastTickChar = 0;
+    setState({
+      key: lineKey,
+      typedChars: 1,
+      wasInstantCompleted: false,
+    });
 
-    // Immediately broadcast active typing for the current speaker
     const firstChar = text[0] || '';
     emitTypewriterLipSync({
-      speakerId,
+      speakerId: speakerIdRef.current,
       isTyping: fullLen > 1,
-      isPausedAtPunctuation: /[,.!?;:…—–]/.test(firstChar),
+      isPausedAtPunctuation: false,
       currentChar: firstChar,
       currentText: text,
       identityKey: myIdentity,
       updatedAtMs: performance.now(),
     });
 
-    const scheduleStep = () => {
-      if (currentCount >= fullLen) {
-        timerRef.current = null;
-        emitTypewriterLipSync({
-          speakerId: null,
-          isTyping: false,
-          isPausedAtPunctuation: false,
-          currentChar: '',
-          currentText: text,
-          identityKey: myIdentity,
-          updatedAtMs: performance.now(),
-        });
-        return;
-      }
-      const justTypedChar = text[currentCount - 1] || '';
-      const delayMs = computeNextHumanCharDelayMs(text, currentCount - 1);
-      const isPunctPause = delayMs >= 120 || /[,.!?;:…—–]/.test(justTypedChar);
-      if (isPunctPause) {
-        emitTypewriterLipSync({
-          speakerId,
-          isTyping: true,
-          isPausedAtPunctuation: true,
-          currentChar: justTypedChar,
-          currentText: text,
-          identityKey: myIdentity,
-          updatedAtMs: performance.now(),
-        });
-      }
+    if (fullLen <= 1) {
+      return undefined;
+    }
 
-      timerRef.current = window.setTimeout(() => {
-        currentCount += 1;
-        setTypedChars((prev) => (prev >= fullLen ? prev : currentCount));
-        const ch = text[currentCount - 1] || '';
-        if (playTicks && currentCount - lastTickChar >= 3 && currentCount < fullLen) {
-          if (ch && ch !== ' ') {
-            soundEngine.playTypewriterTick(speakerId);
-            lastTickChar = currentCount;
+    // Immediate steady rAF clock decoupled from audio/TTS initialization:
+    // Character 2 starts flowing right away with zero freeze after character 1.
+    let lastFrameTs = performance.now();
+    let accumMs = 0;
+    let nextDelayMs = computeNextHumanCharDelayMs(text, 0);
+    let cancelled = false;
+
+    const stepFrame = (now: number) => {
+      if (cancelled) return;
+      // Clamp per-frame delta so heavy background frames never stall or dump huge bursts
+      const dt = Math.max(0, Math.min(now - lastFrameTs, 90));
+      lastFrameTs = now;
+      accumMs += dt;
+
+      if (accumMs >= nextDelayMs) {
+        let advanced = 0;
+        while (accumMs >= nextDelayMs && currentCount < fullLen && advanced < 2) {
+          accumMs -= nextDelayMs;
+          currentCount += 1;
+          advanced += 1;
+
+          const ch = text[currentCount - 1] || '';
+          if (playTicksRef.current && currentCount - lastTickChar >= 3 && currentCount < fullLen) {
+            if (ch && ch !== ' ') {
+              try {
+                soundEngine.playTypewriterTick(speakerIdRef.current);
+              } catch {
+                // Never allow audio errors to interrupt text flow
+              }
+              lastTickChar = currentCount;
+            }
+          }
+
+          if (currentCount < fullLen) {
+            nextDelayMs = computeNextHumanCharDelayMs(text, currentCount - 1);
+            const isPunctPause = nextDelayMs >= 120 || /[,.!?;:…—–]/.test(ch);
+            emitTypewriterLipSync({
+              speakerId: speakerIdRef.current,
+              isTyping: true,
+              isPausedAtPunctuation: isPunctPause,
+              currentChar: ch,
+              currentText: text,
+              identityKey: myIdentity,
+              updatedAtMs: now,
+            });
           }
         }
-        if (currentCount < fullLen) {
-          emitTypewriterLipSync({
-            speakerId,
-            isTyping: true,
-            isPausedAtPunctuation: /[,.!?;:…—–]/.test(ch),
-            currentChar: ch,
-            currentText: text,
-            identityKey: myIdentity,
-            updatedAtMs: performance.now(),
-          });
-          scheduleStep();
-        } else {
-          timerRef.current = null;
+
+        const nextCountSnapshot = currentCount;
+        setState((prev) => {
+          if (prev.key === lineKey && prev.wasInstantCompleted && prev.typedChars >= fullLen) {
+            return prev;
+          }
+          return {
+            key: lineKey,
+            typedChars: nextCountSnapshot,
+            wasInstantCompleted: false,
+          };
+        });
+
+        if (currentCount >= fullLen) {
+          rafRef.current = null;
           emitTypewriterLipSync({
             speakerId: null,
             isTyping: false,
@@ -746,23 +791,44 @@ export function useHumanTypewriter({
             currentChar: '',
             currentText: text,
             identityKey: myIdentity,
-            updatedAtMs: performance.now(),
+            updatedAtMs: now,
           });
+          return;
         }
-      }, delayMs);
+      }
+
+      rafRef.current = window.requestAnimationFrame(stepFrame);
     };
 
-    scheduleStep();
+    rafRef.current = window.requestAnimationFrame(stepFrame);
+
     return () => {
-      clearTimer();
+      cancelled = true;
+      clearScheduler();
       stopLipSyncIfOwner();
     };
-  }, [active, text, identityKey, speakerId, playTicks, clearTimer, stopLipSyncIfOwner]);
+  }, [active, text, identityKey, lineKey, clearScheduler, stopLipSyncIfOwner]);
+
+  // Synchronous render guard: when switching to a brand-new active line, render char 1 immediately
+  // without flashing the previous line's character count or pausing on 0 characters.
+  const isSyncedToCurrentLine = state.key === lineKey;
+  const effectiveTypedChars = !active
+    ? text.length
+    : isSyncedToCurrentLine
+      ? state.typedChars
+      : text.length > 0
+        ? 1
+        : 0;
+  const effectiveInstantCompleted = !active
+    ? true
+    : isSyncedToCurrentLine
+      ? state.wasInstantCompleted
+      : false;
 
   return {
-    typedChars,
-    isComplete: typedChars >= text.length,
-    wasInstantCompleted,
+    typedChars: effectiveTypedChars,
+    isComplete: effectiveTypedChars >= text.length,
+    wasInstantCompleted: effectiveInstantCompleted,
     completeNow,
   };
 }

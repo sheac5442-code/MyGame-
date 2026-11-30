@@ -69,25 +69,25 @@ const HELP_FAQ_ITEMS: HelpFaqItem[] = [
     id: 'q1',
     category: 'audio_playback',
     categoryLabel: 'Audio & Playback',
-    question: "How do I fix the dialogue if I can't hear the characters speaking?",
+    question: "How do I fix sound effects or background music if I can't hear them?",
     answer:
-      'First, make sure your device is not on Silent/Mute mode and your media volume is turned up. Next, check the in-game audio controls to ensure Voice/TTS is toggled ON, then tap anywhere on the screen or hit Replay on the current line—mobile browsers require a screen tap before unlocking voice audio.',
+      'First, make sure your device is not on Silent/Mute mode and your media volume is turned up. Next, check the SFX and Music buttons in the top bar or Settings modal, then tap anywhere on the screen—mobile browsers require an initial tap to unlock Web Audio.',
   },
   {
     id: 'q2',
     category: 'audio_playback',
     categoryLabel: 'Audio & Playback',
-    question: 'Why did a character repeat a line twice or cut off early?',
+    question: 'How do I read and advance through scenes cleanly?',
     answer:
-      'Tapping Next Line rapidly while Auto Play is active can overlap speech playback. Tap Replay once to hear the line cleanly from the start, or toggle Auto Play off when reading at your own pace.',
+      'Tap the dialogue box once to instantly finish typing out the current line, then tap again (or tap Next Line) whenever you are ready to move forward at your own pace.',
   },
   {
     id: 'q3',
     category: 'audio_playback',
     categoryLabel: 'Audio & Playback',
-    question: 'How do I speed up or pause the story dialogue?',
+    question: 'Can I go back if I missed a line of drama?',
     answer:
-      'Use the Auto Play toggle in the dialogue bar to let scenes play hands-free, or turn it off to tap Next Line manually. You can also use Prev or Replay anytime if you missed dramatic tea.',
+      'Yes! Use the Prev button anytime during an episode to revisit earlier lines, or tap Replay to restart the current scene.',
   },
   {
     id: 'q4',

@@ -29,8 +29,9 @@ import { CAST_ROSTER, getCharacterVoiceProfile, VOICE_PROFILES } from '../data/c
 import { CUTSCENE_CAST_META } from '../data/cinematicCutscenesData';
 import { ILLUSTRATED_2D_SPRITES } from '../data/illustratedCharacterSprites';
 import { VENUES } from '../data/venuesAndStore';
-import { audioEngine, MouthViseme } from '../services/audioAndVoice';
+import { audioEngine, formatDialogueForSubtitle, MouthViseme } from '../services/audioAndVoice';
 import { CutsceneMusicMood, cutsceneMusicEngine } from '../services/cutsceneMusicEngine';
+import { DEFAULT_BACKGROUND_IMAGE, handleLocalImageError } from '../services/localAssetLoader';
 import { UNIFIED_POST_SPEECH_PAUSE_MS, useActiveAudioRefs } from '../utils/dialoguePlaybackGate';
 import { AnimatedCastCharacter, StageSlot } from './AnimatedCastCharacter';
 import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
@@ -188,7 +189,7 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
   }, [isConfessionalMode, confessionalDossier, scene, phase, activePerspective]);
 
   const currentBeat = activeBeats[beatIndex] || activeBeats[0] || null;
-  const btsDialogueText = currentBeat?.text || '';
+  const btsDialogueText = formatDialogueForSubtitle(currentBeat?.text || '');
   const {
     typedChars: btsTypedChars,
     isComplete: isBtsTypeComplete,
@@ -312,18 +313,7 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
 
   const ensureAudioReadyForReplay = useCallback(() => {
     audioEngine.unlockAudio();
-    const cur = audioEngine.getSettings();
-    if (cur.isMuted || cur.voiceVolume <= 0.05) {
-      audioEngine.updateSettings({
-        isMuted: false,
-        voiceVolume: cur.voiceVolume <= 0.05 ? 0.95 : cur.voiceVolume,
-      });
-    }
-    cutsceneMusicEngine.setMuted(false);
-    if (isMuted) {
-      onToggleMute();
-    }
-  }, [isMuted, onToggleMute]);
+  }, []);
 
   const handleReplayCurrentLine = useCallback(
     (e?: React.MouseEvent<HTMLButtonElement>) => {
@@ -352,7 +342,6 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
           isConfessional: Boolean(currentBeat.isConfessional || isConfessionalMode),
           ownerKey: ownerKeyRef.current,
         });
-        return;
       }
       setReplayNonce((n) => n + 1);
     },
@@ -430,7 +419,7 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
       silent: 'silent',
     };
     const audioSettings = audioEngine.getSettings();
-    const effectiveMuted = (isMuted && audioSettings.isMuted) || audioSettings.voiceVolume <= 0.001;
+    const effectiveMuted = isMuted && audioSettings.isMuted;
     cutsceneMusicEngine.setMuted(effectiveMuted);
     cutsceneMusicEngine.startMood(moodMap[rawMood]);
     if (beat.sfxCue && !effectiveMuted) {
@@ -447,7 +436,7 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
       clearTimers();
       if (!isAutoPlayRef.current) return;
       scheduleTimer(() => {
-        if (cancelled || audioEngine.isCurrentlySpeaking()) return;
+        if (cancelled) return;
         if (beatIndex < activeBeatsRef.current.length - 1) {
           setBeatIndex((i) => i + 1);
         } else {
@@ -615,14 +604,6 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
           </button>
           <button
             type="button"
-            onClick={onToggleMute}
-            title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-            className="min-h-[40px] min-w-[40px] px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
-          >
-            {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-amber-300" />}
-          </button>
-          <button
-            type="button"
             onClick={() => {
               clearTimers();
               audioEngine.stopSpeech();
@@ -647,6 +628,7 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
               src={venueMeta.backgroundUrl}
               alt={venueMeta.name}
               referrerPolicy="no-referrer"
+              onError={(e) => handleLocalImageError(e, DEFAULT_BACKGROUND_IMAGE)}
               className={`w-full h-full object-cover transition-transform duration-700 ease-out ${cameraClass}`}
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#07060b] via-[#07060b]/25 to-[#07060b]/70" />
@@ -717,9 +699,9 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
                               : activeSpeakerSlot
                         }
                         isFocusSpeaker={isFocus}
-                        isActivelySpeakingAudio={isTalkingAudio}
-                        mouthLevel={isTalkingAudio ? mouthState.level : 0}
-                        mouthViseme={isTalkingAudio ? mouthState.viseme : 'rest'}
+                        isActivelySpeakingAudio={false}
+                        mouthLevel={0}
+                        mouthViseme="rest"
                         emotion={isFocus && currentBeat ? currentBeat.emotion : 'confident'}
                         speakerEmotion={currentBeat?.emotion || 'confident'}
                         isDirectListener={!isFocus && currentBeat?.targetCharacterId === cid}
@@ -898,19 +880,13 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
                   </div>
                 </div>
 
-                {subtitlesEnabled ? (
-                  <p className="text-sm sm:text-base leading-relaxed">
-                    <AnimatedDialogueText
-                      text={btsDialogueText}
-                      typedChars={btsTypedChars}
-                      wasInstantCompleted={wasBtsInstantCompleted}
-                    />
-                  </p>
-                ) : (
-                  <p className="text-xs italic text-[#E9D5FF]/85 font-semibold">
-                    Subtitles hidden — listening to cast performance.
-                  </p>
-                )}
+                <p className="text-sm sm:text-base leading-relaxed">
+                  <AnimatedDialogueText
+                    text={btsDialogueText}
+                    typedChars={btsTypedChars}
+                    wasInstantCompleted={wasBtsInstantCompleted}
+                  />
+                </p>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#D4AF37]/30">
                   <p className="text-[11px] font-semibold text-[#E9D5FF]/85 truncate max-w-md">

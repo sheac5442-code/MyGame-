@@ -25,6 +25,7 @@ import {
   MouthViseme,
 } from '../services/audioAndVoice';
 import { getEffectivePortrait } from '../services/customPortraitStorage';
+import { DEFAULT_BACKGROUND_IMAGE, handleLocalImageError } from '../services/localAssetLoader';
 import {
   CharacterId,
   CharacterRelationshipState,
@@ -69,6 +70,7 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
   const [speakingSpeakerId, setSpeakingSpeakerId] = useState<CharacterId | null>(null);
   const [activeSpokenLine, setActiveSpokenLine] = useState<string>('');
   const [activeSpokenSpeakerName, setActiveSpokenSpeakerName] = useState<string>('');
+  const [introReplayNonce, setIntroReplayNonce] = useState(0);
   const {
     typedChars: entranceTypedChars,
     isComplete: isEntranceTypeComplete,
@@ -76,7 +78,7 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
     completeNow: completeEntranceTypeNow,
   } = useHumanTypewriter({
     text: activeSpokenLine,
-    identityKey: `${step}::${activeReactionIdx}::${activeSpokenLine}`,
+    identityKey: `${step}::${activeReactionIdx}::${introReplayNonce}::${activeSpokenLine}`,
     active: Boolean(activeSpokenLine),
     speakerId: speakingSpeakerId || 'narrator',
     playTicks: true,
@@ -126,14 +128,13 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
     onEnterHouseRef.current();
   };
 
-  // 10-second soft-lock watchdog: unlocks manual Continue & only auto-advances if speech is truly silent/stalled
+  // Watchdog disabled during player-paced reading so silent playback never triggers premature skips
   const { stalled: isEntranceStalled } = useStageWatchdog(
     `${step}:${activeReactionIdx}`,
-    true,
+    false,
     10000,
     () => {
       if (
-        audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
         audioEngine.hasFailedTurn() ||
         !audioEngine.isAudioContextRunning()
@@ -176,10 +177,20 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
   };
 
   const speakNewGirlSelfIntro = (isManualReplay = false) => {
+    if (isManualReplay) {
+      timersRef.current.forEach(window.clearTimeout);
+      timersRef.current = [];
+    }
     const speechText = buildSelfIntroSpeech();
+    const formattedSpeech = formatDialogueForSubtitle(speechText);
+    const readingWaitMs = Math.max(
+      3200,
+      audioEngine.getMinimumReadingDurationMs(formattedSpeech) + UNIFIED_POST_SPEECH_PAUSE_MS
+    );
     setStep('self_intro');
     setActiveSpokenSpeakerName(newGirl.name);
-    setActiveSpokenLine(formatDialogueForSubtitle(speechText));
+    setActiveSpokenLine(formattedSpeech);
+    setIntroReplayNonce((n) => n + 1);
 
     audioEngine.unlockAudio();
     audioEngine.clearLineLock();
@@ -193,21 +204,21 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
       lineLockKey: isManualReplay ? undefined : `${entranceOwnerKey}_self_intro`,
       forceRestart: true,
       onEnd: () => {
-        if (enteredHouseRef.current) return;
+        if (enteredHouseRef.current || isManualReplay) return;
         addTimer(() => {
-          if (enteredHouseRef.current || audioEngine.isCurrentlySpeaking()) return;
+          if (enteredHouseRef.current) return;
           setStep('housemate_reactions');
           if (housemates.length === 0) {
             if (autoContinueRef.current) {
               addTimer(() => {
                 triggerEnterHouseOnce();
-              }, 700);
+              }, 1200);
             }
             return;
           }
           triggeredReactionsRef.current = false;
           triggerHousemateReactions();
-        }, UNIFIED_POST_SPEECH_PAUSE_MS);
+        }, readingWaitMs);
       },
     });
   };
@@ -270,8 +281,13 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
       firstHousemate.personalityId,
       'enterLocation'
     );
+    const formattedReaction = formatDialogueForSubtitle(reaction);
+    const reactionReadMs = Math.max(
+      2800,
+      audioEngine.getMinimumReadingDurationMs(formattedReaction) + UNIFIED_POST_SPEECH_PAUSE_MS
+    );
     setActiveSpokenSpeakerName(firstHousemate.name);
-    setActiveSpokenLine(formatDialogueForSubtitle(reaction));
+    setActiveSpokenLine(formattedReaction);
     audioEngine.playSfx('crowd_gasp', 0.7);
     audioEngine.clearLineLock();
     audioEngine.speakCharacterLine({
@@ -286,14 +302,14 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
         if (enteredHouseRef.current) return;
         if (housemates.length > 1) {
           addTimer(() => {
-            if (enteredHouseRef.current || audioEngine.isCurrentlySpeaking()) return;
+            if (enteredHouseRef.current) return;
             handleNextReaction(1);
-          }, UNIFIED_POST_SPEECH_PAUSE_MS);
+          }, reactionReadMs);
         } else if (autoContinueRef.current) {
           addTimer(() => {
-            if (enteredHouseRef.current || audioEngine.isCurrentlySpeaking()) return;
+            if (enteredHouseRef.current) return;
             triggerEnterHouseOnce();
-          }, 480);
+          }, reactionReadMs);
         }
       },
     });
@@ -301,6 +317,10 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
 
   const handleNextReaction = (forcedNextIdx?: number | React.MouseEvent) => {
     const isAutoForced = typeof forcedNextIdx === 'number';
+    if (!isAutoForced) {
+      timersRef.current.forEach(window.clearTimeout);
+      timersRef.current = [];
+    }
     const nextIdx = isAutoForced
       ? forcedNextIdx
       : (activeReactionIdx + 1) % Math.max(1, housemates.length);
@@ -317,8 +337,13 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
         hm.personalityId,
         'enterLocation'
       );
+      const formattedReaction = formatDialogueForSubtitle(reaction);
+      const reactionReadMs = Math.max(
+        2800,
+        audioEngine.getMinimumReadingDurationMs(formattedReaction) + UNIFIED_POST_SPEECH_PAUSE_MS
+      );
       setActiveSpokenSpeakerName(hm.name);
-      setActiveSpokenLine(formatDialogueForSubtitle(reaction));
+      setActiveSpokenLine(formattedReaction);
       audioEngine.clearLineLock();
       audioEngine.speakCharacterLine({
         speakerId: hm.id,
@@ -329,17 +354,17 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
         lineLockKey: isAutoForced ? `${entranceOwnerKey}_reaction_${nextIdx}` : undefined,
         forceRestart: true,
         onEnd: () => {
-          if (enteredHouseRef.current) return;
+          if (enteredHouseRef.current || !isAutoForced) return;
           if (nextIdx < housemates.length - 1) {
             addTimer(() => {
-              if (enteredHouseRef.current || audioEngine.isCurrentlySpeaking()) return;
+              if (enteredHouseRef.current) return;
               handleNextReaction(nextIdx + 1);
-            }, UNIFIED_POST_SPEECH_PAUSE_MS);
+            }, reactionReadMs);
           } else if (autoContinueRef.current) {
             addTimer(() => {
-              if (enteredHouseRef.current || audioEngine.isCurrentlySpeaking()) return;
+              if (enteredHouseRef.current) return;
               triggerEnterHouseOnce();
-            }, 480);
+            }, reactionReadMs);
           }
         },
       });
@@ -365,6 +390,7 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
                 : 'Grand Foyer Mansion Entrance'
             }
             referrerPolicy="no-referrer"
+            onError={(e) => handleLocalImageError(e, DEFAULT_BACKGROUND_IMAGE)}
             className="w-full h-full object-cover transition-all duration-1000 scale-105"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-black/60" />
@@ -385,16 +411,6 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const muted = audioEngine.toggleMute();
-                setIsMuted(muted);
-              }}
-              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 transition-colors"
-            >
-              {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
             <button
               type="button"
               onClick={() => {
@@ -469,9 +485,9 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
                     activeSpeakerSlot="left"
                     targetSlot="right"
                     isFocusSpeaker={true}
-                    isActivelySpeakingAudio={speakingSpeakerId === activeReactingGirl.id}
-                    mouthLevel={speakingSpeakerId === activeReactingGirl.id ? mouthLevel : 0}
-                    mouthViseme={speakingSpeakerId === activeReactingGirl.id ? mouthViseme : 'rest'}
+                    isActivelySpeakingAudio={false}
+                    mouthLevel={0}
+                    mouthViseme="rest"
                     isDirectListener={false}
                     emotion="suspicious"
                     gesture="hands_on_hips"
@@ -501,9 +517,9 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
                   activeSpeakerSlot={step === 'self_intro' ? 'center' : 'left'}
                   targetSlot={step === 'housemate_reactions' ? 'left' : 'solo'}
                   isFocusSpeaker={step === 'self_intro'}
-                  isActivelySpeakingAudio={speakingSpeakerId === newGirl.id}
-                  mouthLevel={speakingSpeakerId === newGirl.id ? mouthLevel : 0}
-                  mouthViseme={speakingSpeakerId === newGirl.id ? mouthViseme : 'rest'}
+                  isActivelySpeakingAudio={false}
+                  mouthLevel={0}
+                  mouthViseme="rest"
                   isDirectListener={step === 'housemate_reactions'}
                   speakerEmotion={step === 'housemate_reactions' ? 'suspicious' : undefined}
                   emotion="confident"

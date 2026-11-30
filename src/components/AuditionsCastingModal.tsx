@@ -11,7 +11,6 @@ import {
   ThumbsUp,
   Users,
   Video,
-  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -333,19 +332,6 @@ export const AuditionsCastingModal: React.FC<AuditionsCastingModalProps> = ({
     setNewShadeLine(
       `Tell the rest of the audition line to keep their receipts handy, because ${displayName} clocks every bluff on Day One!`
     );
-  };
-
-  const handleTestCreatorVoice = () => {
-    const vp = VOICE_PROFILES[newVoiceId] || VOICE_PROFILES.voice_the_boss_f;
-    const sampleName = newName.trim() || 'Your New Bad Girl';
-    audioEngine.speakCharacterLine({
-      speakerId: selectedLookPreset.baseRigId,
-      text: `What’s good, Mansion! It’s ${sampleName} out of ${newHometown}—${newWhyBelong}`,
-      voiceProfile: vp,
-      voiceDirection: 'Audition Studio live voice check',
-      ownerKey: AUDITIONS_OWNER_KEY,
-      forceRestart: true,
-    });
   };
 
   const handleSubmitCustomGirl = (e: React.FormEvent) => {
@@ -782,7 +768,7 @@ export const AuditionsCastingModal: React.FC<AuditionsCastingModalProps> = ({
                         stageSlot="solo"
                         activeSpeakerSlot="solo"
                         isFocusSpeaker={true}
-                        isActivelySpeakingAudio={speakingSpeakerId === spotlightId}
+                        isActivelySpeakingAudio={false}
                         emotion={stageMode === 'confessional' ? 'scheming' : 'confident'}
                         gesture={
                           stageMode === 'confessional' ? 'clapping_back' : 'hands_on_hips'
@@ -910,14 +896,6 @@ export const AuditionsCastingModal: React.FC<AuditionsCastingModalProps> = ({
                     <span className="px-2.5 py-1 rounded-lg bg-[#09070d]/85 border border-white/15 text-[10px] font-mono-num font-bold text-amber-300">
                       LIVE 2D CASTING PREVIEW · {newAge} YRS (18+ VERIFIED)
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleTestCreatorVoice}
-                      className="px-2.5 py-1 rounded-lg bg-[#ec4899] text-white text-[11px] font-bold flex items-center gap-1"
-                    >
-                      <Volume2 className="w-3 h-3" />
-                      <span>Test Voice</span>
-                    </button>
                   </div>
 
                   <div className="absolute inset-x-0 bottom-0 z-10 h-[88%] flex items-end justify-center pointer-events-none">
@@ -928,9 +906,7 @@ export const AuditionsCastingModal: React.FC<AuditionsCastingModalProps> = ({
                         stageSlot="solo"
                         activeSpeakerSlot="solo"
                         isFocusSpeaker={true}
-                        isActivelySpeakingAudio={
-                          speakingSpeakerId === selectedLookPreset.baseRigId
-                        }
+                        isActivelySpeakingAudio={false}
                         emotion="confident"
                         gesture="hands_on_hips"
                         seasonNumber={targetSeason}
@@ -1145,22 +1121,6 @@ export const AuditionsCastingModal: React.FC<AuditionsCastingModalProps> = ({
                     </select>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                      AI Voice Identity
-                    </label>
-                    <select
-                      value={newVoiceId}
-                      onChange={(e) => setNewVoiceId(e.target.value)}
-                      className="w-full min-h-[40px] bg-[#0e0a16] border border-white/15 rounded-xl px-3 text-xs text-white"
-                    >
-                      {Object.values(VOICE_PROFILES).map((vp) => (
-                        <option key={vp.id} value={vp.id}>
-                          {vp.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
                 </div>
 
                 <div>
@@ -1355,8 +1315,8 @@ export const AuditionsCastingModal: React.FC<AuditionsCastingModalProps> = ({
                           activeSpeakerSlot={
                             announcementIndex === idx ? slot : 'center'
                           }
-                          isFocusSpeaker={speakingSpeakerId === cid}
-                          isActivelySpeakingAudio={speakingSpeakerId === cid}
+                          isFocusSpeaker={announcementIndex === idx}
+                          isActivelySpeakingAudio={false}
                           emotion="confident"
                           gesture="hands_on_hips"
                           seasonNumber={targetSeason}

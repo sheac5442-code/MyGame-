@@ -143,14 +143,16 @@ export function sanitizeCharacterPortraitUrl(
     return upgradedFromUrl;
   }
 
-  // Preserve custom player data URLs or bundled Vite semi-realistic 3D assets & /assets/families/*.jpg URLs
+  // Preserve custom player data URLs or bundled local semi-realistic 3D assets
+  if (urlStr.startsWith('/assets/bgm3d/char_')) {
+    return urlStr.replace('/assets/bgm3d/', '/images/characters/');
+  }
   if (
     urlStr.startsWith('data:image/') ||
     urlStr.startsWith('blob:') ||
+    urlStr.startsWith('/images/characters/') ||
     urlStr.includes('char_3d_') ||
-    urlStr.includes('fam_3d_') ||
-    urlStr.startsWith('/assets/bgm3d/char_') ||
-    urlStr.startsWith('/assets/families/')
+    urlStr.includes('fam_3d_')
   ) {
     return urlStr;
   }
@@ -275,6 +277,7 @@ export function sanitizeCharacterPortraitUrl(
     urlStr.includes('stylized3d_') ||
     (isBuiltinOrNewGirl &&
       !urlStr.includes('char_3d_') &&
+      !urlStr.startsWith('/images/characters/') &&
       !urlStr.startsWith('/assets/bgm3d/char_'));
 
   if (isLegacyOrInvalidAsset) {

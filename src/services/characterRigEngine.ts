@@ -2175,8 +2175,8 @@ async function buildRiggedAsset(
     if (stylized3dMatch && stylized3dMatch[1] && isKnownRigKey(stylized3dMatch[1])) {
       return stylized3dMatch[1];
     }
-    // Unified 3D & canonical cast sprite filename patterns (handles Vite hashed build names too!)
-    const bgm3dMatch = /\/assets\/bgm3d\/char_([a-z0-9]+)\.(?:jpe?g|png|webp)/i.exec(urlLower);
+    // Unified 3D & canonical cast sprite filename patterns (handles local /images/characters/ and legacy /assets/bgm3d/)
+    const bgm3dMatch = /\/(?:images\/characters|assets\/bgm3d)\/char_([a-z0-9]+)\.(?:jpe?g|png|webp)/i.exec(urlLower);
     if (bgm3dMatch && bgm3dMatch[1] && isKnownRigKey(bgm3dMatch[1])) {
       return bgm3dMatch[1];
     }
@@ -2197,6 +2197,7 @@ async function buildRiggedAsset(
     (urlLower.includes('char_3d_') ||
       urlLower.includes('fam_3d_') ||
       urlLower.includes('bu_3d_') ||
+      urlLower.includes('/images/characters/char_') ||
       urlLower.includes('/assets/bgm3d/char_'));
   const isStudioChromaSprite = isUnified3DSprite || isImpastoSprite;
 

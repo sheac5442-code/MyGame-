@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import envBoardroomImg from '../assets/images/cutscene_env_boardroom_1795576174842.webp';
-import envCitySunriseImg from '../assets/images/cutscene_env_city_sunrise_1795576171147.webp';
-import envOfficeLobbyImg from '../assets/images/cutscene_env_office_lobby_1795576173965.webp';
-import envRooftopNightImg from '../assets/images/cutscene_env_rooftop_night_1795576180327.webp';
-import envSecretDocumentImg from '../assets/images/cutscene_env_secret_document_1795576179761.webp';
-import envSuvCurbImg from '../assets/images/cutscene_env_suv_curb_1795576172756.webp';
+const envBoardroomImg = '/images/backgrounds/cutscene_env_boardroom_1795576174842.webp';
+const envCitySunriseImg = '/images/backgrounds/cutscene_env_city_sunrise_1795576171147.webp';
+const envOfficeLobbyImg = '/images/backgrounds/cutscene_env_office_lobby_1795576173965.webp';
+const envRooftopNightImg = '/images/backgrounds/cutscene_env_rooftop_night_1795576180327.webp';
+const envSecretDocumentImg = '/images/backgrounds/cutscene_env_secret_document_1795576179761.webp';
+const envSuvCurbImg = '/images/backgrounds/cutscene_env_suv_curb_1795576172756.webp';
 import {
   CutsceneCameraPreset,
   CutsceneEnvironmentId,

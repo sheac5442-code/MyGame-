@@ -839,7 +839,7 @@ const S08_PART_B: EpisodeScriptSpec[] = [
       promptBanner: 'CHECKPOINT 2 · TYSHEA TEASES SEASON 9’S INCOMING HARLEM KEY — & ONE FINAL SHOCKING REEL',
       leadBeats: [
         ['monique', 'lexi', 'confident', 'pointing', 'wide_group', 'Commanding Showrunner tapping glowing silver keycard onto desk glass while neon spotlights narrow crisply',
-          'Since Diamond bravely claims her national flagship launch at Episode Twelve Reunion (`canonEliminatedId: diamond`), Season Nine’s open bedroom key clears immediately for someone whose street creativity AND fearless fashion motion lit up Neighborhood Street alongside y’all: Harlem’s own **Khalil** (`canonIncomingId: khalil`)!! Before closing stage checks though... Tomorrow’s Episode Eleven Confessional Room drops EVERY hidden off-camera mic recording gathered since Pilot Night!!',
+          'Since Diamond bravely claims her national flagship launch at Episode Twelve Reunion, Season Nine’s open bedroom key clears immediately for someone whose street creativity AND fearless fashion motion lit up Neighborhood Street alongside y’all: Harlem’s own **Khalil**!! Before closing stage checks though... Tomorrow’s Episode Eleven Confessional Room drops EVERY hidden off-camera mic recording gathered since Pilot Night!!',
           VenueId.AUDITION_STAGE],
         ['tiana', 'monique', 'amused', 'shrugging', 'zoom_speaker', 'Playful confident Inglewood smirk relaxing smoothly behind stage railing',
           'Nothing hiding inside Inglewood closets, Tyshea—already laid my hotel ex trauma AND my spreadsheet pride clean across Rooftop tables!',
@@ -1240,7 +1240,7 @@ const S08_PART_B: EpisodeScriptSpec[] = [
       'Blazing diamond chandeliers gleam across Reunion Stage white velvet chairs where Diamond sparkles beside proud Tiana, sharp Lexi, commanding Tyshea, joyful Valentina, and poised backstage guest Khalil waiting beside Season Nine’s brass key.',
     audioTrackDescription: 'Triumphant brass reality-reunion swells breaking into sharp electronic suspense stings at finale close.',
     synopsis:
-      'Season Eight (*Everybody Wants the Crown*) reaches a dazzling, emotional Reunion Stage climax! Between roaring laughs over five-inch-heel obstacle sprints, exposing *Obsidian Velvet Partners*’ secret West Coast interference live under studio lights, and tears over Grandma’s Buckhead livestream, Diamond accepts honorable Season Eight graduation (`canonEliminatedId: diamond`) to launch her national Showtime Cosmetics flagship—passing the Mansion key cleanly to incoming Harlem tastemaker Khalil (`canonIncomingId: khalil`) as Season Nine’s hidden storm clouds (*No More Secrets*) gather!',
+      'Season Eight (*Everybody Wants the Crown*) reaches a dazzling, emotional Reunion Stage climax! Between roaring laughs over five-inch-heel obstacle sprints, exposing *Obsidian Velvet Partners*’ secret West Coast interference live under studio lights, and tears over Grandma’s Buckhead livestream, Diamond accepts honorable Season Eight graduation to launch her national Showtime Cosmetics flagship—passing the Mansion key cleanly to incoming Harlem tastemaker Khalil as Season Nine’s hidden storm clouds (*No More Secrets*) gather!',
     openingBeats: [
       ['narrator', undefined, 'confident', 'idle', 'wide_group', 'Glittering triumphant Season 8 Reunion Stage Episode 12 open',
         'Twelve electric episodes launching Generation Two conclude tonight beneath blazing Reunion chandeliers—and nobody leaves without witnessing five-inch-heel glory, exposed shadow shells, and one unforgettable torch pass.',
@@ -1329,7 +1329,7 @@ const S08_PART_B: EpisodeScriptSpec[] = [
       promptBanner: 'CHECKPOINT 2 · DIAMOND’S GRADUATION & PASSING THE SEASON 9 KEY TO KHALIL',
       leadBeats: [
         ['monique', 'diamond', 'confident', 'pointing', 'wide_group', 'Dramatic spotlight beaming softly onto velvet Season 9 Key Pedestal beside Tyshea as Diamond steps gracefully upward in sparkling silver',
-          'Official Season Eight Graduation Transition locked cleanly (`canonEliminatedId: diamond`)—**Diamond** departs active Mansion casting triumphant into Buckhead’s national retail empire! Stepping boldly forward out of Harlem shadows to claim Season Nine’s open seat beside Tiana, Lexi, and Valentina (`canonIncomingId: khalil`): style dynamo and relentless operator **KHALIL**!!',
+          'Official Season Eight Graduation Transition locked cleanly—**Diamond** departs active Mansion casting triumphant into Buckhead’s national retail empire! Stepping boldly forward out of Harlem shadows to claim Season Nine’s open seat beside Tiana, Lexi, and Valentina: style dynamo and relentless operator **KHALIL**!!',
           VenueId.REUNION_STAGE],
         ['diamond', 'lexi', 'sad', 'leaning_in', 'zoom_speaker', 'Glowing unguarded Buckhead embrace squeezing Tiana, Lexi, and Tyshea fiercely before touching cold Mansion keycard gently one last time',
           'Carry my loudness inside morning meetings cleanly, sisters—keep five-inch heels handy whenever obstacle courses test your spine—and KHALIL, Harlem!! Treat my girls like gold upstairs OR Buckhead shows up unannounced in pink boots!!',
@@ -1341,7 +1341,7 @@ const S08_PART_B: EpisodeScriptSpec[] = [
       options: [
         {
           optionCode: 'A', intentionTag: 'claim_crown', title: 'HAND KHALIL THE BRASS KEY — LET SEASON 9: NO MORE SECRETS BEGIN!',
-          actionText: 'Execute the clean official Generation Two cast handoff: hug Diamond off toward national retail stardom (`canonEliminatedId: diamond`) and welcome slick Harlem stylist Khalil (`canonIncomingId: khalil`) straight onto the Season 9 slate!',
+          actionText: 'Execute the clean official Generation Two cast handoff: hug Diamond off toward national retail stardom and welcome slick Harlem stylist Khalil straight onto the Season 9 slate!',
           eventModeLabel: 'Crown Khalil For Season 9', dramaDelta: 17, popularityDelta: 30, reputationDelta: 30, influenceDelta: 30, cashReward: 39000,
           relationshipChanges: { diamond: { loyalty: 30, friendship: 30 }, tiana: { businessPartnership: 28 }, lexi: { respect: 26 }, monique: { businessPartnership: 28 } },
           memorySummary: 'Completed Season 8 Reunion cleanly as Diamond departed for Buckhead retail fame and Khalil claimed the Season 9 Mansion key.',
@@ -1400,7 +1400,7 @@ const S08_PART_B: EpisodeScriptSpec[] = [
       promptBanner: 'CHECKPOINT 3 · CURTAIN CALL ON SEASON 8 — SEASON 9 WAITS IN THE WINGS',
       leadBeats: [
         ['narrator', undefined, 'confident', 'idle', 'wide_group', 'Shimmering champagne lights dipping low across Reunion Stage as gold dust swirls around departing heels and arriving keys',
-          'Season Eight closes undefeated (`canonEliminatedId: diamond`) with national retail crowns locked cleanly and **Khalil** (`canonIncomingId: khalil`) gripping Mansion steel—while *Obsidian Velvet*’s West Coast trail sparks straight into Season Nine: *No More Secrets*!',
+          'Season Eight closes undefeated with national retail crowns locked cleanly and **Khalil** gripping Mansion steel—while *Obsidian Velvet*’s West Coast trail sparks straight into Season Nine: *No More Secrets*!',
           VenueId.REUNION_STAGE],
         ['tiana', 'lexi', 'confident', 'leaning_in', 'zoom_speaker', 'Resolute grounded Inglewood salute clinking glass gently beside Lexi and Tyshea',
           'One loyal sister off building national aisles cleanly; three battle-tested queens plus Harlem’s sharpest stylist stepping into *No More Secrets* Monday sharp!',

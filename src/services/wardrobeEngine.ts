@@ -238,7 +238,7 @@ export function resolveActiveSceneWardrobe(ctx: WardrobeContextInput): ResolvedW
       satinSheen: true,
       rhinestoneSparkle: true,
       fauxFurCollar: false,
-      recolorStrength: 0,
+      recolorStrength: 0.72,
     };
     return {
       outfitId: `reunion_gala_s${seasonNumber}_${ctx.characterId}`,
@@ -281,7 +281,7 @@ export function resolveActiveSceneWardrobe(ctx: WardrobeContextInput): ResolvedW
       satinSheen: true,
       rhinestoneSparkle: true,
       fauxFurCollar: false,
-      recolorStrength: 0,
+      recolorStrength: 0.78,
     };
     return {
       outfitId: ctx.equippedOutfitId,
@@ -314,7 +314,7 @@ export function resolveActiveSceneWardrobe(ctx: WardrobeContextInput): ResolvedW
     satinSheen: seasonPalette.satinSheen,
     rhinestoneSparkle: seasonPalette.rhinestoneSparkle,
     fauxFurCollar: Boolean(seasonTheme.fauxFurCollar),
-    recolorStrength: 0,
+    recolorStrength: seasonNumber > 1 ? 0.45 : 0,
   };
 
   return {

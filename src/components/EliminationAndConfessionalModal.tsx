@@ -22,6 +22,10 @@ import {
 } from '../data/auditionsAndCastingData';
 import { audioEngine } from '../services/audioAndVoice';
 import { getEffectivePortrait } from '../services/customPortraitStorage';
+import {
+  DEFAULT_BACKGROUND_IMAGE,
+  handleLocalImageError,
+} from '../services/localAssetLoader';
 import { CastPortraitImg } from './CastPortraitImg';
 import {
   CharacterId,
@@ -211,8 +215,9 @@ export const EliminationAndConfessionalModal: React.FC<
     lastSpokenLineKeyRef.current = currentLineKey;
 
     const member = CAST_ROSTER[confessGirl];
+    if (!member) return;
     const rel = relationshipsRef.current[confessGirl];
-    const vp = VOICE_PROFILES[rel?.voiceProfileId] || VOICE_PROFILES[member.voiceProfileId];
+    const vp = VOICE_PROFILES[rel?.voiceProfileId || member.voiceProfileId] || VOICE_PROFILES.voice_the_boss_f;
     audioEngine.stopSpeech();
     audioEngine.speakCharacterLine({
       speakerId: confessGirl,
@@ -229,25 +234,27 @@ export const EliminationAndConfessionalModal: React.FC<
       const currentLineKey = `${activeSeason}-elimination-vote_out-${cid}`;
       const member = CAST_ROSTER[cid];
       const rel = relationshipsRef.current[cid];
-      const vp = VOICE_PROFILES[rel?.voiceProfileId || member.voiceProfileId];
-      const exitLine = pickContextualCharacterLine(
-        cid,
-        rel?.personalityId || member.personalityId,
-        'eliminationReaction'
-      );
+      if (member) {
+        const vp = VOICE_PROFILES[rel?.voiceProfileId || member.voiceProfileId] || VOICE_PROFILES.voice_the_boss_f;
+        const exitLine = pickContextualCharacterLine(
+          cid,
+          rel?.personalityId || member.personalityId,
+          'eliminationReaction'
+        );
 
-      audioEngine.stopSpeech();
-      audioEngine.playDramaStinger();
-      if (lastSpokenLineKeyRef.current !== currentLineKey) {
-        lastSpokenLineKeyRef.current = currentLineKey;
-        audioEngine.speakCharacterLine({
-          speakerId: cid,
-          text: exitLine,
-          voiceProfile: vp,
-          voiceDirection: 'Dramatic exit speech at the mansion doors',
-          ownerKey: 'elimination_confessional_modal',
-          lineLockKey: currentLineKey,
-        });
+        audioEngine.stopSpeech();
+        audioEngine.playDramaStinger();
+        if (lastSpokenLineKeyRef.current !== currentLineKey) {
+          lastSpokenLineKeyRef.current = currentLineKey;
+          audioEngine.speakCharacterLine({
+            speakerId: cid,
+            text: exitLine,
+            voiceProfile: vp,
+            voiceDirection: 'Dramatic exit speech at the mansion doors',
+            ownerKey: 'elimination_confessional_modal',
+            lineLockKey: currentLineKey,
+          });
+        }
       }
       onEliminateCharacter(cid);
     }, 400);
@@ -258,7 +265,10 @@ export const EliminationAndConfessionalModal: React.FC<
       const currentLineKey = `${activeSeason}-elimination-return-${cid}`;
       const member = CAST_ROSTER[cid];
       const rel = relationshipsRef.current[cid];
-      const vp = VOICE_PROFILES[rel?.voiceProfileId || member.voiceProfileId];
+      const vp =
+        (rel?.voiceProfileId && VOICE_PROFILES[rel.voiceProfileId]) ||
+        (member?.voiceProfileId && VOICE_PROFILES[member.voiceProfileId]) ||
+        VOICE_PROFILES.voice_the_boss_f;
       audioEngine.stopSpeech();
       audioEngine.playCashChime();
       if (lastSpokenLineKeyRef.current !== currentLineKey) {
@@ -293,16 +303,22 @@ export const EliminationAndConfessionalModal: React.FC<
     setIsGeneratingRoast(true);
     setConfessNotice(null);
     const member = CAST_ROSTER[confessGirl];
+    if (!member) {
+      setIsGeneratingRoast(false);
+      return;
+    }
     const rel = relationships[confessGirl];
-    const pers = PERSONALITY_PROFILES[rel.personalityId];
-    const slangTag = pers.slang[Math.floor(Math.random() * pers.slang.length)] || 'period';
+    const resolvedPersonalityId = rel?.personalityId || member.personalityId;
+    const pers = PERSONALITY_PROFILES[resolvedPersonalityId] || PERSONALITY_PROFILES.the_boss;
+    const slangPool = pers?.slang || [];
+    const slangTag = slangPool[Math.floor(Math.random() * slangPool.length)] || 'period';
 
     const localRoastPool = [
       `${member.name} in the building! Half this mansion is packing suitcases after tonight’s vote, and I’m still sitting pretty on the velvet throne — ${slangTag}!`,
-      pickContextualCharacterLine(confessGirl, rel.personalityId, 'meetRival'),
-      pickContextualCharacterLine(confessGirl, rel.personalityId, 'eliminationReaction'),
-      pickContextualCharacterLine(confessGirl, rel.personalityId, 'funnyCommentReaction'),
-      `Everybody tried to plot on ${member.name} behind closed doors, and look who still holds the keycard to the penthouse. ${pers.title} energy only!`,
+      pickContextualCharacterLine(confessGirl, resolvedPersonalityId, 'meetRival'),
+      pickContextualCharacterLine(confessGirl, resolvedPersonalityId, 'eliminationReaction'),
+      pickContextualCharacterLine(confessGirl, resolvedPersonalityId, 'funnyCommentReaction'),
+      `Everybody tried to plot on ${member.name} behind closed doors, and look who still holds the keycard to the penthouse. ${pers?.title || 'Boss'} energy only!`,
     ];
     const draft = localRoastPool[draftSpeechCounterRef.current % localRoastPool.length];
 
@@ -311,7 +327,7 @@ export const EliminationAndConfessionalModal: React.FC<
     draftSpeechCounterRef.current += 1;
     const draftLineKey = `${activeSeason}-confessional-ai_roast-${confessGirl}_${draftSpeechCounterRef.current}`;
     lastSpokenLineKeyRef.current = draftLineKey;
-    const vp = VOICE_PROFILES[rel?.voiceProfileId] || VOICE_PROFILES[member.voiceProfileId];
+    const vp = VOICE_PROFILES[rel?.voiceProfileId || member.voiceProfileId] || VOICE_PROFILES.voice_the_boss_f;
     audioEngine.stopSpeech();
     audioEngine.speakCharacterLine({
       speakerId: confessGirl,
@@ -408,7 +424,7 @@ export const EliminationAndConfessionalModal: React.FC<
                   Mansion Chopping Block · Vote Girls Out
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-300">
-                  Review house rivalry tension, listen to each girl’s survival plea, and cast the deciding vote to pack her bags. Eliminated girls can battle back via the Audition Stage!
+                  Review house rivalry tension, check each girl’s standing, and cast the deciding vote to pack her bags. Eliminated girls can battle back via the Audition Stage!
                 </p>
               </div>
 
@@ -656,7 +672,7 @@ export const EliminationAndConfessionalModal: React.FC<
                     Confessional Studio · Upload Custom Confession
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Script or upload custom confessions for the girls chosen to stay in the house and launch an animated, AI-voiced Confessional Room scene!
+                    Script or upload custom confessions for the girls chosen to stay in the house and launch an animated Confessional Room scene!
                   </p>
                 </div>
 
@@ -694,7 +710,7 @@ export const EliminationAndConfessionalModal: React.FC<
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-xs font-semibold text-slate-300">
-                      Confessional Dialogue (Spoken with Character’s AI Voice)
+                      Confessional Dialogue
                     </label>
                     <button
                       type="button"
@@ -745,9 +761,9 @@ export const EliminationAndConfessionalModal: React.FC<
                 {userConfessions.length === 0 ? (
                   <div className="space-y-3">
                     <img
-                      src="/assets/bgm3d/env_confessional.webp"
+                      src="/images/backgrounds/env_confessional.webp"
                       alt="Confessional Velvet Chair"
-                      referrerPolicy="no-referrer"
+                      onError={(e) => handleLocalImageError(e, DEFAULT_BACKGROUND_IMAGE)}
                       className="w-full h-40 object-cover rounded-xl border border-white/10"
                     />
                     <p className="text-xs text-slate-400">
@@ -758,6 +774,7 @@ export const EliminationAndConfessionalModal: React.FC<
                   <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
                     {userConfessions.map((uc) => {
                       const girl = CAST_ROSTER[uc.characterId];
+                      if (!girl) return null;
                       return (
                         <div
                           key={uc.id}

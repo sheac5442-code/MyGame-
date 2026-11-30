@@ -13,6 +13,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         manifestFilename: 'manifest.json',
         includeAssets: [
+          'favicon.ico',
           'icon.svg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
@@ -61,13 +62,13 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              urlPattern: /\/images\/.*\.(?:png|jpg|jpeg|webp|svg)$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'google-fonts-cache',
+                cacheName: 'b2b-local-images-cache-v1',
                 expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                  maxEntries: 220,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -75,13 +76,13 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              urlPattern: /\/audio\/.*\.(?:wav|mp3|ogg|m4a)$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'gstatic-fonts-cache',
+                cacheName: 'b2b-local-audio-cache-v1',
                 expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -89,14 +90,13 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /\/assets\/.*\.(?:png|jpg|jpeg|webp|svg)$/i,
-              handler: 'NetworkFirst',
+              urlPattern: /\/data\/.*\.json$/i,
+              handler: 'CacheFirst',
               options: {
-                cacheName: 'b2b-game-artwork-cache-v4',
-                networkTimeoutSeconds: 4,
+                cacheName: 'b2b-local-data-cache-v1',
                 expiration: {
-                  maxEntries: 160,
-                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                  maxEntries: 40,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -106,7 +106,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
           type: 'module',
         },
       }),

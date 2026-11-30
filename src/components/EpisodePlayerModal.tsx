@@ -155,7 +155,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
   const [stage2Branch, setStage2Branch] = useState<EpisodeChoiceBranch | null>(null);
   const [stage3Branch, setStage3Branch] = useState<EpisodeChoiceBranch | null>(null);
   const [replayNonce, setReplayNonce] = useState(0);
-  const isAutoPlay = false;
+  const isAutoPlay = Boolean(autoPlay);
   const [hitFlash, setHitFlash] = useState(false);
   useActiveAudioRefs();
   const [statusExpanded, setStatusExpanded] = useState(false);
@@ -450,13 +450,20 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
     playTicks: true,
   });
 
-  // Trigger subtle transition whoosh on episode open & update ambient room tone per venue
+  // Trigger subtle transition whoosh on episode open & update ambient room tone per venue asynchronously
+  // so Beat 0 typewriter starts immediately with zero audio initialization lag
   useEffect(() => {
-    soundEngine.playEpisodeTransition();
+    const id = window.setTimeout(() => {
+      soundEngine.playEpisodeTransition();
+    }, 0);
+    return () => window.clearTimeout(id);
   }, [modalSceneId]);
 
   useEffect(() => {
-    soundEngine.setAmbientVenue(activeVenueId);
+    const id = window.setTimeout(() => {
+      soundEngine.setAmbientVenue(activeVenueId);
+    }, 0);
+    return () => window.clearTimeout(id);
   }, [activeVenueId]);
 
   const speakCurrentBeat = (explicitReplay = false) => {
@@ -761,16 +768,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
 
   const ensureUnmutedForManualReplay = () => {
     audioEngine.unlockAudio();
-    const cur = audioEngine.getSettings();
-    if (cur.isMuted || cur.voiceVolume <= 0.05) {
-      audioEngine.updateSettings({
-        isMuted: false,
-        voiceVolume: cur.voiceVolume <= 0.05 ? 0.95 : cur.voiceVolume,
-      });
-    }
-    if (isMuted) {
-      onToggleMute();
-    }
   };
 
   const { runLocked } = useActionLock(400);
@@ -922,12 +919,11 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
   // 10-second soft-lock watchdog: unlocks Force Advance UI & only auto-advances already-completed lines (NEVER double-speaks!)
   const { stalled: isBeatStalled } = useStageWatchdog(
     `${modalSceneId}:${phase}:${beatIndex}`,
-    Boolean(!isChoicePhase && phase !== 'summary'),
+    Boolean(isAutoPlay && !isChoicePhase && phase !== 'summary'),
     10000,
     () => {
       if (
         !autoAdvanceRef.current ||
-        audioEngine.isCurrentlySpeaking() ||
         audioEngine.hasPendingBlockedTurn() ||
         audioEngine.hasFailedTurn() ||
         advanceTimerRef.current !== null
@@ -1216,18 +1212,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
               }`}
             >
               <Subtitles className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleMute}
-              title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-[#1f182d] border border-white/10 text-slate-200 hover:text-white"
-            >
-              {isMuted ? (
-                <VolumeX className="w-4 h-4 text-rose-400" />
-              ) : (
-                <Volume2 className="w-4 h-4" />
-              )}
             </button>
             <button
               type="button"
@@ -1612,7 +1596,11 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                           : beatIndex < activeBeats.length - 1
                             ? 'Next Line'
                             : episode
-                              ? 'Make Your Decision'
+                              ? phase === 'cp3_res'
+                                ? 'Finish Episode'
+                                : phase === 'cp1_res' || phase === 'cp2_res'
+                                  ? 'Next Scene'
+                                  : 'Make Your Decision'
                               : 'Finish Scene'}
                       </span>
                       <FastForward className="w-3.5 h-3.5" />

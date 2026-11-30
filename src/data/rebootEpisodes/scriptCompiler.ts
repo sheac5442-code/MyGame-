@@ -1025,8 +1025,11 @@ export const compileSeasonEpisodes = (specs: EpisodeScriptSpec[]): EpisodeData[]
       thumbnailUrl:
         VENUES[spec.venueId]?.backgroundUrl || VENUES[VenueId.GRAND_FOYER].backgroundUrl,
       isBonus: spec.isBonus,
-      isEliminationEpisode:
-        spec.isEliminationEpisode ?? normalizedStructure === 'elimination_night',
+      isEliminationEpisode: [cp1, cp2, cp3].some((cp) =>
+        cp.options.some((opt) =>
+          Object.values(opt.relationshipChanges || {}).some((delta) => Boolean(delta?.eliminated))
+        )
+      ),
       isReunionEpisode: spec.isReunionEpisode ?? normalizedStructure === 'reunion_finale',
       gemUnlockCost: spec.gemUnlockCost,
       graduatingCharacters: transitions.graduatingCharacters,

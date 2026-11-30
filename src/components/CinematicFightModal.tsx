@@ -21,6 +21,10 @@ import { VENUES } from '../data/venuesAndStore';
 import { audioEngine } from '../services/audioAndVoice';
 import { getEffectivePortrait } from '../services/customPortraitStorage';
 import {
+  DEFAULT_BACKGROUND_IMAGE,
+  handleLocalImageError,
+} from '../services/localAssetLoader';
+import {
   CharacterId,
   CharacterRelationshipState,
   CinematicFightData,
@@ -52,7 +56,7 @@ export const CinematicFightModal: React.FC<CinematicFightModalProps> = ({
   onFightLogged,
 }) => {
   const [phase, setPhase] = useState<FightPhase>('heated_argument');
-  const [isSlowMotion, setIsSlowMotion] = useState(false);
+  const [isSlowMotion, setIsSlowMotion] = useState(Boolean(fightData.isSlowMotionReplay));
   const [cameraZoom, setCameraZoom] = useState<'normal' | 'close' | 'wide' | 'dramatic'>('normal');
   const [screenShake, setScreenShake] = useState(false);
   const [actionStep, setActionStep] = useState(0);
@@ -331,7 +335,7 @@ export const CinematicFightModal: React.FC<CinematicFightModalProps> = ({
     savedFightRef.current = true;
     clearAllFightTimers();
     audioEngine.stopSpeechIfOwner(`cinematic_fight_${fightData.id}`);
-    if (onFightLogged && chosenIntervention) {
+    if (onFightLogged && chosenIntervention && !fightData.isSlowMotionReplay) {
       const record: FightRecord = {
         id: `fight_${fightData.id || Date.now()}_${Date.now()}`,
         seasonNumber: fightData.seasonNumber,
@@ -397,7 +401,7 @@ export const CinematicFightModal: React.FC<CinematicFightModalProps> = ({
           <img
             src={venue.backgroundUrl}
             alt={venue.name}
-            referrerPolicy="no-referrer"
+            onError={(e) => handleLocalImageError(e, DEFAULT_BACKGROUND_IMAGE)}
             className={`w-full h-full object-cover transition-transform duration-700 ${
               cameraZoom === 'close'
                 ? 'scale-125 translate-y-[-6%]'
@@ -532,7 +536,7 @@ export const CinematicFightModal: React.FC<CinematicFightModalProps> = ({
                     activeSpeakerSlot={phase === 'heated_argument' ? 'left' : null}
                     targetSlot="right"
                     isFocusSpeaker={true}
-                    isActivelySpeakingAudio={phase === 'heated_argument'}
+                    isActivelySpeakingAudio={false}
                     emotion={phase === 'battle_stance' ? 'confident' : 'angry'}
                     gesture={
                       phase === 'battle_stance'
@@ -593,7 +597,7 @@ export const CinematicFightModal: React.FC<CinematicFightModalProps> = ({
                     activeSpeakerSlot={phase === 'heated_argument' ? 'right' : null}
                     targetSlot="left"
                     isFocusSpeaker={true}
-                    isActivelySpeakingAudio={phase === 'heated_argument'}
+                    isActivelySpeakingAudio={false}
                     emotion="angry"
                     gesture={
                       phase === 'battle_stance'
@@ -728,8 +732,14 @@ export const CinematicFightModal: React.FC<CinematicFightModalProps> = ({
                     <p className="text-sm sm:text-base font-semibold text-slate-100 italic leading-snug">
                       “
                       {activeConfessionalFighter === 1
-                        ? fightData.confessional1Quote
-                        : fightData.confessional2Quote}
+                        ? fightData.confessional1Quote ||
+                          (fightWinner.winnerNum === 1
+                            ? `I stood ten toes down and handled that shit! When you test ${f1.name}, your ass gets dragged on national television!`
+                            : `Security jumped in before I could finish her ass, but this beef ain't damn near over—we settling this at the Reunion!`)
+                        : fightData.confessional2Quote ||
+                          (fightWinner.winnerNum === 2
+                            ? `I stood ten toes down and handled that shit! When you test ${f2.name}, your ass gets dragged on national television!`
+                            : `Security jumped in before I could finish her ass, but this beef ain't damn near over—we settling this at the Reunion!`)}
                       ”
                     </p>
                   </div>
@@ -773,9 +783,21 @@ export const CinematicFightModal: React.FC<CinematicFightModalProps> = ({
         <div className="relative z-30 p-4 sm:p-5 bg-gradient-to-t from-black via-black/95 to-black/80 border-t border-white/10">
           {phase === 'heated_argument' ? (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="text-xs text-slate-300">
-                <span className="font-extrabold text-white mr-1.5">CONFRONTATION BUILDING:</span>
-                Tension is at maximum—disrespect and jealousy have escalated into a face-to-face clash!
+              <div className="text-xs text-slate-300 space-y-1">
+                <div>
+                  <span className="font-extrabold text-pink-300 mr-1.5">{f1.name}:</span>
+                  “
+                  {fightData.fighter1Taunt ||
+                    'Get the hell out of my face before I show your ass how we handle disrespect in this house!'}
+                  ”
+                </div>
+                <div>
+                  <span className="font-extrabold text-amber-300 mr-1.5">{f2.name}:</span>
+                  “
+                  {fightData.fighter2Taunt ||
+                    'You talk all that loud-ass shit, bitch, so step to me then!'}
+                  ”
+                </div>
               </div>
               <button
                 type="button"

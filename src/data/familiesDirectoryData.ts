@@ -1,17 +1,17 @@
 import { CharacterId } from '../types/game';
-import famAmiyahImg from '../assets/images/fam_3d_amiyah_1795135782879.webp';
-import famJadaImg from '../assets/images/fam_3d_jada_1795135806968.webp';
-import famJohnImg from '../assets/images/fam_3d_john_1795135808204.webp';
-import famJoshImg from '../assets/images/fam_3d_josh_1795135808114.webp';
-import famKaiImg from '../assets/images/fam_3d_kai_1795135783191.webp';
-import famMayaDaughterImg from '../assets/images/fam_3d_maya_daughter_1795135783115.webp';
-import famNovaImg from '../assets/images/fam_3d_nova_1795135782758.webp';
-import famPeterImg from '../assets/images/fam_3d_peter_1795135782881.webp';
-import famPraiseImg from '../assets/images/fam_3d_praise_1795135782196.webp';
-import famRacquelJrImg from '../assets/images/fam_3d_racquel_jr_1795135782639.webp';
-import famSkyImg from '../assets/images/fam_3d_sky_1795135781394.webp';
-import famTylerImg from '../assets/images/fam_3d_tyler_1795135782158.webp';
-import famZaylaImg from '../assets/images/fam_3d_zayla_1795135782036.webp';
+const famAmiyahImg = '/images/characters/fam_3d_amiyah_1795135782879.webp';
+const famJadaImg = '/images/characters/fam_3d_jada_1795135806968.webp';
+const famJohnImg = '/images/characters/fam_3d_john_1795135808204.webp';
+const famJoshImg = '/images/characters/fam_3d_josh_1795135808114.webp';
+const famKaiImg = '/images/characters/fam_3d_kai_1795135783191.webp';
+const famMayaDaughterImg = '/images/characters/fam_3d_maya_daughter_1795135783115.webp';
+const famNovaImg = '/images/characters/fam_3d_nova_1795135782758.webp';
+const famPeterImg = '/images/characters/fam_3d_peter_1795135782881.webp';
+const famPraiseImg = '/images/characters/fam_3d_praise_1795135782196.webp';
+const famRacquelJrImg = '/images/characters/fam_3d_racquel_jr_1795135782639.webp';
+const famSkyImg = '/images/characters/fam_3d_sky_1795135781394.webp';
+const famTylerImg = '/images/characters/fam_3d_tyler_1795135782158.webp';
+const famZaylaImg = '/images/characters/fam_3d_zayla_1795135782036.webp';
 import { ILLUSTRATED_2D_SPRITES } from './illustratedCharacterSprites';
 
 export type FamilyRoleCategory =
@@ -89,8 +89,8 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
     eraTag: 'Family 1 · Detroit Orange Palette',
     hometown: 'Seven Mile, Detroit, MI',
     accentColor: '#f97316',
-    familyGroupPhotoUrl: '/assets/aistudio/image_b3857163_3_1a32d71f.webp',
-    familyGroupPhotoSwapHint: 'public/assets/aistudio/image_b3857163_3_1a32d71f.webp',
+    familyGroupPhotoUrl: '/images/gallery/image_b3857163_3_1a32d71f.webp',
+    familyGroupPhotoSwapHint: 'public/images/gallery/image_b3857163_3_1a32d71f.webp',
     summary:
       'The Trendsetters — headlined by Generation 1 icon Nylah "Nyny" in her signature orange blazer puffer, alongside laid-back husband Devon, daughter Amiyah, and son Tyler representing Detroit pride.',
     hasSons: true,
@@ -103,7 +103,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 36 · Mom · Generation 1 Legend',
         linkedCastId: 'amara',
         portraitUrl: ILLUSTRATED_2D_SPRITES.amara,
-        swapFileName: 'src/assets/images/char_2d_amara_1795021542528.webp',
+        swapFileName: 'public/images/characters/char_2d_amara_1795021542528.webp',
         outfitVisualHint:
           'Sleek dark bob, bright orange cropped puffer blazer, black top, distressed jeans & orange high-tops.',
         bio: 'Confident, stylish, and fiercely protective matriarch of Family 1. Nylah "Nyny" runs Detroit logistics and fashion ventures while putting Amiyah, Tyler, and husband Devon first.',
@@ -118,7 +118,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 37 · Husband · Household Partner',
         linkedCastId: 'devonte',
         portraitUrl: ILLUSTRATED_2D_SPRITES.devonte,
-        swapFileName: 'src/assets/images/char_devonte_1795024546148.webp',
+        swapFileName: 'public/images/characters/char_devonte_1795024546148.webp',
         outfitVisualHint:
           'Curly taper fade, matching bright orange puffer jacket, black tee, ripped black denim & orange high-tops.',
         bio: 'Laid-back, supportive, and grounded Detroit fleet co-founder and devoted husband to Nylah "Nyny". Keeps Family 1 anchored with steady leadership.',
@@ -132,7 +132,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Daughter',
         ageOrLifeStage: 'Age 9 · Daughter · Next-Gen Kid',
         portraitUrl: famAmiyahImg,
-        swapFileName: 'src/assets/images/fam_amiyah.webp',
+        swapFileName: 'public/images/characters/fam_amiyah.webp',
         outfitVisualHint:
           'High curly ponytail, miniature bright orange puffer jacket, chain-strapped black cargos & orange kicks.',
         bio: 'Bold, expressive, and social — Amiyah takes straight after her mom Nylah "Nyny"’s unmistakable Detroit fashion sense.',
@@ -147,7 +147,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Son',
         ageOrLifeStage: 'Age 9 · Son · Next-Gen Kid',
         portraitUrl: famTylerImg,
-        swapFileName: 'src/assets/images/fam_tyler.webp',
+        swapFileName: 'public/images/characters/fam_tyler.webp',
         outfitVisualHint:
           'Short curly taper fade, glossy bright orange puffer jacket, black crewneck, distressed black jeans & orange-and-white high-tops.',
         bio: 'Energetic, curious, and fiercely protective of his sister Amiyah while rocking Detroit signature orange and black head-to-toe.',
@@ -169,8 +169,8 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
     eraTag: 'Family 2 · Olive Couture Palette',
     hometown: 'Harlem & Leimert Park',
     accentColor: '#65a30d',
-    familyGroupPhotoUrl: '/assets/aistudio/image_b3857163_7_8c734daa.webp',
-    familyGroupPhotoSwapHint: 'public/assets/aistudio/image_b3857163_7_8c734daa.webp',
+    familyGroupPhotoUrl: '/images/gallery/image_b3857163_7_8c734daa.webp',
+    familyGroupPhotoSwapHint: 'public/images/gallery/image_b3857163_7_8c734daa.webp',
     summary:
       'The Creative Spirits — signature olive cargo couture paired with effortless artistic warmth. Zena leads Family 2 alongside Mateo and daughter Zayla.',
     hasSons: false,
@@ -183,7 +183,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 32 · Mom · Filmmaker & Creative',
         linkedCastId: 'zena',
         portraitUrl: ILLUSTRATED_2D_SPRITES.priya,
-        swapFileName: 'src/assets/images/char_2d_priya_1795021551395.webp',
+        swapFileName: 'public/images/characters/char_2d_priya_1795021551395.webp',
         outfitVisualHint:
           'Flowing dark waves, black sheer-mesh cutout bodysuit, olive chain-cargos & crisp white sneakers.',
         bio: 'Warm, artistic, and thoughtful creative soul of Family 2. Balances high-fashion visual direction with heartfelt care for Mateo and Zayla.',
@@ -198,7 +198,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 34 · Husband · Showroom Director',
         linkedCastId: 'mateo',
         portraitUrl: ILLUSTRATED_2D_SPRITES.mateo,
-        swapFileName: 'src/assets/images/char_mateo_1795024548946.webp',
+        swapFileName: 'public/images/characters/char_mateo_1795024548946.webp',
         outfitVisualHint:
           'Tapered curls with beard, black fitted tee, olive utility cargo pants & crisp white low-tops.',
         bio: 'Charming, steady, and family-first showroom director carrying the olive-and-black household palette alongside Zena.',
@@ -211,7 +211,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Daughter',
         ageOrLifeStage: 'Age 9 · Daughter · Next-Gen Kid',
         portraitUrl: famZaylaImg,
-        swapFileName: 'src/assets/images/fam_zayla.webp',
+        swapFileName: 'public/images/characters/fam_zayla.webp',
         outfitVisualHint:
           'Flowing dark waves, black crop top, olive chain-cargo pants & crisp white sneakers.',
         bio: 'Independent, imaginative, and observant — Zayla sketches constantly and pairs Zena’s creative warmth with olive utility style.',
@@ -233,8 +233,8 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
     eraTag: 'Family 3 · D.C. "U" Varsity Palette',
     hometown: 'U Street Corridor, Washington, D.C.',
     accentColor: '#a855f7',
-    familyGroupPhotoUrl: '/assets/aistudio/image_b3857163_5_b611111e.webp',
-    familyGroupPhotoSwapHint: 'public/assets/aistudio/image_b3857163_5_b611111e.webp',
+    familyGroupPhotoUrl: '/images/gallery/image_b3857163_5_b611111e.webp',
+    familyGroupPhotoSwapHint: 'public/images/gallery/image_b3857163_5_b611111e.webp',
     summary:
       'The Free-Spirited Rebels — loyal, outspoken, and unapologetically original. Saige anchors Family 3 alongside husband Jaden and clever, fearless daughter Nova.',
     hasSons: false,
@@ -247,7 +247,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 34 · Mom · Generation 1 Blueprint',
         linkedCastId: 'saige',
         portraitUrl: ILLUSTRATED_2D_SPRITES.saige,
-        swapFileName: 'src/assets/images/char_2d_saige_1795021539256.webp',
+        swapFileName: 'public/images/characters/char_2d_saige_1795021539256.webp',
         outfitVisualHint:
           'Double space-buns, black "U" varsity hoodie dress, micro cat-eye shades & thigh-high boots.',
         bio: 'Edgy, outspoken, and fiercely loyal D.C. strategist of Generation 1. Saige champions independent creativity while raising Nova alongside husband Jaden.',
@@ -262,7 +262,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 36 · Husband · D.C. Legal Partner',
         linkedCastId: 'jaden',
         portraitUrl: ILLUSTRATED_2D_SPRITES.jaden,
-        swapFileName: 'src/assets/images/char_jaden_1795024547495.webp',
+        swapFileName: 'public/images/characters/char_jaden_1795024547495.webp',
         outfitVisualHint:
           'Double space-buns, matching black "U" varsity hoodie, black cargo pants & purple-white court sneakers.',
         bio: 'Cool-headed, adventurous, and easygoing husband to Saige who balances D.C. contract work with family adventures.',
@@ -276,7 +276,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Daughter',
         ageOrLifeStage: 'Age 9 · Daughter · Next-Gen Kid',
         portraitUrl: famNovaImg,
-        swapFileName: 'src/assets/images/fam_nova.webp',
+        swapFileName: 'public/images/characters/fam_nova.webp',
         outfitVisualHint:
           'Twin curly puffs, distressed blue denim vest over vintage graphic rock tee, layered chains, ripped jeans & dark combat boots.',
         bio: 'Clever, witty, and fearless daughter of Saige and Jaden who marches to her own rhythm with bold style, twin curly puffs, and endless D.C. curiosity.',
@@ -298,8 +298,8 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
     eraTag: 'Family 4 · Chicago Punk Palette',
     hometown: 'Southside Chicago, IL',
     accentColor: '#fb7185',
-    familyGroupPhotoUrl: '/assets/aistudio/image_b3857163_4_8c59509f.webp',
-    familyGroupPhotoSwapHint: 'public/assets/aistudio/image_b3857163_4_8c59509f.webp',
+    familyGroupPhotoUrl: '/images/gallery/image_b3857163_4_8c59509f.webp',
+    familyGroupPhotoSwapHint: 'public/images/gallery/image_b3857163_4_8c59509f.webp',
     summary:
       'The Powerhouse Family — sharp comedy instincts, studio grit, and fierce loyalty. Nyx and Axel raise daughters Phoenix and fearless Sky in Southside Chicago.',
     hasSons: false,
@@ -312,7 +312,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 34 · Mom · Generation 1 Comedian',
         linkedCastId: 'nyx',
         portraitUrl: ILLUSTRATED_2D_SPRITES.nyx,
-        swapFileName: 'src/assets/images/char_2d_nyx_1795021540682.webp',
+        swapFileName: 'public/images/characters/char_2d_nyx_1795021540682.webp',
         outfitVisualHint:
           'Pastel-pink punk crop, tattooed sleeves, black "BANGERS" crop tee, leather mini skirt, fishnets & combat boots.',
         bio: 'Sharp, ambitious, and charismatic stand-up powerhouse of Generation 1. Nyx headlines national comedy stages while raising Phoenix and Sky with Axel.',
@@ -327,7 +327,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 36 · Husband · Chicago Producer',
         linkedCastId: 'axel',
         portraitUrl: ILLUSTRATED_2D_SPRITES.axel,
-        swapFileName: 'src/assets/images/char_axel_1795024548078.webp',
+        swapFileName: 'public/images/characters/char_axel_1795024548078.webp',
         outfitVisualHint:
           'Pastel-pink punk hair, sleeve tattoos, black "BANGERS" tee & ripped blue denim.',
         bio: 'Stoic, dependable, and fiercely loyal Chicago sound producer and devoted husband to Nyx.',
@@ -342,7 +342,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 17 · Daughter · Punk Prodigy',
         linkedCastId: 'phoenix',
         portraitUrl: ILLUSTRATED_2D_SPRITES.phoenix,
-        swapFileName: 'src/assets/images/char_2d_phoenix.webp',
+        swapFileName: 'public/images/characters/char_2d_phoenix.webp',
         outfitVisualHint:
           'Pastel-pink punk crop, black "BANGERS" graphic tee, ripped blue jeans & skate sneakers.',
         bio: 'Fierce, driven, and confident zine illustrator, indie guitarist, and protective big sister in Family 4.',
@@ -356,7 +356,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Daughter',
         ageOrLifeStage: 'Age 9 · Daughter · Next-Gen Kid',
         portraitUrl: famSkyImg,
-        swapFileName: 'src/assets/images/fam_sky.webp',
+        swapFileName: 'public/images/characters/fam_sky.webp',
         outfitVisualHint:
           'Pastel-pink punk crop, black graphic crop tee, distressed denim shorts, fishnets & tall black combat boots.',
         bio: 'Spunky, creative, and fearless daughter of Nyx and Axel who inherited her mom’s sharp comedic timing, her dad’s studio grit, and big sister Phoenix’s Chicago punk style.',
@@ -378,8 +378,8 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
     eraTag: 'Family 5 · White Fur Luxury Palette',
     hometown: 'Beverly Hills, CA & Houston, TX',
     accentColor: '#38bdf8',
-    familyGroupPhotoUrl: '/assets/aistudio/image_b3857163_6_a003063a.webp',
-    familyGroupPhotoSwapHint: 'public/assets/aistudio/image_b3857163_6_a003063a.webp',
+    familyGroupPhotoUrl: '/images/gallery/image_b3857163_6_a003063a.webp',
+    familyGroupPhotoSwapHint: 'public/images/gallery/image_b3857163_6_a003063a.webp',
     summary:
       'The Glam & Legacy Family — white faux-fur couture, diamonds, and Generation 1 dynasty roots. Chanel headlines Family 5 alongside husband Raven and daughters Maya and Kai.',
     hasSons: false,
@@ -392,7 +392,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 31 · Mom · Glam & Legacy Heiress',
         linkedCastId: 'maya',
         portraitUrl: ILLUSTRATED_2D_SPRITES.maya,
-        swapFileName: 'src/assets/images/char_maya_1795024537196.webp',
+        swapFileName: 'public/images/characters/char_maya_1795024537196.webp',
         outfitVisualHint:
           'Platinum-blonde waves, white cat-eye shades, full-length white faux-fur coat, tailored white mini & layered pearls.',
         bio: 'Poised, glamorous, and perceptive matriarch carrying strong Generation 1 legacy ties. Chanel leads Family 5 in timeless white fur alongside Raven, Maya, and Kai.',
@@ -407,7 +407,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 35 · Husband · Houston Oil Heir',
         linkedCastId: 'raven',
         portraitUrl: ILLUSTRATED_2D_SPRITES.raven,
-        swapFileName: 'src/assets/images/char_raven_1795024544422.webp',
+        swapFileName: 'public/images/characters/char_raven_1795024544422.webp',
         outfitVisualHint:
           'Precision low fade, luxury sunglasses, white fur-collar statement coat & tailored all-white suit.',
         bio: 'Smooth, observant, and devoted Houston heir matching Chanel’s iconic winter-white luxury across every family milestone.',
@@ -421,7 +421,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Daughter',
         ageOrLifeStage: 'Age 9 · Daughter · Next-Gen Kid',
         portraitUrl: famMayaDaughterImg,
-        swapFileName: 'src/assets/images/fam_maya_daughter.webp',
+        swapFileName: 'public/images/characters/fam_maya_daughter.webp',
         outfitVisualHint:
           'Platinum-blonde wavy twin high pigtails, white sunglasses resting on crown, layered pearls, white faux-fur jacket over sparkling white dress, white sneakers & matching mini doll.',
         bio: 'Sweet, observant, and polished 9-year-old daughter of Chanel and Raven who mirrors her mom’s glamorous white-and-blonde aesthetic right down to her matching mini doll.',
@@ -436,7 +436,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Daughter',
         ageOrLifeStage: 'Age 7 · Daughter · Next-Gen Kid',
         portraitUrl: famKaiImg,
-        swapFileName: 'src/assets/images/fam_kai.webp',
+        swapFileName: 'public/images/characters/fam_kai.webp',
         outfitVisualHint:
           'Double space-puffs, plush white faux-fur coat over silver sequined dress & icy white sparkle boots.',
         bio: 'Bright, expressive, and sparkling daughter of Chanel and Raven stepping out in matching white faux-fur beside big sister Maya.',
@@ -458,8 +458,8 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
     eraTag: 'Family 6 · Miami Pink Monogram Palette',
     hometown: 'Brickell, Miami, FL',
     accentColor: '#ec4899',
-    familyGroupPhotoUrl: '/assets/aistudio/image_b3857163_8_b7f5516e.webp',
-    familyGroupPhotoSwapHint: 'public/assets/aistudio/image_b3857163_8_b7f5516e.webp',
+    familyGroupPhotoUrl: '/images/gallery/image_b3857163_8_b7f5516e.webp',
+    familyGroupPhotoSwapHint: 'public/images/gallery/image_b3857163_8_b7f5516e.webp',
     summary:
       'The Romantic & Charismatic Family — graceful Miami glamour led by mom Racquel, affectionate husband Romeo, and bubbly daughter Racquel.',
     hasSons: false,
@@ -472,7 +472,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 34 · Mom · Miami Showstopper',
         linkedCastId: 'raquel',
         portraitUrl: ILLUSTRATED_2D_SPRITES.raquel,
-        swapFileName: 'src/assets/images/char_raquel_1795024539352.webp',
+        swapFileName: 'public/images/characters/char_raquel_1795024539352.webp',
         outfitVisualHint:
           'Waist-length pastel-pink sleek waves, full pink monogram bodysuit & pastel-pink stiletto pumps.',
         bio: 'Graceful, warm, and family-oriented South Beach icon turning every Brickell sidewalk into a pastel-pink runway alongside Romeo and daughter Racquel.',
@@ -487,7 +487,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 35 · Husband · Miami Mogul',
         linkedCastId: 'romeo',
         portraitUrl: ILLUSTRATED_2D_SPRITES.romeo,
-        swapFileName: 'src/assets/images/char_romeo_1795024550436.webp',
+        swapFileName: 'public/images/characters/char_romeo_1795024550436.webp',
         outfitVisualHint:
           'Precision pastel-pink buzzcut, matching pink monogram zip tracksuit & pink court sneakers.',
         bio: 'Affectionate, protective, and charismatic Miami mogul matching mom Racquel and daughter Racquel in custom pink monogram head-to-toe.',
@@ -501,7 +501,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Daughter',
         ageOrLifeStage: 'Age 7 · Daughter · Next-Gen Kid',
         portraitUrl: famRacquelJrImg,
-        swapFileName: 'src/assets/images/fam_racquel_jr.webp',
+        swapFileName: 'public/images/characters/fam_racquel_jr.webp',
         outfitVisualHint:
           'Long pastel-pink twin high pigtails, matching pink monogram zip tracksuit, pink-and-white sneakers & plush pink star handbag.',
         bio: 'Bubbly, playful, and expressive 7-year-old daughter of Racquel and Romeo who mirrors her mom’s signature pink monogram style with her favorite plush star bag.',
@@ -537,7 +537,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 34 · Mom · Global Creative Director',
         linkedCastId: 'priya',
         portraitUrl: ILLUSTRATED_2D_SPRITES.zena,
-        swapFileName: 'src/assets/images/char_2d_zena_1795021553947.webp',
+        swapFileName: 'public/images/characters/char_2d_zena_1795021553947.webp',
         outfitVisualHint:
           'Waist-length twin braids, glossy purple #99 varsity jersey, black shorts & purple high-tops.',
         bio: 'Focused, encouraging, and resilient leader of Family 7 matching purple varsity energy alongside husband Peter and daughter Praise.',
@@ -551,7 +551,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Father',
         ageOrLifeStage: 'Age 35 · Husband · Athletic & Creative Partner',
         portraitUrl: famPeterImg,
-        swapFileName: 'src/assets/images/fam_peter_1795024555486.webp',
+        swapFileName: 'public/images/characters/fam_peter_1795024555486.webp',
         outfitVisualHint:
           'Crisp low taper & beard, charcoal & purple #44 varsity jacket holding basketball, slate joggers & purple sneakers.',
         bio: 'Dependable, upbeat, and supportive husband to Priya and court-side dad always cheering Praise on in Family 7.',
@@ -564,7 +564,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Daughter',
         ageOrLifeStage: 'Age 9 · Daughter · Next-Gen Kid',
         portraitUrl: famPraiseImg,
-        swapFileName: 'src/assets/images/fam_praise.webp',
+        swapFileName: 'public/images/characters/fam_praise.webp',
         outfitVisualHint:
           'Long double braids, gold hoops, purple #99 varsity jersey, dark athletic shorts & purple court sneakers.',
         bio: 'Energetic, competitive, and kind-hearted young athlete — daughter of Priya and Peter standing proud in matching purple #99 varsity pride.',
@@ -600,7 +600,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         ageOrLifeStage: 'Age 34 · Mom · Generation 1 Original',
         linkedCastId: 'jayda',
         portraitUrl: ILLUSTRATED_2D_SPRITES.jayda,
-        swapFileName: 'src/assets/images/char_2d_jayda_1795021537989.webp',
+        swapFileName: 'public/images/characters/char_2d_jayda_1795021537989.webp',
         outfitVisualHint:
           'High curly puff bun, oversized gold hoops, distressed blue denim vest over vintage graphic tee, ripped denim & combat boots.',
         bio: 'Practical, caring, and sharp-witted Generation 1 original from the Bronx. Keeps every dinner table honest while raising Jada and Josh with husband John.',
@@ -614,7 +614,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Father',
         ageOrLifeStage: 'Age 36 · Husband · Bronx Partner',
         portraitUrl: famJohnImg,
-        swapFileName: 'src/assets/images/fam_3d_john_1795135808204.webp',
+        swapFileName: 'public/images/characters/fam_3d_john_1795135808204.webp',
         outfitVisualHint:
           'Curly fade & crisp beard, distressed denim jacket over black graphic tee, gold chains, ripped dark jeans & black combat boots.',
         bio: 'Reliable, calm, and good-humored Bronx husband to Jayda who keeps Family 8 grounded and smiling.',
@@ -627,7 +627,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Daughter',
         ageOrLifeStage: 'Age 10 · Daughter · Next-Gen Kid',
         portraitUrl: famJadaImg,
-        swapFileName: 'src/assets/images/fam_3d_jada_1795135806968.webp',
+        swapFileName: 'public/images/characters/fam_3d_jada_1795135806968.webp',
         outfitVisualHint:
           'High curly crown bun, gold hoops, distressed denim vest over rock tee, ripped dark jeans & black combat boots.',
         bio: 'Smart, sociable, and grounded daughter of Jayda and John rocking mini Bronx denim and sharp intuition.',
@@ -642,7 +642,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Son',
         ageOrLifeStage: 'Age 8 · Son · Next-Gen Kid',
         portraitUrl: famJoshImg,
-        swapFileName: 'src/assets/images/fam_3d_josh_1795135808114.webp',
+        swapFileName: 'public/images/characters/fam_3d_josh_1795135808114.webp',
         outfitVisualHint:
           'Curly taper fade, distressed denim jacket over guitar graphic tee, gold chains, ripped dark jeans & black combat boots.',
         bio: 'Playful, loyal, and easygoing youngest son of Jayda and John who brings warmth and humor to Family 8.',

@@ -165,7 +165,7 @@ class BackgroundMusicEngine {
   public unlock(): boolean {
     const ctx = this.ensureGraph();
     if (!ctx) return false;
-    if (ctx.state === 'suspended') {
+    if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
       void ctx
         .resume()
         .then(() => {
@@ -179,6 +179,23 @@ class BackgroundMusicEngine {
         .catch(() => {
           // ignore autoplay restriction before gesture
         });
+    }
+    // Pre-warm audio hardware pipeline with a 1-sample silent buffer & pre-cache noise buffer async
+    try {
+      const silent = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = silent;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // ignore
+    }
+    if (!this.noiseBuffer) {
+      window.setTimeout(() => {
+        if (this.ctx && !this.noiseBuffer) {
+          this.getNoiseBuffer(this.ctx);
+        }
+      }, 0);
     }
     if (ctx.state === 'running') {
       this.unlocked = true;

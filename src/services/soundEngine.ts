@@ -5,6 +5,11 @@
  */
 
 import { backgroundMusicEngine } from './backgroundMusicEngine';
+import {
+  getDecodedLocalAudioBuffer,
+  LocalAudioSfxKey,
+  warmLocalAudioBuffersForContext,
+} from './localAssetLoader';
 
 export type AmbientSceneType = 'indoor' | 'city' | 'night' | 'none';
 
@@ -135,7 +140,7 @@ class SoundEngine {
   public unlock(): boolean {
     const ctx = this.ensureContext();
     if (!ctx) return false;
-    if (ctx.state === 'suspended') {
+    if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
       try {
         void ctx.resume().then(() => {
           if (ctx.state === 'running' && !this.unlocked) {
@@ -149,6 +154,25 @@ class SoundEngine {
       } catch {
         // ignore resume rejections prior to user gesture
       }
+    }
+    // Pre-warm audio hardware pipeline & decode preloaded local /audio/sfx/*.wav buffers
+    warmLocalAudioBuffersForContext(ctx);
+    try {
+      const silent = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = silent;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // ignore pre-warm errors
+    }
+    // Pre-compute cached noise buffer asynchronously so first-beat SFX never blocks the main thread
+    if (!this.noiseBuffer) {
+      window.setTimeout(() => {
+        if (this.ctx && !this.noiseBuffer) {
+          this.getNoiseBuffer(this.ctx);
+        }
+      }, 0);
     }
     const isRunning = ctx.state === 'running';
     if (isRunning && !this.unlocked) {
@@ -331,11 +355,36 @@ class SoundEngine {
     osc.stop(now + 0.032);
   }
 
+  /** Plays a preloaded local `/audio/sfx/*.wav` buffer if decoded; returns false for instant procedural fallback. */
+  private tryPlayLocalSfx(
+    ctx: AudioContext,
+    out: GainNode,
+    now: number,
+    key: LocalAudioSfxKey,
+    volumeScale = 1.0
+  ): boolean {
+    try {
+      const buffer = getDecodedLocalAudioBuffer(ctx, key);
+      if (!buffer) return false;
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(Math.min(1.4, Math.max(0.15, volumeScale)), now);
+      src.connect(gain);
+      gain.connect(out);
+      src.start(now);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Subtle soft tap/pop on dialogue line advance */
   public playDialogueAdvance(): void {
     const r = this.readyForSfx();
     if (!r) return;
     const { ctx, out, now } = r;
+    if (this.tryPlayLocalSfx(ctx, out, now, 'dialogueAdvance', 0.8)) return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -358,6 +407,7 @@ class SoundEngine {
     const r = this.readyForSfx();
     if (!r) return;
     const { ctx, out, now } = r;
+    if (this.tryPlayLocalSfx(ctx, out, now, 'choiceChime', 0.85)) return;
 
     const notes = [587.33, 880]; // D5 -> A5
     notes.forEach((freq, idx) => {
@@ -727,6 +777,7 @@ class SoundEngine {
     if (!r) return;
     const { ctx, out, now } = r;
     const v = Math.min(1.4, Math.max(0.2, volumeScale));
+    if (this.tryPlayLocalSfx(ctx, out, now, 'notificationPing', v * 0.85)) return;
 
     const notes = [1046.5, 1318.51]; // C6 -> E6
     notes.forEach((freq, i) => {
@@ -1038,6 +1089,7 @@ class SoundEngine {
     if (!r) return;
     const { ctx, out, now } = r;
     const v = Math.min(1.4, Math.max(0.2, volumeScale));
+    if (this.tryPlayLocalSfx(ctx, out, now, 'dramaStinger', v * 0.9)) return;
 
     const osc = ctx.createOscillator();
     osc.type = 'sine';
@@ -1060,6 +1112,7 @@ class SoundEngine {
     if (!r) return;
     const { ctx, out, now } = r;
     const v = Math.min(1.4, Math.max(0.2, volumeScale));
+    if (this.tryPlayLocalSfx(ctx, out, now, 'cashChime', v * 0.85)) return;
 
     const chord = [523.25, 659.25, 783.99, 1046.5, 1174.66]; // C5 E5 G5 C6 D6
     chord.forEach((freq, idx) => {

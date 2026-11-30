@@ -1329,7 +1329,7 @@ const S07_PART_B: EpisodeScriptSpec[] = [
       promptBanner: 'CHECKPOINT 2 · SAIGE’S HONORABLE ELEVATION & THE GENERATION ONE CROWN PASS',
       leadBeats: [
         ['monique', 'saige', 'confident', 'pointing', 'wide_group', 'Dramatic spotlight narrowing onto golden velvet Season 8 Key Pedestal beside Saige and Tyshea center-stage',
-          'Under Mansion Constitutional Rules, Season Seven Finale marks **Saige’s** official honorable elevation off active resident casting straight into Permanent Corporate Trust & Compliance Chair (`canonEliminatedId: Saige — Graduated to Executive Oversight`)—leaving ONE glistening set of Generation Two Premier Keys resting atop velvet waiting right outside our double brass Mansion doors!!',
+          'Under Mansion Constitutional Rules, Season Seven Finale marks **Saige’s** official honorable elevation off active resident casting straight into Permanent Corporate Trust & Compliance Chair—leaving ONE glistening set of Generation Two Premier Keys resting atop velvet waiting right outside our double brass Mansion doors!!',
           VenueId.REUNION_STAGE],
         ['saige', 'monique', 'confident', 'leaning_in', 'zoom_speaker', 'Warm grounded serene Velvet farewell touching cold brass Mansion key once lovingly before passing it back onto velvet',
           'Taking off upstairs resident key gently tonight... Keeping executive watchtower boots laced tight every single morning forward! Whoever steps across Grand Foyer tomorrow under Season Eight lights better bring real integrity, real grit, and zero weak excuses—because Generation One built clean floors, NOT soft pillows!!',
@@ -1400,7 +1400,7 @@ const S07_PART_B: EpisodeScriptSpec[] = [
       promptBanner: 'CHECKPOINT 3 · CURTAIN CALL ON GENERATION ONE — ENTER GENERATION TWO',
       leadBeats: [
         ['narrator', undefined, 'confident', 'idle', 'wide_group', 'Majestic sweeping finale music rising across Reunion Stage chandeliers',
-          'Gold streamers rain gracefully over all eight Generation One legends tonight—Saige elevated forever into Executive Oversight (`canonEliminatedId: saige`), eternal royalties stamped cleanly, while outside across damp marble entrance steps, **Lexi** (`canonIncomingId: lexi`) pushes wide the twin brass doors launching Season Eight: *Everybody Wants the Crown*!',
+          'Gold streamers rain gracefully over all eight Generation One legends tonight—Saige elevated forever into Executive Oversight, eternal royalties stamped cleanly, while outside across damp marble entrance steps, **Lexi** pushes wide the twin brass doors launching Season Eight: *Everybody Wants the Crown*!',
           VenueId.REUNION_STAGE],
         ['saige', 'jayda', 'laughing', 'clapping_back', 'wide_group', 'Joyful soaring final Gen 1 embrace lifting champagne flutes beneath falling gold ribbons',
           'TO GENERATION ONE!! Seven seasons fought, zero sisters left broken!!',

@@ -26,9 +26,10 @@ import {
   CutsceneStageActor,
   resolveCutsceneActorMeta,
 } from '../data/cinematicCutscenesData';
-import { audioEngine, MouthViseme } from '../services/audioAndVoice';
+import { audioEngine, formatDialogueForSubtitle, MouthViseme } from '../services/audioAndVoice';
 import { getRiggedCharacterAsset } from '../services/characterRigEngine';
 import { cutsceneMusicEngine } from '../services/cutsceneMusicEngine';
+import { DEFAULT_BACKGROUND_IMAGE, handleLocalImageError } from '../services/localAssetLoader';
 import { CharacterId } from '../types/game';
 import { UNIFIED_POST_SPEECH_PAUSE_MS, useActiveAudioRefs } from '../utils/dialoguePlaybackGate';
 import { AnimatedCastCharacter } from './AnimatedCastCharacter';
@@ -45,7 +46,10 @@ interface CinematicCutscenePlayerModalProps {
   onToggleSubtitles: () => void;
   onToggleMute: () => void;
   onMarkCutsceneWatched: (cutsceneId: CutsceneId) => void;
-  onSelectCutscene3Choice: (option: CutsceneChoiceOption) => void;
+  onSelectCutscene3Choice: (
+    option: CutsceneChoiceOption,
+    cutsceneMeta?: { id: CutsceneId; code?: string; title?: string }
+  ) => void;
   onClose: () => void;
 }
 
@@ -401,11 +405,9 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
 
     let effectCancelled = false;
     let beatCompleted = false;
-    const rafIds: number[] = [];
     const localOwnerKey = ownerKeyRef.current;
 
     clearTimers();
-    audioEngine.unlockAudio();
 
     const scheduleLocalTimer = (fn: () => void, ms: number): number => {
       const id = window.setTimeout(() => {
@@ -416,8 +418,11 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
       return id;
     };
 
-    // Update cinematic soundtrack mood
-    cutsceneMusicEngine.startMood(beat.musicMood);
+    // Update cinematic soundtrack mood asynchronously so Beat 0 typewriter never stalls
+    scheduleLocalTimer(() => {
+      audioEngine.unlockAudio();
+      cutsceneMusicEngine.startMood(beat.musicMood);
+    }, 0);
 
     // Trigger scene foley SFX if configured
     if (beat.sfxCue) {
@@ -426,11 +431,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
       }, activeBeatIndex === 0 ? 180 : 120);
     }
 
-    // Use a clean 300ms startup buffer on Beat 0 (Line 1) so the 3D stage, subtitles (1 / N),
-    // and audio/TTS engine finish initializing before the Narrator begins speaking — preventing
-    // Line 1 from ever being skipped or cut off when a cutscene starts or restarts.
-    const STARTUP_BUFFER_MS = 300;
-    const pauseBefore = activeBeatIndex === 0 ? STARTUP_BUFFER_MS : (beat.pauseBeforeMs ?? 180);
+    const pauseBefore = activeBeatIndex === 0 ? 0 : (beat.pauseBeforeMs ?? 180);
     const pauseAfter = UNIFIED_POST_SPEECH_PAUSE_MS;
 
     const startBeatSpeech = () => {
@@ -445,8 +446,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
       }
 
       const audioSettings = audioEngine.getSettings();
-      const effectiveMuted =
-        (isMuted && audioSettings.isMuted) || audioSettings.voiceVolume <= 0.001;
+      const effectiveMuted = isMuted && audioSettings.isMuted;
       if (effectiveMuted) {
         // Player-paced manual reading: never auto-skip when muted
         return;
@@ -483,21 +483,12 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
       });
     };
 
-    if (activeBeatIndex === 0) {
-      // Wait for initial paint (2 animation frames) + 300ms startup buffer so rendering and audio
-      // engine initialization finish cleanly before Narrator Line 1 begins speaking.
-      const raf1 = window.requestAnimationFrame(() => {
-        if (effectCancelled) return;
-        const raf2 = window.requestAnimationFrame(() => {
-          if (effectCancelled) return;
-          audioEngine.unlockAudio();
-          scheduleLocalTimer(startBeatSpeech, STARTUP_BUFFER_MS);
-        });
-        rafIds.push(raf2);
-      });
-      rafIds.push(raf1);
-    } else if (pauseBefore <= 0) {
-      startBeatSpeech();
+    // Launch cutscene audio/SFX asynchronously at 0ms alongside the immediately-starting typewriter
+    // so Beat 0 has zero cold-start lag and text never waits on audio initialization.
+    if (activeBeatIndex === 0 || pauseBefore <= 0) {
+      scheduleLocalTimer(() => {
+        startBeatSpeech();
+      }, 0);
     } else {
       scheduleLocalTimer(startBeatSpeech, pauseBefore);
     }
@@ -513,7 +504,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
 
     return () => {
       effectCancelled = true;
-      rafIds.forEach((id) => window.cancelAnimationFrame(id));
       clearTimers();
       audioEngine.stopSpeechIfOwner(localOwnerKey);
     };
@@ -535,38 +525,12 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
 
   const handleReplayCurrentBeat = useCallback(() => {
     clearTimers();
-    const cur = audioEngine.getSettings();
-    if (cur.isMuted || cur.voiceVolume <= 0.05) {
-      audioEngine.updateSettings({
-        isMuted: false,
-        voiceVolume: cur.voiceVolume <= 0.05 ? 1.0 : cur.voiceVolume,
-      });
-    }
-    cutsceneMusicEngine.setMuted(false);
-    if (isMuted) {
-      onToggleMute();
-    }
     setIsPaused(false);
     setAwaitingChoice(false);
     setCutsceneFinished(false);
     setIsCutsceneSynced(true);
-
-    const activeBeat = effectiveBeatsRef.current[beatIndex];
-    if (activeBeat && activeBeat.text.trim() && activeBeat.speakerKey !== 'title_card') {
-      const speakerMeta = resolveCutsceneActorMeta(activeBeat.speakerKey);
-      audioEngine.replayCurrentLine({
-        speakerId: speakerMeta.rigCharacterId,
-        text: activeBeat.text,
-        voiceProfile: speakerMeta.voiceProfile,
-        voiceDirection:
-          activeBeat.stageDirection ||
-          `${speakerMeta.displayName} speaking naturally in ${cutsceneTitleRef.current}`,
-        ownerKey: ownerKeyRef.current,
-      });
-      return;
-    }
     setReplayNonce((n) => n + 1);
-  }, [beatIndex, clearTimers, isMuted, onToggleMute]);
+  }, [clearTimers]);
 
   const handleSkipOrClose = useCallback(() => {
     triggerCinematicExit(true);
@@ -575,12 +539,17 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
   const handlePickChoice = useCallback(
     (option: CutsceneChoiceOption) => {
       cutsceneMusicEngine.playSfx('bass_drop');
-      onSelectCutscene3Choice(option);
+      const meta = CUTSCENE_MAP[activeCutsceneId];
+      onSelectCutscene3Choice(option, {
+        id: activeCutsceneId,
+        code: meta?.code,
+        title: meta?.title,
+      });
       setSelectedChoiceInRun(option);
       setAwaitingChoice(false);
       setBeatIndex((prev) => prev + 1);
     },
-    [onSelectCutscene3Choice]
+    [activeCutsceneId, onSelectCutscene3Choice]
   );
 
   const activeCameraMotionClass = useMemo(() => {
@@ -651,7 +620,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     }
   }, [currentBeat?.lightingGrade]);
 
-  const cutsceneDialogueText = currentBeat?.text || '';
+  const cutsceneDialogueText = formatDialogueForSubtitle(currentBeat?.text || '');
   const {
     typedChars: cutsceneTypedChars,
     isComplete: isCutsceneTypeComplete,
@@ -748,6 +717,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                 src={cutscene.venueBackgroundUrl}
                 alt={cutscene.locationLabel}
                 referrerPolicy="no-referrer"
+                onError={(e) => handleLocalImageError(e, DEFAULT_BACKGROUND_IMAGE)}
                 className="w-full h-full object-cover object-center"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#06040b]/85 via-transparent to-[#06040b]/45" />
@@ -1035,25 +1005,8 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                   />
                 </svg>
               </div>
-              {/* Audio-reactive live voice waveform */}
-              <div className="mt-4 flex items-center justify-center gap-1.5 h-7">
-                {[0.45, 0.85, 1.0, 0.72, 0.95, 0.62, 0.9, 0.5, 0.78].map((mult, idx) => {
-                  const isWomanSpeaking = currentBeat.speakerKey === 'unknown_woman';
-                  const activeBoost = isWomanSpeaking
-                    ? Math.max(0.28, Math.min(1, mouthState.level * 1.45 + 0.25))
-                    : 0.22;
-                  const barHeightPct = Math.round(Math.max(18, mult * activeBoost * 100));
-                  return (
-                    <span
-                      key={idx}
-                      className="w-1.5 rounded-full bg-gradient-to-t from-rose-600 via-rose-400 to-amber-300 transition-[height] duration-100"
-                      style={{ height: `${barHeightPct}%` }}
-                    />
-                  );
-                })}
-              </div>
-              <p className="mt-2.5 text-[11px] font-mono tracking-[0.22em] text-rose-300 uppercase">
-                VOICE MASK · ENCRYPTED CHANNEL
+              <p className="mt-3 text-[11px] font-mono tracking-[0.22em] text-rose-300 uppercase">
+                ENCRYPTED CHANNEL · UNKNOWN CALLER
               </p>
             </div>
           </div>
@@ -1181,9 +1134,9 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                     }
                     activeSpeakerSlot={isFocus ? 'center' : null}
                     isFocusSpeaker={isFocus}
-                    isActivelySpeakingAudio={isAudioSpeaking}
-                    mouthLevel={isAudioSpeaking ? mouthState.level : 0}
-                    mouthViseme={isAudioSpeaking ? mouthState.viseme : 'rest'}
+                    isActivelySpeakingAudio={false}
+                    mouthLevel={0}
+                    mouthViseme="rest"
                     emotion={actor.emotion}
                     gesture={actor.gesture}
                     venueAccentHex={meta.accentHex}
@@ -1321,7 +1274,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
             <div className="w-full max-w-2xl rounded-2xl bg-[#120b22] border border-[#ec4899]/50 p-5 sm:p-7 space-y-5 shadow-2xl">
               <div className="space-y-1.5">
                 <p className="text-xs font-mono font-semibold text-amber-300 uppercase tracking-wider">
-                  Interactive Story Decision · Cutscene 03
+                  Interactive Story Decision · {CUTSCENE_MAP[activeCutsceneId]?.title || activeCutsceneId}
                 </p>
                 <h3 className="text-xl sm:text-2xl font-display font-black text-white">
                   {currentBeat.choicePrompt.promptTitle}
@@ -1548,15 +1501,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                   >
                     <Subtitles className="w-4 h-4" />
                     <span>Subtitles</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onToggleMute}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                  >
-                    {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
-                    <span className="hidden sm:inline">{isMuted ? 'Muted' : 'Audio On'}</span>
                   </button>
                 </div>
               </div>

@@ -314,8 +314,8 @@ export const GameHomeMenuModal: React.FC<GameHomeMenuModalProps> = ({
       : []),
     {
       id: 'settings',
-      label: 'Audio & Voice Studio Settings',
-      sublabel: 'Configure speech, sound effects & music volumes',
+      label: 'Audio & Music Settings',
+      sublabel: 'Configure background music & sound effects',
       icon: <Sliders className="w-4 h-4 text-[#ec4899]" />,
       action: () => {
         onOpenAudioSettings();
@@ -404,30 +404,17 @@ export const GameHomeMenuModal: React.FC<GameHomeMenuModalProps> = ({
         </div>
 
         {/* Quick Toggles Bar */}
-        <div className="px-4 py-2 bg-black/40 border-b border-white/10 grid grid-cols-2 gap-2 text-center text-[11px]">
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className={`p-1.5 rounded-lg font-bold border transition-colors flex items-center justify-center gap-1 ${
-              isMuted
-                ? 'bg-rose-500/20 border-rose-400/50 text-rose-300'
-                : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-            }`}
-          >
-            {isMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
-            <span>{isMuted ? 'Muted' : 'Voice ON'}</span>
-          </button>
-
+        <div className="px-4 py-2 bg-black/40 border-b border-white/10 flex items-center justify-center text-center text-[11px]">
           <button
             type="button"
             onClick={onToggleSubtitles}
-            className={`p-1.5 rounded-lg font-bold border transition-colors ${
+            className={`w-full p-1.5 rounded-lg font-bold border transition-colors ${
               subtitlesEnabled
                 ? 'bg-[#ec4899]/20 border-[#ec4899]/50 text-[#f472b6]'
                 : 'bg-white/5 border-white/10 text-slate-400'
             }`}
           >
-            <span>Subs {subtitlesEnabled ? 'ON' : 'OFF'}</span>
+            <span>Subtitles {subtitlesEnabled ? 'ON' : 'OFF'}</span>
           </button>
         </div>
 

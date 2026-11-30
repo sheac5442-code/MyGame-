@@ -1,8 +1,8 @@
 import { REBOOT_EPISODES_BY_SEASON } from './rebootEpisodes';
 import { EpisodeBlueprint, SeasonMeta, VenueId } from '../types/game';
-import imgBoardroomCourt from '../assets/images/executive_boardroom_court_1794613794516.webp';
-import imgGrandFoyerB2B from '../assets/images/grand_foyer_b2b_1795614892389.webp';
-import imgAuditionStageB2B from '../assets/images/audition_stage_b2b_1795614896484.webp';
+const imgBoardroomCourt = '/images/backgrounds/executive_boardroom_court_1794613794516.webp';
+const imgGrandFoyerB2B = '/images/backgrounds/grand_foyer_b2b_1795614892389.webp';
+const imgAuditionStageB2B = '/images/backgrounds/audition_stage_b2b_1795614896484.webp';
 
 interface SeasonHeaderSeed {
   seasonNumber: number;
@@ -53,7 +53,7 @@ const GEN4_HEADERS: SeasonHeaderSeed[] = [
       'Strictly focusing on the adult couples of Families 1–8 alongside Founders Carmen & Marcus while youth thrive on campus, Season 24 navigates business balance, the 50/50 Melrose–Harlem Flagship, the Superyacht brotherhood, a hilarious husbands’ tribute song, and Stage Vow Renewals.',
     locationTheme: 'Penthouse, Boutique & Harbor Yacht · Season 24',
     primaryVenueId: VenueId.ROOFTOP_RESTAURANT,
-    coverUrl: '/assets/bgm3d/env_rooftop_restaurant.webp',
+    coverUrl: '/images/backgrounds/env_rooftop_restaurant.webp',
   },
   {
     seasonNumber: 25,
@@ -63,7 +63,7 @@ const GEN4_HEADERS: SeasonHeaderSeed[] = [
       'All four generations, all eight verified families (Families 1–8), all eight husbands plus Founding Couple Carmen & Marcus, and independent torchbearers Cayla & Miles converge through sisterhood, brotherhood, and hustle to ratify the permanent 50/50 Legacy Charter, celebrate cast-owned businesses, and take Stage 300’s unforgettable final bow.',
     locationTheme: 'Centennial Stage 300 & Parcel 404 · Season 25',
     primaryVenueId: VenueId.REUNION_STAGE,
-    coverUrl: '/assets/bgm3d/env_reunion_stage.webp',
+    coverUrl: '/images/backgrounds/env_reunion_stage.webp',
   },
 ];
 

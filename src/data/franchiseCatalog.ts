@@ -3,8 +3,8 @@ import { GEN1_SEASONS } from './seasonStorylinesGen1';
 import { GEN2_SEASONS } from './seasonStorylinesGen2';
 import { GEN3_SEASONS } from './seasonStorylinesGen3';
 import { GEN4_SEASONS } from './seasonStorylinesNextChapter';
-import imgGrandFoyerB2B from '../assets/images/grand_foyer_b2b_1795614892389.webp';
-import imgAuditionStageB2B from '../assets/images/audition_stage_b2b_1795614896484.webp';
+const imgGrandFoyerB2B = '/images/backgrounds/grand_foyer_b2b_1795614892389.webp';
+const imgAuditionStageB2B = '/images/backgrounds/audition_stage_b2b_1795614896484.webp';
 
 /**
  * 4-Generation Franchise Structure (25 Playable Seasons · 300 Playable Episodes)
@@ -33,7 +33,7 @@ export const GENERATIONS_CATALOG: GenerationMeta[] = [
       'Seven explosive seasons where rising stars and brotherhood power players turn mansion friction into equity—battling hostile buyouts, courtroom heat, and ghost receipts to step into executive ownership.',
     signatureCast: ['lexi', 'tiana', 'valentina', 'diamond', 'khalil', 'trey', 'darius'],
     accentHex: '#38bdf8',
-    bannerUrl: '/assets/bgm3d/env_penthouse_apt.webp',
+    bannerUrl: '/images/backgrounds/env_penthouse_apt.webp',
   },
   {
     id: 3,
@@ -45,7 +45,7 @@ export const GENERATIONS_CATALOG: GenerationMeta[] = [
       'Six unforgettable seasons uniting creators, filmmakers, and three generations of icons to shatter gatekeepers, launch cast-owned ventures, and open the Permanent Creator Complex as boardroom CEOs.',
     signatureCast: ['zuri', 'chanel', 'priya', 'zena', 'julian', 'nasir', 'zari'],
     accentHex: '#eab308',
-    bannerUrl: '/assets/bgm3d/env_reunion_stage.webp',
+    bannerUrl: '/images/backgrounds/env_reunion_stage.webp',
   },
   {
     id: 4,
