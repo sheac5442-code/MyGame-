@@ -117,7 +117,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
   episodeContext,
   branchContext,
   followedPoetTitle,
-  autoStartTheater = false,
+  autoStartTheater = true,
   isMuted,
   mouthLevel,
   mouthViseme = 'rest',
@@ -134,7 +134,8 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
   const [theaterStep, setTheaterStep] = useState<ComedyTheaterStep>('lobby');
   const [beatIndex, setBeatIndex] = useState(0);
   const [activeCutawayIdx, setActiveCutawayIdx] = useState<number | null>(null);
-  const autoAdvance = false;
+  const autoAdvance = true;
+  const [isStageLineDelivering, setIsStageLineDelivering] = useState(false);
   const [archiveEntries, setArchiveEntries] = useState<ComedyArchiveEntry[]>(() =>
     loadComedyArchive()
   );
@@ -157,6 +158,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
   const isMutedRef = useRef<boolean>(isMuted);
   const followedPoetTitleRef = useRef(followedPoetTitle);
   const onAfterCompleteRef = useRef(onAfterComplete);
+  const completedCallbackLockRef = useRef<boolean>(false);
   const wasOpenRef = useRef<boolean>(false);
   const [stageReplayNonce, setStageReplayNonce] = useState(0);
   const spokenStepKeyRef = useRef<string>('');
@@ -224,6 +226,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
 
   const stopComedyAudio = useCallback(() => {
     clearScheduledAdvance();
+    setIsStageLineDelivering(false);
     audioEngine.stopSpeechIfOwner(ownerKey);
     audioEngine.setPoetAmbienceMode('none');
   }, [clearScheduledAdvance]);
@@ -233,6 +236,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
       wasOpenRef.current = false;
       spokenStepKeyRef.current = '';
       completedStepKeyRef.current = '';
+      completedCallbackLockRef.current = false;
       stopComedyAudio();
       setTheaterStep('lobby');
       setBeatIndex(0);
@@ -246,13 +250,14 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
     wasOpenRef.current = true;
     spokenStepKeyRef.current = '';
     completedStepKeyRef.current = '';
+    completedCallbackLockRef.current = false;
     audioEngine.unlockAudio();
     setActiveTab(initialTab);
     setArchiveEntries(loadComedyArchive());
     setSelectedBackdrop(matchedReunionRoutine.backdropId);
     loggedRunRef.current = null;
-    if (autoStartTheater) {
-      autoAdvanceRef.current = false;
+    autoAdvanceRef.current = true;
+    if (initialTab === 'stage' || autoStartTheater) {
       setActiveRoutineId(matchedReunionRoutine.id);
       setBeatIndex(0);
       setActiveCutawayIdx(null);
@@ -448,7 +453,11 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         ownerKey,
         lineLockKey,
         forceRestart,
+        onStart: () => {
+          setIsStageLineDelivering(true);
+        },
         onEnd: () => {
+          setIsStageLineDelivering(false);
           onComplete?.();
         },
       });
@@ -583,10 +592,10 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
     clearScheduledAdvance();
     prefetchComedyLookahead(routine, theaterStep, beatIndex);
 
-    const scheduleStepAdvance = (_spokenText: string, unmutedDelayMs: number, alwaysAdvance = false) => {
+    const scheduleStepAdvance = (_spokenText: string, unmutedDelayMs: number, alwaysAdvance = true) => {
       if (!alwaysAdvance && !autoAdvanceRef.current) return;
       clearScheduledAdvance();
-      const delayMs = Math.max(300, Math.min(500, unmutedDelayMs));
+      const delayMs = Math.max(280, Math.min(1300, unmutedDelayMs));
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         if (!alwaysAdvance && !autoAdvanceRef.current) return;
@@ -629,7 +638,8 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          scheduleStepAdvance(routine.duoIntroLine, UNIFIED_POST_SPEECH_PAUSE_MS, true);
+          audioEngine.playCrowdLaughTrack('chuckle', 0.8);
+          scheduleStepAdvance(routine.duoIntroLine, 540, true);
         },
       });
     } else if (theaterStep === 'performing' && beat) {
@@ -662,7 +672,20 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          scheduleStepAdvance(fullBeatSpeech, 500, false);
+          // Automatic crowd laugh track / roar SFX matched to each comedy punchline, then auto-advance seamlessly
+          const reactionMap: Record<
+            ComedyBeat['audienceReaction'],
+            { intensity: 'chuckle' | 'laugh' | 'uproar' | 'roast' | 'ovation'; vol: number; pauseMs: number }
+          > = {
+            smirk_ripples: { intensity: 'chuckle', vol: 0.85, pauseMs: 580 },
+            crowd_laugh: { intensity: 'laugh', vol: 0.95, pauseMs: 780 },
+            uproar: { intensity: 'uproar', vol: 1.05, pauseMs: 980 },
+            ohhh_roast: { intensity: 'roast', vol: 1.0, pauseMs: 920 },
+            standing_ovation: { intensity: 'ovation', vol: 1.1, pauseMs: 1150 },
+          };
+          const fx = reactionMap[beat.audienceReaction] || reactionMap.crowd_laugh;
+          audioEngine.playCrowdLaughTrack(fx.intensity, fx.vol);
+          scheduleStepAdvance(fullBeatSpeech, fx.pauseMs, true);
         },
       });
     } else if (theaterStep === 'cast_cutaway' && cutaway) {
@@ -685,7 +708,8 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          scheduleStepAdvance(cutaway.reactionLine, 500, false);
+          audioEngine.playCrowdLaughTrack('chuckle', 0.75);
+          scheduleStepAdvance(cutaway.reactionLine, 560, true);
         },
       });
     } else if (theaterStep === 'closing_ovation') {
@@ -701,18 +725,19 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          if (autoAdvanceRef.current && onAfterCompleteRef.current) {
+          // Standing ovation laugh track + applause SFX, then automatically advance to next scene/season
+          audioEngine.playCrowdLaughTrack('ovation', 1.1);
+          audioEngine.playCrowdApplause(1.05, 1.4);
+          if (onAfterCompleteRef.current && !completedCallbackLockRef.current) {
             clearScheduledAdvance();
-            const effectiveMuted = isMutedRef.current && audioEngine.getSettings().isMuted;
-            const delayMs = effectiveMuted
-              ? getMutedReadingDelayMs(routine.closingTagLine)
-              : 900;
             timerRef.current = window.setTimeout(() => {
               timerRef.current = null;
-              if (!autoAdvanceRef.current) return;
+              if (completedCallbackLockRef.current) return;
+              completedCallbackLockRef.current = true;
+              recordRoutineInArchive(routine);
               stopComedyAudio();
               onAfterCompleteRef.current?.();
-            }, delayMs);
+            }, 1450);
           }
         },
       });
@@ -876,6 +901,8 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
   })();
 
   const finishAndReturnToReunion = () => {
+    if (completedCallbackLockRef.current) return;
+    completedCallbackLockRef.current = true;
     recordRoutineInArchive(activeRoutine);
     stopComedyAudio();
     if (onAfterComplete) {
@@ -919,7 +946,16 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setActiveTab(t.id)}
+                onClick={() => {
+                  setActiveTab(t.id);
+                  if (t.id === 'stage' && theaterStep === 'lobby') {
+                    startComedySet(matchedReunionRoutine);
+                  } else if (t.id !== 'stage') {
+                    stopComedyAudio();
+                    spokenStepKeyRef.current = '';
+                    completedStepKeyRef.current = '';
+                  }
+                }}
                 className={`min-h-[32px] sm:min-h-[36px] px-2.5 sm:px-3 py-1 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-amber-500 text-[#120804]'
@@ -954,74 +990,10 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
             : 'overflow-y-auto'
         }`}
       >
-        {/* ==================== TAB 1: LIVE REUNION COMEDY STAGE ==================== */}
+        {/* ==================== TAB 1: LIVE REUNION COMEDY STAGE (AUTO-PLAYS IMMEDIATELY, ZERO PLAY GATE) ==================== */}
         {activeTab === 'stage' && (
           <div className="h-full min-h-0 flex-1 flex flex-col">
-            {theaterStep === 'lobby' ? (
-              <div className="max-w-5xl mx-auto w-full p-4 sm:p-8 space-y-6">
-                {/* Strict Reunion Order Notice */}
-                <div className="rounded-2xl bg-[#180c24] border border-amber-400/40 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-                  <div className="space-y-2 max-w-2xl">
-                    <div className="text-xs font-bold uppercase tracking-widest text-amber-300">
-                      Official Reunion Finale Sequence · Season {matchedReunionRoutine.seasonNumber}
-                    </div>
-                    <h2 className="text-2xl sm:text-3xl font-display font-black text-white">
-                      “{matchedReunionRoutine.title}”
-                    </h2>
-                    <p className="text-sm text-slate-300">
-                      {matchedReunionRoutine.continuityNote}. Performs strictly after Ty &amp; Mary conclude spoken-word poetry, featuring two-mic banter, cast roasts, couch cutaways, and audience reactions.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-3 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => startComedySet(matchedReunionRoutine)}
-                      className="min-h-[48px] px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-white font-display font-black text-sm flex items-center justify-center gap-2 shadow-xl"
-                    >
-                      <Play className="w-4 h-4 fill-current" />
-                      <span>Start Season {matchedReunionRoutine.seasonNumber} Comedy Set</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Official Stage Angle Preview Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {Object.values(COMEDY_STAGE_BACKDROPS).map((bg) => (
-                    <button
-                      key={bg.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedBackdrop(bg.id);
-                        startComedySet({ ...matchedReunionRoutine, backdropId: bg.id });
-                      }}
-                      className="group rounded-2xl overflow-hidden bg-[#130a1e] border border-white/15 hover:border-amber-400 text-left transition-all flex flex-col"
-                    >
-                      <div className="relative h-56 w-full overflow-hidden">
-                        <img
-                          src={bg.imageUrl}
-                          alt={bg.label}
-                          onError={(e) => handleLocalImageError(e, DEFAULT_BACKGROUND_IMAGE)}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#130a1e] via-transparent to-black/30" />
-                        <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between">
-                          <span className="text-sm font-display font-black text-white">
-                            {bg.label}
-                          </span>
-                          <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-[#120804] text-[11px] font-black">
-                            Play On Stage
-                          </span>
-                        </div>
-                      </div>
-                      <p className="p-4 text-xs text-slate-300 leading-relaxed">
-                        {bg.description}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
+            {theaterStep !== 'lobby' && (
               /* ACTIVE COMEDY CLUB PERFORMANCE THEATER */
               <div className="relative flex-1 min-h-0 flex flex-col justify-between overflow-hidden bg-black">
                 {/* Uploaded Comedy Club Stage Backdrop */}
@@ -1077,7 +1049,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                           stageSlot="solo"
                           activeSpeakerSlot="solo"
                           isFocusSpeaker={true}
-                          isActivelySpeakingAudio={false}
+                          isActivelySpeakingAudio={isStageLineDelivering}
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={activeCutaway.emotion}
@@ -1109,7 +1081,7 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                           stageSlot="solo"
                           activeSpeakerSlot="solo"
                           isFocusSpeaker={true}
-                          isActivelySpeakingAudio={false}
+                          isActivelySpeakingAudio={isStageLineDelivering && theaterStep === 'performing'}
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={activeBeat.emotion}
@@ -1143,7 +1115,11 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                           isFocusSpeaker={
                             theaterStep === 'performing' && activeBeat?.speakerId === 'dezi_comedian'
                           }
-                          isActivelySpeakingAudio={false}
+                          isActivelySpeakingAudio={
+                            isStageLineDelivering &&
+                            theaterStep === 'performing' &&
+                            activeBeat?.speakerId === 'dezi_comedian'
+                          }
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={
@@ -1188,7 +1164,12 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
                             theaterStep === 'duo_entrance' ||
                             (theaterStep === 'performing' && activeBeat?.speakerId === 'letta_comedian')
                           }
-                          isActivelySpeakingAudio={false}
+                          isActivelySpeakingAudio={
+                            isStageLineDelivering &&
+                            (theaterStep === 'duo_entrance' ||
+                              (theaterStep === 'performing' &&
+                                activeBeat?.speakerId === 'letta_comedian'))
+                          }
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={

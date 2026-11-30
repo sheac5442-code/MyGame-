@@ -610,7 +610,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
           : sumKey,
         onEnd: () => {
           completedLineKeyRef.current = sumKey;
-          if (!autoAdvanceRef.current || reunionStageAutoLaunchedRef.current) return;
+          if (reunionStageAutoLaunchedRef.current) return;
           const shouldOpenPoets = Boolean(
             onOpenPoetsCorner &&
               shouldTriggerPoetsCornerAfterEpisode(episode, s3, loadPoetsArchive())
@@ -627,7 +627,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
             clearAdvanceTimer();
             advanceTimerRef.current = window.setTimeout(() => {
               advanceTimerRef.current = null;
-              if (!autoAdvanceRef.current) return;
+              if (reunionStageAutoLaunchedRef.current) return;
               reunionStageAutoLaunchedRef.current = true;
               audioEngine.stopSpeech();
               const afterStageComplete = () => handleFinishEpisode();
@@ -646,7 +646,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                   onAfterComplete: afterStageComplete,
                 });
               }
-            }, 500);
+            }, 450);
           }
         },
       });
@@ -658,12 +658,11 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beatIndex, phase, replayNonce, isMuted, modalSceneId]);
 
-  // Separate muted Auto-Play progression timer (never triggers TTS speech)
+  // Separate muted Auto-Play progression timer (never triggers TTS speech; always auto-launches Poet/Comedy stages on summary)
   useEffect(() => {
-    if (!isMuted || !isAutoPlay) {
+    if (!isMuted) {
       return undefined;
     }
-    clearAdvanceTimer();
     const s3 = stage3BranchRef.current;
     if (phase === 'summary' && episode && s3) {
       const shouldOpenPoets = Boolean(
@@ -683,9 +682,10 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
           isReunionOrSpecialFinale
       );
       if (shouldOpenPoets || shouldOpenComedy) {
+        clearAdvanceTimer();
         advanceTimerRef.current = window.setTimeout(() => {
           advanceTimerRef.current = null;
-          if (!autoAdvanceRef.current) return;
+          if (reunionStageAutoLaunchedRef.current) return;
           reunionStageAutoLaunchedRef.current = true;
           audioEngine.stopSpeech();
           const afterStageComplete = () => handleFinishEpisode();
@@ -708,6 +708,10 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
       }
       return () => clearAdvanceTimer();
     }
+    if (!isAutoPlay) {
+      return undefined;
+    }
+    clearAdvanceTimer();
     if (!isChoicePhase && phase !== 'summary') {
       const mutedReadDelay = Math.max(
         2800,
@@ -1330,6 +1334,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                         episode,
                         branch: stage3Branch,
                         autoStartTheater: true,
+                        onAfterComplete: () => handleFinishEpisode(),
                       });
                     }}
                     className="w-full min-h-[46px] py-2.5 px-5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 hover:text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors"
@@ -1358,6 +1363,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                         episode,
                         branch: stage3Branch,
                         autoStartTheater: true,
+                        onAfterComplete: () => handleFinishEpisode(),
                       });
                     }}
                     className="w-full min-h-[44px] py-2 px-5 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/60 text-orange-200 hover:text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors"

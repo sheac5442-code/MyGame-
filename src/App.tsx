@@ -6275,19 +6275,23 @@ export default function App() {
                 handleUnlockAudio();
                 setShowShareModal(true);
               }}
-              onOpenPoetsCorner={({ episode: ep, branch, autoStartTheater, onAfterComplete }) => {
+              onOpenPoetsCorner={({ episode: ep, branch, autoStartTheater = true, onAfterComplete }) => {
                 handleUnlockAudio();
                 const isReunion = Boolean(
-                  ep && (ep.isReunionEpisode || ep.episodeInSeason === 12)
+                  ep &&
+                    (ep.isReunionEpisode ||
+                      ep.episodeInSeason === 12 ||
+                      ep.structureType === 'reunion_finale')
                 );
                 setPoetsCornerState({
                   open: true,
                   initialTab: 'stage',
                   episodeContext: ep,
                   branchContext: branch,
-                  autoStartTheater,
+                  autoStartTheater: autoStartTheater ?? true,
                   onAfterComplete: isReunion
                     ? (completedPoemTitle?: string) => {
+                        handleUnlockAudio();
                         setComedyStageState({
                           open: true,
                           initialTab: 'stage',
@@ -6301,14 +6305,14 @@ export default function App() {
                     : onAfterComplete,
                 });
               }}
-              onOpenComedyStage={({ episode: ep, branch, autoStartTheater, onAfterComplete }) => {
+              onOpenComedyStage={({ episode: ep, branch, autoStartTheater = true, onAfterComplete }) => {
                 handleUnlockAudio();
                 setComedyStageState({
                   open: true,
                   initialTab: 'stage',
                   episodeContext: ep,
                   branchContext: branch,
-                  autoStartTheater,
+                  autoStartTheater: autoStartTheater ?? true,
                   onAfterComplete,
                 });
               }}
@@ -6365,7 +6369,7 @@ export default function App() {
               setPoetsCornerState({
                 open: true,
                 initialTab: 'stage',
-                autoStartTheater: false,
+                autoStartTheater: true,
               });
             }}
             onOpenComedyStage={() => {
@@ -6373,7 +6377,7 @@ export default function App() {
               setComedyStageState({
                 open: true,
                 initialTab: 'stage',
-                autoStartTheater: false,
+                autoStartTheater: true,
               });
             }}
             onOpenMissions={() => {
@@ -6529,7 +6533,7 @@ export default function App() {
           setPoetsCornerState({
             open: true,
             initialTab: 'stage',
-            autoStartTheater: false,
+            autoStartTheater: true,
           });
         }}
         onOpenComedyStage={() => {
@@ -6537,7 +6541,7 @@ export default function App() {
           setComedyStageState({
             open: true,
             initialTab: 'stage',
-            autoStartTheater: false,
+            autoStartTheater: true,
           });
         }}
         onOpenMissions={() => {
@@ -6784,19 +6788,23 @@ export default function App() {
           onRecordIntermediateChoice={handleRecordIntermediateChoice}
           onCompleteEpisode={handleCompleteEpisode}
           onCompleteVenueScene={handleCompleteVenueScene}
-          onOpenPoetsCorner={({ episode: ep, branch, autoStartTheater, onAfterComplete }) => {
+          onOpenPoetsCorner={({ episode: ep, branch, autoStartTheater = true, onAfterComplete }) => {
             handleUnlockAudio();
             const isReunion = Boolean(
-              ep && (ep.isReunionEpisode || ep.episodeInSeason === 12)
+              ep &&
+                (ep.isReunionEpisode ||
+                  ep.episodeInSeason === 12 ||
+                  ep.structureType === 'reunion_finale')
             );
             setPoetsCornerState({
               open: true,
               initialTab: 'stage',
               episodeContext: ep,
               branchContext: branch,
-              autoStartTheater,
+              autoStartTheater: autoStartTheater ?? true,
               onAfterComplete: isReunion
                 ? (completedPoemTitle?: string) => {
+                    handleUnlockAudio();
                     setComedyStageState({
                       open: true,
                       initialTab: 'stage',
@@ -6810,14 +6818,14 @@ export default function App() {
                 : onAfterComplete,
             });
           }}
-          onOpenComedyStage={({ episode: ep, branch, autoStartTheater, onAfterComplete }) => {
+          onOpenComedyStage={({ episode: ep, branch, autoStartTheater = true, onAfterComplete }) => {
             handleUnlockAudio();
             setComedyStageState({
               open: true,
               initialTab: 'stage',
               episodeContext: ep,
               branchContext: branch,
-              autoStartTheater,
+              autoStartTheater: autoStartTheater ?? true,
               onAfterComplete,
             });
           }}

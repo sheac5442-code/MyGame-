@@ -719,19 +719,28 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
       const typedCharLower = (lipSync.currentChar || '').toLowerCase();
       const isOpenVowel = /[aeo!]/.test(typedCharLower);
       const isBilabialClose = /[mbp\s]/.test(typedCharLower);
+      const stageCadenceWave = 0.5 + 0.5 * Math.sin(t * 14.5 + seed) * Math.cos(t * 5.2 + seed * 0.6);
       const effectiveMouthLevel = isSpeakingNow
-        ? isBilabialClose
-          ? 0.08
-          : isOpenVowel
-            ? 0.72
-            : 0.42
+        ? isTypewriterSpeakingMe
+          ? isBilabialClose
+            ? 0.08
+            : isOpenVowel
+              ? 0.72
+              : 0.42
+          : 0.1 + stageCadenceWave * 0.62
         : 0;
       const effectiveViseme: MouthViseme = isSpeakingNow
-        ? isBilabialClose
-          ? 'rest'
-          : isOpenVowel
-            ? 'wide'
-            : 'mid'
+        ? isTypewriterSpeakingMe
+          ? isBilabialClose
+            ? 'rest'
+            : isOpenVowel
+              ? 'wide'
+              : 'mid'
+          : stageCadenceWave < 0.22
+            ? 'rest'
+            : stageCadenceWave > 0.68
+              ? 'wide'
+              : 'mid'
         : 'rest';
       const sm = smoothStateRef.current;
 

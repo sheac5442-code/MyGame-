@@ -1010,17 +1010,17 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
             if (!isActiveSlideRef.current) return;
             if (beatIndexRef.current !== currentStep.beatIndex) return;
             completedLineKeyRef.current = sumKey;
-            if (!autoFlowRef.current) return;
             const queuedStageEvent = getQueuedPostEpisodeStageEvent();
             if (queuedStageEvent) {
               scheduleUnifiedPostSpeechAdvance(
                 autoFlowTimerRef,
-                () => isActiveSlideRef.current && autoFlowRef.current,
+                () => isActiveSlideRef.current,
                 () => launchPostEpisodeStageEvent(queuedStageEvent),
                 UNIFIED_POST_SPEECH_PAUSE_MS
               );
               return;
             }
+            if (!autoFlowRef.current) return;
             if (episode.id >= TOTAL_FRANCHISE_EPISODES) return;
             scheduleUnifiedPostSpeechAdvance(
               autoFlowTimerRef,
@@ -1049,6 +1049,36 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
     voiceReplayNonce,
     reelId,
   ]);
+
+  // Universal muted auto-launch for Poet & Comedian performances after summary narrator wrap-up
+  useEffect(() => {
+    if (
+      !isActiveSlide ||
+      !isMuted ||
+      !isPaidUnlocked ||
+      liveReactionOverride ||
+      !currentStep ||
+      currentStep.kind !== 'summary' ||
+      !episode
+    ) {
+      return undefined;
+    }
+    const queuedStageEvent = getQueuedPostEpisodeStageEvent();
+    if (!queuedStageEvent) {
+      return undefined;
+    }
+    clearAutoFlowTimer();
+    const wrapText =
+      episode.seasonCliffhangerText || stage3BranchRef.current?.memorySummary || '';
+    const summaryReadDelay = Math.max(2400, audioEngine.getMinimumReadingDurationMs(wrapText));
+    autoFlowTimerRef.current = window.setTimeout(() => {
+      autoFlowTimerRef.current = null;
+      if (!isActiveSlideRef.current) return;
+      launchPostEpisodeStageEvent(queuedStageEvent);
+    }, summaryReadDelay);
+    return () => clearAutoFlowTimer();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActiveSlide, isMuted, isPaidUnlocked, beatIndex, phase, liveReactionOverride]);
 
   // Separate muted Auto-Play progression timer (never triggers or replays TTS speech, never resets beatIndex)
   useEffect(() => {

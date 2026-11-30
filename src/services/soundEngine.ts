@@ -54,6 +54,11 @@ class SoundEngine {
   private lastTickTs = 0;
   private lastContextCueTs = 0;
 
+  // Persistent browser audio session keep-alive (prevents iOS Safari / Android / desktop mid-episode suspension)
+  private keepAliveAudioEl: HTMLAudioElement | null = null;
+  private keepAliveAudioUnlocked = false;
+  private keepAliveIntervalId: number | null = null;
+
   constructor() {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
@@ -70,19 +75,91 @@ class SoundEngine {
 
   private installFirstGestureUnlock(): void {
     if (typeof window === 'undefined') return;
-    const handleFirstGesture = () => {
-      this.unlock();
-      if (this.unlocked) {
-        window.removeEventListener('pointerdown', handleFirstGesture, true);
-        window.removeEventListener('touchstart', handleFirstGesture, true);
-        window.removeEventListener('click', handleFirstGesture, true);
-        window.removeEventListener('keydown', handleFirstGesture, true);
+    const handleGesture = () => {
+      if (!this.unlocked || !this.keepAliveAudioUnlocked || (this.ctx && this.ctx.state !== 'running')) {
+        this.unlock();
       }
     };
-    window.addEventListener('pointerdown', handleFirstGesture, { capture: true, passive: true });
-    window.addEventListener('touchstart', handleFirstGesture, { capture: true, passive: true });
-    window.addEventListener('click', handleFirstGesture, { capture: true, passive: true });
-    window.addEventListener('keydown', handleFirstGesture, { capture: true, passive: true });
+    window.addEventListener('pointerdown', handleGesture, { capture: true, passive: true });
+    window.addEventListener('touchstart', handleGesture, { capture: true, passive: true });
+    window.addEventListener('click', handleGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', handleGesture, { capture: true, passive: true });
+
+    const handleVisibilityResume = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && this.ctx) {
+        if (this.ctx.state !== 'running') {
+          void this.ctx.resume().catch(() => {});
+        }
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityResume);
+    }
+    window.addEventListener('pageshow', handleVisibilityResume);
+    window.addEventListener('focus', handleVisibilityResume);
+  }
+
+  private unlockHtmlAudioElement(): void {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined' || this.keepAliveAudioUnlocked) {
+      return;
+    }
+    try {
+      if (!this.keepAliveAudioEl) {
+        // 1-sample silent PCM WAV data URI (100% local, zero network requests)
+        const silentWavDataUri =
+          'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        const el = new Audio(silentWavDataUri);
+        el.preload = 'auto';
+        el.muted = false;
+        el.volume = 0.001;
+        el.setAttribute('playsinline', 'true');
+        this.keepAliveAudioEl = el;
+      }
+      const playPromise = this.keepAliveAudioEl.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            this.keepAliveAudioUnlocked = true;
+            try {
+              this.keepAliveAudioEl?.pause();
+              if (this.keepAliveAudioEl) this.keepAliveAudioEl.currentTime = 0;
+            } catch {
+              // ignore
+            }
+          })
+          .catch(() => {
+            // Will retry automatically on next user gesture
+          });
+      } else {
+        this.keepAliveAudioUnlocked = true;
+      }
+    } catch {
+      // ignore HTMLAudioElement unlock errors
+    }
+  }
+
+  private startAudioKeepAliveHeartbeat(): void {
+    if (typeof window === 'undefined' || this.keepAliveIntervalId !== null) return;
+    this.keepAliveIntervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      if (!this.ctx) return;
+      if (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted') {
+        void this.ctx.resume().catch(() => {});
+      }
+      if (this.ctx.state === 'running') {
+        try {
+          const silent = this.ctx.createBuffer(1, 1, 22050);
+          const src = this.ctx.createBufferSource();
+          src.buffer = silent;
+          src.connect(this.ctx.destination);
+          src.start(0);
+        } catch {
+          // ignore
+        }
+      }
+    }, 10000);
   }
 
   private ensureContext(): AudioContext | null {
@@ -140,12 +217,14 @@ class SoundEngine {
   public unlock(): boolean {
     const ctx = this.ensureContext();
     if (!ctx) return false;
+    this.unlockHtmlAudioElement();
     if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
       try {
         void ctx.resume().then(() => {
           if (ctx.state === 'running' && !this.unlocked) {
             this.unlocked = true;
             this.emitUnlock(true);
+            this.startAudioKeepAliveHeartbeat();
             if (this.currentAmbientType !== 'none' && this.activeAmbientNodes.length === 0) {
               this.startAmbientGraph(this.currentAmbientType);
             }
@@ -175,11 +254,14 @@ class SoundEngine {
       }, 0);
     }
     const isRunning = ctx.state === 'running';
-    if (isRunning && !this.unlocked) {
-      this.unlocked = true;
-      this.emitUnlock(true);
-      if (this.currentAmbientType !== 'none' && this.activeAmbientNodes.length === 0) {
-        this.startAmbientGraph(this.currentAmbientType);
+    if (isRunning) {
+      this.startAudioKeepAliveHeartbeat();
+      if (!this.unlocked) {
+        this.unlocked = true;
+        this.emitUnlock(true);
+        if (this.currentAmbientType !== 'none' && this.activeAmbientNodes.length === 0) {
+          this.startAmbientGraph(this.currentAmbientType);
+        }
       }
     }
     return isRunning;
@@ -1281,6 +1363,138 @@ class SoundEngine {
       noise.start(t);
       noise.stop(t + 0.055);
     });
+  }
+
+  /** Intimate poetry lounge finger-snap chorus for spoken-word stanzas and finales */
+  public playPoetrySnapChorus(volumeScale = 1.0): void {
+    const r = this.readyForSfx();
+    if (!r) return;
+    const { ctx, out, now } = r;
+    const v = Math.min(1.4, Math.max(0.25, volumeScale));
+    const offsets = [0, 0.08, 0.14, 0.23, 0.31, 0.42, 0.54, 0.68];
+    offsets.forEach((offset, idx) => {
+      const t = now + offset;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2200 + (idx % 4) * 260, t);
+      bp.Q.setValueAtTime(3.0, t);
+      const g = ctx.createGain();
+      const peak = (0.14 + (idx % 3) * 0.03) * v * (1 - offset * 0.45);
+      g.gain.setValueAtTime(Math.max(0.02, peak), t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.036);
+      noise.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      noise.start(t);
+      noise.stop(t + 0.045);
+    });
+  }
+
+  /** Warm studio audience applause swell for poem & comedy set finales */
+  public playCrowdApplause(volumeScale = 1.0, durationSec = 1.25): void {
+    const r = this.readyForSfx();
+    if (!r) return;
+    const { ctx, out, now } = r;
+    const v = Math.min(1.4, Math.max(0.25, volumeScale));
+    const dur = Math.max(0.6, Math.min(2.2, durationSec));
+
+    // Underlying room applause bed
+    const bed = ctx.createBufferSource();
+    bed.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1450, now);
+    bp.Q.setValueAtTime(0.85, now);
+    const bedGain = ctx.createGain();
+    bedGain.gain.setValueAtTime(0.0001, now);
+    bedGain.gain.linearRampToValueAtTime(0.11 * v, now + 0.18);
+    bedGain.gain.setValueAtTime(0.1 * v, now + dur * 0.62);
+    bedGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    bed.connect(bp);
+    bp.connect(bedGain);
+    bedGain.connect(out);
+    bed.start(now);
+    bed.stop(now + dur + 0.04);
+
+    // Individual overlapping hand claps across the swell
+    const clapCount = Math.min(18, Math.max(8, Math.round(dur * 13)));
+    for (let i = 0; i < clapCount; i++) {
+      const progress = i / clapCount;
+      const t = now + progress * (dur * 0.85) + (i % 3) * 0.013;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getNoiseBuffer(ctx);
+      const cbp = ctx.createBiquadFilter();
+      cbp.type = 'bandpass';
+      cbp.frequency.setValueAtTime(1100 + (i % 5) * 210, t);
+      cbp.Q.setValueAtTime(1.6, t);
+      const cg = ctx.createGain();
+      const env = Math.sin(Math.min(1, progress) * Math.PI);
+      cg.gain.setValueAtTime(Math.max(0.015, 0.11 * v * (0.45 + env * 0.65)), t);
+      cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.048);
+      noise.connect(cbp);
+      cbp.connect(cg);
+      cg.connect(out);
+      noise.start(t);
+      noise.stop(t + 0.055);
+    }
+  }
+
+  /** Comedy club crowd laugh track & audience reaction SFX (chuckle / laugh / uproar / roast / ovation) */
+  public playCrowdLaughTrack(
+    intensity: 'chuckle' | 'laugh' | 'uproar' | 'roast' | 'ovation' = 'laugh',
+    volumeScale = 1.0
+  ): void {
+    const r = this.readyForSfx();
+    if (!r) return;
+    const { ctx, out, now } = r;
+    const v = Math.min(1.4, Math.max(0.25, volumeScale));
+
+    if (intensity === 'roast') {
+      this.playCrowdGasp(0.95 * v);
+    }
+
+    const burstCount =
+      intensity === 'chuckle'
+        ? 4
+        : intensity === 'laugh'
+          ? 6
+          : intensity === 'roast'
+            ? 7
+            : 9;
+    const startDelay = intensity === 'roast' ? 0.14 : 0;
+
+    for (let i = 0; i < burstCount; i++) {
+      const t = now + startDelay + i * 0.095 + (i % 2) * 0.012;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getNoiseBuffer(ctx);
+
+      const formant = ctx.createBiquadFilter();
+      formant.type = 'bandpass';
+      formant.frequency.setValueAtTime(720 + (i % 3) * 180, t);
+      formant.frequency.exponentialRampToValueAtTime(520 + (i % 2) * 110, t + 0.085);
+      formant.Q.setValueAtTime(2.6, t);
+
+      const g = ctx.createGain();
+      const decay = 1 - (i / burstCount) * 0.55;
+      const peak = (intensity === 'chuckle' ? 0.09 : 0.14) * v * decay;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(Math.max(0.015, peak), t + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.092);
+
+      noise.connect(formant);
+      formant.connect(g);
+      g.connect(out);
+      noise.start(t);
+      noise.stop(t + 0.1);
+    }
+
+    if (intensity === 'uproar' || intensity === 'ovation') {
+      window.setTimeout(() => {
+        this.playCrowdApplause(intensity === 'ovation' ? 1.0 * v : 0.72 * v, intensity === 'ovation' ? 1.3 : 0.85);
+      }, 180);
+    }
   }
 
   public playBellDing(volumeScale = 1.0): void {

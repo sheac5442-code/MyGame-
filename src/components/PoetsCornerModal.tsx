@@ -119,7 +119,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
   relationships,
   episodeContext,
   branchContext,
-  autoStartTheater = false,
+  autoStartTheater = true,
   isMuted,
   mouthLevel,
   mouthViseme = 'rest',
@@ -136,7 +136,8 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
   const [theaterStep, setTheaterStep] = useState<TheaterStep>('lobby');
   const [turnIndex, setTurnIndex] = useState(0);
   const [activeReactionIdx, setActiveReactionIdx] = useState<number | null>(null);
-  const autoAdvance = false;
+  const autoAdvance = true;
+  const [isStageLineDelivering, setIsStageLineDelivering] = useState(false);
   const [archiveEntries, setArchiveEntries] = useState<PoetryArchiveEntry[]>(() =>
     loadPoetsArchive()
   );
@@ -307,11 +308,12 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
 
   const stopPoetAudio = useCallback(() => {
     clearScheduledAdvance();
+    setIsStageLineDelivering(false);
     audioEngine.stopSpeechIfOwner(ownerKey);
     audioEngine.setPoetAmbienceMode('none');
   }, [clearScheduledAdvance]);
 
-  // Reset modal entry cleanly only when modal opens / closes
+  // Reset modal entry cleanly and ALWAYS auto-start the stage performance without any manual Play gate
   useEffect(() => {
     if (!isOpen) {
       wasOpenRef.current = false;
@@ -331,12 +333,13 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     wasOpenRef.current = true;
     spokenStepKeyRef.current = '';
     completedStepKeyRef.current = '';
+    completedCallbackLockRef.current = false;
     audioEngine.unlockAudio();
     setActiveTab(initialTab);
     setArchiveEntries(loadPoetsArchive());
     setSelectedBackdrop(matchedStoryPoem.backdropAngle);
-    if (autoStartTheater) {
-      autoAdvanceRef.current = false;
+    autoAdvanceRef.current = true;
+    if (initialTab === 'stage' || autoStartTheater) {
       setActivePoemId(matchedStoryPoem.id);
       markPoemAsUsed(matchedStoryPoem);
       setUsedLedgerVersion((v) => v + 1);
@@ -550,7 +553,11 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         ownerKey,
         lineLockKey,
         forceRestart,
+        onStart: () => {
+          setIsStageLineDelivering(true);
+        },
         onEnd: () => {
+          setIsStageLineDelivering(false);
           if (onComplete) {
             onComplete();
           }
@@ -692,10 +699,10 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
     clearScheduledAdvance();
     prefetchPoemLookahead(poem, theaterStep, turnIndex);
 
-    const scheduleStepAdvance = (_spokenText: string, unmutedDelayMs: number, alwaysAdvance = false) => {
+    const scheduleStepAdvance = (_spokenText: string, unmutedDelayMs: number, alwaysAdvance = true) => {
       if (!alwaysAdvance && !autoAdvanceRef.current) return;
       clearScheduledAdvance();
-      const delayMs = Math.max(300, Math.min(500, unmutedDelayMs));
+      const delayMs = Math.max(260, Math.min(1200, unmutedDelayMs));
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         if (!alwaysAdvance && !autoAdvanceRef.current) return;
@@ -745,7 +752,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
           // Seamlessly flow from poet intro directly into stanza 1
-          scheduleStepAdvance(poem.poetIntroLine, 260, true);
+          scheduleStepAdvance(poem.poetIntroLine, 280, true);
         },
       });
     } else if (theaterStep === 'performing' && turn) {
@@ -766,7 +773,9 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          scheduleStepAdvance(fullTurnSpeech, 500, false);
+          // Automatic poetry lounge finger-snap chorus after each stanza, then auto-advance seamlessly
+          audioEngine.playPoetrySnapChorus(turn.crowdCue ? 0.95 : 0.65);
+          scheduleStepAdvance(fullTurnSpeech, turn.crowdCue ? 780 : 520, true);
         },
       });
     } else if (theaterStep === 'reaction_cutaway' && reaction) {
@@ -785,7 +794,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          scheduleStepAdvance(reaction.reactionLine, 500, false);
+          scheduleStepAdvance(reaction.reactionLine, 500, true);
         },
       });
     } else if (theaterStep === 'closing_beat') {
@@ -802,18 +811,18 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
         forceRestart: isExplicitStageReplay,
         onComplete: () => {
           completedStepKeyRef.current = currentLineKey;
-          if (autoAdvanceRef.current && onAfterCompleteRef.current) {
+          // Automatic closing finger-snaps + warm audience applause SFX, then auto-advance to next scene/comedy set
+          audioEngine.playPoetrySnapChorus(1.0);
+          audioEngine.playCrowdApplause(0.95, 1.35);
+          if (onAfterCompleteRef.current && !completedCallbackLockRef.current) {
             clearScheduledAdvance();
-            const effectiveMuted = isMutedRef.current && audioEngine.getSettings().isMuted;
-            const delayMs = effectiveMuted
-              ? getMutedReadingDelayMs(poem.closingLine)
-              : 900;
             timerRef.current = window.setTimeout(() => {
               timerRef.current = null;
-              if (!autoAdvanceRef.current) return;
+              if (completedCallbackLockRef.current) return;
+              completedCallbackLockRef.current = true;
               stopPoetAudio();
               onAfterCompleteRef.current?.(poem.title);
-            }, delayMs);
+            }, 1400);
           }
         },
       });
@@ -990,9 +999,15 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
               onClick={() => {
                 if (tab.id !== 'stage') {
                   stopPoetAudio();
-                  setTheaterStep('lobby');
+                  spokenStepKeyRef.current = '';
+                  completedStepKeyRef.current = '';
+                  setActiveTab(tab.id);
+                } else {
+                  setActiveTab('stage');
+                  if (theaterStep === 'lobby') {
+                    startPerformance(matchedStoryPoem);
+                  }
                 }
-                setActiveTab(tab.id);
               }}
               className={`min-h-[32px] sm:min-h-[36px] px-2.5 sm:px-3 py-1 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap ${
                 activeTab === tab.id
@@ -1052,127 +1067,8 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
               <div className="absolute inset-0 bg-gradient-to-b from-[#07040b]/75 via-transparent to-[#07040b]" />
             </div>
 
-            {theaterStep === 'lobby' ? (
-              /* ---------- Stage Lobby Selector ---------- */
-              <div className="relative z-10 max-w-6xl mx-auto w-full p-4 sm:p-8 my-auto space-y-6">
-                <div className="bg-[#0d0814]/88 backdrop-blur-md border border-amber-500/30 rounded-2xl p-5 sm:p-7 space-y-5 shadow-2xl">
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="space-y-2 max-w-2xl">
-                      <div className="text-xs font-semibold uppercase tracking-widest text-amber-300">
-                        {episodeContext
-                          ? `${episodeContext.code} · ${
-                              episodeContext.isReunionEpisode
-                                ? 'Reunion Spoken-Word Finale'
-                                : 'Dramatic Milestone Selection'
-                            }`
-                          : `Season ${activeSeason} · Featured Showcase`}
-                        {' · '}
-                        {matchedStoryPoem.category}
-                        {' · '}
-                        {FORMAT_LABELS[matchedStoryPoem.performanceFormat]}
-                      </div>
-                      <h2 className="text-2xl sm:text-4xl font-display font-black text-white leading-tight">
-                        {matchedStoryPoem.title}
-                      </h2>
-                      <p className="text-sm text-slate-300 leading-relaxed">
-                        {matchedStoryPoem.hostAnnouncement}
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        Continuity Verified · {matchedStoryPoem.continuityNote}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => startPerformance(matchedStoryPoem)}
-                        className="min-h-[48px] px-6 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-[#120804] font-display font-black text-sm tracking-wide flex items-center justify-center gap-2 shadow-xl"
-                      >
-                        <Play className="w-4 h-4 fill-current" />
-                        <span>Begin Stage Performance</span>
-                      </button>
-                      {onAfterComplete && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            stopPoetAudio();
-                            onAfterComplete();
-                          }}
-                          className="min-h-[48px] px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-white"
-                        >
-                          Skip to Next Story
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Performance Format Selector */}
-                  <div className="pt-4 border-t border-white/10 space-y-2.5">
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                      Performance Format
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {(
-                        [
-                          { id: 'auto', label: 'Let Story Decide' },
-                          { id: 'ty_solo', label: 'Ty Solo' },
-                          { id: 'mary_solo', label: 'Mary Solo' },
-                          { id: 'ty_mary_duet', label: 'Ty & Mary Duet' },
-                          { id: 'two_perspectives', label: 'Two Perspectives' },
-                          { id: 'final_word', label: 'The Final Word' },
-                        ] as const
-                      ).map((fmt) => (
-                        <button
-                          key={fmt.id}
-                          type="button"
-                          onClick={() => setSelectedFormat(fmt.id)}
-                          className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
-                            selectedFormat === fmt.id
-                              ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                              : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          {fmt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Stage Environment / Lighting Angle Selector (All 7 Photos) */}
-                  <div className="pt-4 border-t border-white/10 space-y-2.5">
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                      Stage Atmosphere & Camera Angle
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-                      {Object.values(POETS_CORNER_BACKDROPS).map((bg) => (
-                        <button
-                          key={bg.id}
-                          type="button"
-                          onClick={() => setSelectedBackdrop(bg.id)}
-                          className={`group text-left rounded-xl overflow-hidden border transition-all ${
-                            selectedBackdrop === bg.id
-                              ? 'border-amber-400 ring-1 ring-amber-400/60'
-                              : 'border-white/15 hover:border-white/40'
-                          }`}
-                        >
-                          <div className="h-14 w-full overflow-hidden">
-                            <img
-                              src={bg.imageUrl}
-                              alt={bg.label}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
-                          </div>
-                          <div className="p-1.5 bg-[#0b0710] text-[10px] font-bold text-slate-200 truncate">
-                            {bg.label}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              /* ---------- Active 11-Step Theater Stage ---------- */
+            {theaterStep !== 'lobby' && (
+              /* ---------- Active 11-Step Theater Stage (Always Auto-Playing, Zero Manual Play Gate) ---------- */
               <div className="relative z-10 flex-1 flex flex-col justify-between p-2 sm:p-4 max-w-6xl mx-auto w-full min-h-0 overflow-hidden">
                 {/* Stage Status Strip (Compact single-bar control) */}
                 <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[#0a060f]/82 backdrop-blur-md border border-white/10 rounded-xl px-3 py-1.5">
@@ -1188,9 +1084,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                       type="button"
                       onClick={() => {
                         stopPoetAudio();
-                        setActivePoemId(null);
-                        setUsedLedgerVersion((v) => v + 1);
-                        setTheaterStep('lobby');
+                        setActiveTab('library');
                       }}
                       className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/15 text-[11px] font-bold text-slate-200"
                     >
@@ -1242,7 +1136,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                         stageSlot="solo"
                         activeSpeakerSlot="solo"
                         isFocusSpeaker={true}
-                        isActivelySpeakingAudio={false}
+                        isActivelySpeakingAudio={isStageLineDelivering}
                         mouthLevel={mouthLevel}
                         mouthViseme={mouthViseme}
                         emotion={activeReaction.emotion}
@@ -1277,7 +1171,15 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                           isFocusSpeaker={
                             theaterStep === 'poet_intro' || activeTurn?.poetId === 'ty_poet'
                           }
-                          isActivelySpeakingAudio={false}
+                          isActivelySpeakingAudio={
+                            isStageLineDelivering &&
+                            ((theaterStep === 'poet_intro' && activePoem.poetId !== 'mary_poet') ||
+                              (theaterStep === 'performing' && activeTurn?.poetId === 'ty_poet') ||
+                              (theaterStep === 'closing_beat' &&
+                                activePoem.poetId !== 'mary_poet' &&
+                                (activePoem.turns[activePoem.turns.length - 1]?.poetId || 'ty_poet') ===
+                                  'ty_poet'))
+                          }
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={
@@ -1316,7 +1218,15 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                               : 'right'
                           }
                           isFocusSpeaker={activeTurn?.poetId === 'mary_poet'}
-                          isActivelySpeakingAudio={false}
+                          isActivelySpeakingAudio={
+                            isStageLineDelivering &&
+                            ((theaterStep === 'poet_intro' && activePoem.poetId === 'mary_poet') ||
+                              (theaterStep === 'performing' && activeTurn?.poetId === 'mary_poet') ||
+                              (theaterStep === 'closing_beat' &&
+                                (activePoem.poetId === 'mary_poet' ||
+                                  activePoem.turns[activePoem.turns.length - 1]?.poetId ===
+                                    'mary_poet')))
+                          }
                           mouthLevel={mouthLevel}
                           mouthViseme={mouthViseme}
                           emotion={
@@ -1356,7 +1266,12 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                         stageSlot="solo"
                         activeSpeakerSlot="solo"
                         isFocusSpeaker={true}
-                        isActivelySpeakingAudio={false}
+                        isActivelySpeakingAudio={
+                          isStageLineDelivering &&
+                          (theaterStep === 'poet_intro' ||
+                            theaterStep === 'performing' ||
+                            theaterStep === 'closing_beat')
+                        }
                         mouthLevel={mouthLevel}
                         mouthViseme={mouthViseme}
                         emotion={activeTurn?.emotion || 'confident'}
@@ -1528,7 +1443,7 @@ export const PoetsCornerModal: React.FC<PoetsCornerModalProps> = ({
                               if (onAfterComplete) {
                                 onAfterComplete(activePoem.title);
                               } else {
-                                setTheaterStep('lobby');
+                                onClose();
                               }
                             }}
                             className="min-h-[32px] px-3.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#120904] font-display font-black text-[11px] sm:text-xs flex items-center gap-1 whitespace-nowrap"

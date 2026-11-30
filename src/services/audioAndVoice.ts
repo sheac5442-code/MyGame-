@@ -526,6 +526,21 @@ class OfflineStoryAudioEngine {
     soundEngine.playCelebratoryChime(0.85);
   }
 
+  public playPoetrySnapChorus(volumeScale = 1.0): void {
+    soundEngine.playPoetrySnapChorus(volumeScale);
+  }
+
+  public playCrowdApplause(volumeScale = 1.0, durationSec = 1.25): void {
+    soundEngine.playCrowdApplause(volumeScale, durationSec);
+  }
+
+  public playCrowdLaughTrack(
+    intensity: 'chuckle' | 'laugh' | 'uproar' | 'roast' | 'ovation' = 'laugh',
+    volumeScale = 1.0
+  ): void {
+    soundEngine.playCrowdLaughTrack(intensity, volumeScale);
+  }
+
   public setSfxVolume(vol: number): void {
     this.updateSettings({ sfxVolume: vol });
   }
@@ -627,9 +642,12 @@ class OfflineStoryAudioEngine {
       case 'gasp':
         soundEngine.playCrowdGasp(volumeScale);
         return 260;
+      case 'crowd_laugh':
+        soundEngine.playCrowdLaughTrack('laugh', volumeScale);
+        return 620;
       case 'crowd_cheer':
-        soundEngine.playCelebratoryChime(volumeScale * 0.8);
-        return 420;
+        soundEngine.playCrowdApplause(volumeScale * 0.9, 1.0);
+        return 680;
       case 'music_drop':
         soundEngine.playDramaBassThud(volumeScale);
         return 380;
