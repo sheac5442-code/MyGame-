@@ -44,7 +44,15 @@ export const LiveEnvironmentStage: React.FC<LiveEnvironmentStageProps> = ({
               : effectiveVenueId === VenueId.NEIGHBORHOOD_STREET ||
                   effectiveVenueId === VenueId.MANSION_DRIVEWAY
                 ? 'object-[50%_96%] animate-live-venue'
-                : 'object-[50%_72%] animate-live-venue'
+                : effectiveVenueId === VenueId.GEN1_ESTATE_TERRACE ||
+                    effectiveVenueId === VenueId.GEN2_FASHION_DISTRICT ||
+                    effectiveVenueId === VenueId.GEN3_COURTSIDE_PARK
+                  ? 'object-[50%_88%] animate-live-venue'
+                  : effectiveVenueId === VenueId.GEN1_HERITAGE_STUDY ||
+                      effectiveVenueId === VenueId.GEN2_MODERN_LOFT ||
+                      effectiveVenueId === VenueId.GEN3_CREATOR_LOFT
+                    ? 'object-[50%_76%] animate-live-venue'
+                    : 'object-[50%_72%] animate-live-venue'
           } transition-all duration-700`}
         />
       ) : (

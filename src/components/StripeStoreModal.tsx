@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
@@ -6,9 +6,7 @@ import {
   Crown,
   ExternalLink,
   Film,
-  Loader2,
   Lock,
-  RefreshCw,
   ShieldCheck,
   Sparkles,
   X,
@@ -57,7 +55,12 @@ interface StripeStoreModalProps {
   onClose: () => void;
 }
 
-const FALLBACK_PRODUCTS: StripeProductMeta[] = [
+const DIRECT_PAYMENT_LINKS: Record<StripeProductId, string> = {
+  b2b_full_game_no_ads: 'https://buy.stripe.com/cNi4gy66Z79YcIU8Q83Nm07',
+  b2b_behind_the_scenes: 'https://buy.stripe.com/fZudR81QJ2TI6kw3vO3Nm09',
+};
+
+const STORE_PRODUCTS: StripeProductMeta[] = [
   {
     id: 'b2b_full_game_no_ads',
     name: 'Full Game Unlock',
@@ -97,16 +100,12 @@ export const StripeStoreModal: React.FC<StripeStoreModalProps> = ({
   hasCompletedAllMainEpisodes = false,
   mainCompletedCount = 0,
   totalMainEpisodes = 300,
-  onPaymentVerified,
   onClose,
 }) => {
-  const [products, setProducts] = useState<StripeProductMeta[]>(FALLBACK_PRODUCTS);
-  const [loadingProductId, setLoadingProductId] = useState<StripeProductId | null>(null);
-  const [verifyingPayment, setVerifyingPayment] = useState(false);
+  const [products] = useState<StripeProductMeta[]>(STORE_PRODUCTS);
   const [copiedLink, setCopiedLink] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [readyCheckout, setReadyCheckout] = useState<{
-    sessionId: string;
     productId: StripeProductId;
     url: string;
     productName: string;
@@ -115,82 +114,10 @@ export const StripeStoreModal: React.FC<StripeStoreModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    let active = true;
     setErrorMessage(null);
     setReadyCheckout(null);
     setCopiedLink(false);
-    fetch('/api/stripe/config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data) return;
-        if (Array.isArray(data.products) && data.products.length > 0) {
-          const validProducts = data.products.filter(
-            (p: StripeProductMeta) =>
-              p.id === 'b2b_full_game_no_ads' || p.id === 'b2b_behind_the_scenes'
-          );
-          if (validProducts.length > 0) setProducts(validProducts);
-        }
-      })
-      .catch(() => {
-        // fall back to default catalog
-      });
-    return () => {
-      active = false;
-    };
   }, [isOpen]);
-
-  const verifyPendingSession = useCallback(
-    async (silent = false) => {
-      if (!readyCheckout?.sessionId || verifyingPayment) return;
-      if (!silent) {
-        setVerifyingPayment(true);
-        setErrorMessage(null);
-      }
-      try {
-        const res = await fetch(
-          `/api/stripe/verify-session?session_id=${encodeURIComponent(readyCheckout.sessionId)}`
-        );
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data?.verified && data.product) {
-          onPaymentVerified?.({
-            sessionId: readyCheckout.sessionId,
-            product: data.product as StripeProductMeta,
-          });
-          setReadyCheckout(null);
-          return;
-        }
-        if (!silent) {
-          setErrorMessage(
-            data?.error ||
-              'Payment not completed yet. Finish checkout in the Stripe tab, then tap Verify Unlock.'
-          );
-        }
-      } catch {
-        if (!silent) {
-          setErrorMessage('Could not check Stripe payment status right now. Please try again.');
-        }
-      } finally {
-        if (!silent) setVerifyingPayment(false);
-      }
-    },
-    [onPaymentVerified, readyCheckout?.sessionId, verifyingPayment]
-  );
-
-  // Auto-verify payment when player returns focus to the game tab after completing Stripe Checkout
-  useEffect(() => {
-    if (!isOpen || !readyCheckout?.sessionId) return;
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') {
-        void verifyPendingSession(true);
-      }
-    };
-    window.addEventListener('focus', onFocusOrVisible);
-    document.addEventListener('visibilitychange', onFocusOrVisible);
-    return () => {
-      window.removeEventListener('focus', onFocusOrVisible);
-      document.removeEventListener('visibilitychange', onFocusOrVisible);
-    };
-  }, [isOpen, readyCheckout?.sessionId, verifyPendingSession]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -233,7 +160,7 @@ export const StripeStoreModal: React.FC<StripeStoreModalProps> = ({
     Math.round((mainCompletedCount / Math.max(1, totalMainEpisodes)) * 100)
   );
 
-  const handleStartCheckout = async (product: StripeProductMeta) => {
+  const handleStartCheckout = (product: StripeProductMeta) => {
     if (product.id === 'b2b_behind_the_scenes' && !hasCompletedAllMainEpisodes) {
       setErrorMessage(
         `Complete all 25 seasons (${totalMainEpisodes} episodes) of Baddies to Boardrooms before unlocking Behind The Scenes: The Untold Stories (${mainCompletedCount}/${totalMainEpisodes} completed).`
@@ -243,65 +170,45 @@ export const StripeStoreModal: React.FC<StripeStoreModalProps> = ({
 
     setErrorMessage(null);
     setCopiedLink(false);
-    setLoadingProductId(product.id);
-    try {
-      const res = await fetch('/api/stripe/create-checkout-session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ productId: product.id }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.url) {
-        setErrorMessage(
-          data?.error ||
-            'Stripe Checkout could not be started right now. Please try again shortly.'
-        );
-        return;
+
+    const targetUrl = (DIRECT_PAYMENT_LINKS[product.id] || '').trim();
+    if (!targetUrl.startsWith('https://')) {
+      setErrorMessage(
+        `Direct checkout requires a full Stripe Payment Link URL (https://buy.stripe.com/...). "${targetUrl}" is a Stripe Price ID, not a clickable URL — create a Payment Link for it in Stripe Dashboard -> Payment Links and replace it.`
+      );
+      return;
+    }
+
+    setReadyCheckout({
+      productId: product.id,
+      url: targetUrl,
+      productName: product.name,
+      priceDisplay: product.priceDisplay,
+    });
+
+    const isEmbeddedInIframe = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
       }
+    })();
 
-      const checkoutUrl = String(data.url);
-      const sessionId = String(data.sessionId || '');
-      if (!checkoutUrl.startsWith('https://checkout.stripe.com/')) {
-        setErrorMessage('Received an unexpected checkout URL. Please try again.');
-        return;
+    if (!isEmbeddedInIframe) {
+      window.location.assign(targetUrl);
+    } else {
+      try {
+        const link = document.createElement('a');
+        link.href = targetUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } catch {
+        // Direct anchor button below remains ready for one tap
       }
-
-      setReadyCheckout({
-        sessionId,
-        productId: product.id,
-        url: checkoutUrl,
-        productName: product.name,
-        priceDisplay: product.priceDisplay,
-      });
-
-      const isEmbeddedInIframe = (() => {
-        try {
-          return window.self !== window.top;
-        } catch {
-          return true;
-        }
-      })();
-
-      if (!isEmbeddedInIframe) {
-        window.location.assign(checkoutUrl);
-      } else {
-        try {
-          const link = document.createElement('a');
-          link.href = checkoutUrl;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          link.style.display = 'none';
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-        } catch {
-          // Direct anchor button below remains ready for one tap
-        }
-      }
-    } catch {
-      setErrorMessage('Network error while connecting to Stripe Checkout.');
-    } finally {
-      setLoadingProductId(null);
     }
   };
 
@@ -415,17 +322,7 @@ export const StripeStoreModal: React.FC<StripeStoreModalProps> = ({
                 </a>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-400/25">
-                <button
-                  type="button"
-                  disabled={verifyingPayment}
-                  onClick={() => void verifyPendingSession(false)}
-                  className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-bold text-emerald-200 flex items-center gap-1.5 transition-colors disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${verifyingPayment ? 'animate-spin' : ''}`} />
-                  <span>{verifyingPayment ? 'Checking Stripe...' : 'Completed Payment? Verify Unlock'}</span>
-                </button>
-
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-emerald-400/25">
                 <button
                   type="button"
                   onClick={() => void handleCopyCheckoutUrl()}
@@ -444,7 +341,6 @@ export const StripeStoreModal: React.FC<StripeStoreModalProps> = ({
               const isBtsProduct = product.id === 'b2b_behind_the_scenes';
               const isOwned = isBtsProduct ? hasBehindTheScenesOwned : hasFullGameOwned;
               const isLockedByPrerequisite = isBtsProduct && !hasCompletedAllMainEpisodes;
-              const isLoading = loadingProductId === product.id;
               const isThisCheckoutReady = readyCheckout?.productId === product.id;
 
               return (
@@ -569,29 +465,19 @@ export const StripeStoreModal: React.FC<StripeStoreModalProps> = ({
                   ) : (
                     <button
                       type="button"
-                      disabled={loadingProductId !== null}
                       onClick={() => handleStartCheckout(product)}
-                      className={`w-full min-h-[46px] py-3 px-4 rounded-xl font-display font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all disabled:opacity-60 ${
+                      className={`w-full min-h-[46px] py-3 px-4 rounded-xl font-display font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
                         isBtsProduct
                           ? 'bg-gradient-to-r from-amber-500 via-[#ec4899] to-purple-600 hover:brightness-110 text-white shadow-lg shadow-amber-500/20'
                           : 'bg-gradient-to-r from-amber-400 via-[#ec4899] to-purple-500 hover:brightness-110 text-white shadow-lg shadow-[#ec4899]/25'
                       }`}
                     >
-                      {isLoading ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Connecting to Stripe...</span>
-                        </>
-                      ) : (
-                        <>
-                          <CreditCard className="w-4 h-4" />
-                          <span>
-                            {isBtsProduct
-                              ? `Unlock Behind The Scenes · ${product.priceDisplay}`
-                              : `Unlock Full Game · ${product.priceDisplay}`}
-                          </span>
-                        </>
-                      )}
+                      <CreditCard className="w-4 h-4" />
+                      <span>
+                        {isBtsProduct
+                          ? `Unlock Behind The Scenes · ${product.priceDisplay}`
+                          : `Unlock Full Game · ${product.priceDisplay}`}
+                      </span>
                     </button>
                   )}
                 </div>

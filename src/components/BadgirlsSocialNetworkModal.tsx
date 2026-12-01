@@ -43,6 +43,7 @@ import {
 } from '../data/badgirlsSocialNetworkData';
 import { VENUES } from '../data/venuesAndStore';
 import { audioEngine } from '../services/audioAndVoice';
+import { CurseStyledText } from './AnimatedDialogueText';
 import { getEffectivePortrait } from '../services/customPortraitStorage';
 import {
   generateInCharacterReply,
@@ -1219,7 +1220,7 @@ export const BadgirlsSocialNetworkModal: React.FC<BadgirlsSocialNetworkModalProp
         {/* Caption & Evidence Tag */}
         <div className="px-4 pb-3 space-y-2.5">
           <p className="text-sm sm:text-[15px] text-slate-100 leading-relaxed">
-            {post.caption}
+            <CurseStyledText text={post.caption} />
           </p>
 
           {(post.evidenceTag || post.isViral) && (
@@ -1271,7 +1272,9 @@ export const BadgirlsSocialNetworkModal: React.FC<BadgirlsSocialNetworkModalProp
                     <span className="font-bold text-white">{m.senderName}</span>
                     <span className="tabular-nums">{m.time}</span>
                   </div>
-                  <p className="text-slate-200 leading-relaxed">{m.text}</p>
+                  <p className="text-slate-200 leading-relaxed">
+                    <CurseStyledText text={m.text} />
+                  </p>
                 </div>
               ))}
             </div>
@@ -1417,7 +1420,7 @@ export const BadgirlsSocialNetworkModal: React.FC<BadgirlsSocialNetworkModalProp
                         @{c.replyToName.replace(/\s+/g, '')}
                       </span>
                     )}
-                    {c.text}
+                    <CurseStyledText text={c.text} />
                   </p>
                   <div className="flex items-center gap-3 text-[11px] text-slate-400 pt-0.5">
                     <span className="tabular-nums">{formatCompactCount(c.likes)} likes</span>
@@ -2208,7 +2211,9 @@ export const BadgirlsSocialNetworkModal: React.FC<BadgirlsSocialNetworkModalProp
                                   <span className="font-bold">{msg.senderName}</span>
                                   <span>{msg.timestampLabel}</span>
                                 </div>
-                                <p className="leading-relaxed">{msg.text}</p>
+                                <p className="leading-relaxed">
+                                  <CurseStyledText text={msg.text} />
+                                </p>
                               </div>
 
                               {/* Interactive Strategic Choice Options */}

@@ -281,7 +281,7 @@ export const SettingsAndHelpModal: React.FC<SettingsAndHelpModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => audioEngine.playSfx('dramatic_sting', musicSfxEnabled ? sfxVolume : 0)}
+                onClick={() => audioEngine.playSfx('door_open', musicSfxEnabled ? sfxVolume : 0)}
                 className="min-h-[38px] px-3 py-2 rounded-xl bg-[#181028] hover:bg-[#24183b] border border-white/15 text-xs font-bold text-slate-200 flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Volume2 className="w-3.5 h-3.5 text-amber-300" />

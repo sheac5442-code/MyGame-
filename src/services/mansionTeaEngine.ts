@@ -8,6 +8,38 @@ import {
   EpisodeData,
   VenueId,
 } from '../types/game';
+import {
+  DUAL_CALL_SCENARIOS,
+  GROUP_VIDEO_SCENARIOS,
+  PLAYER_CALL_SCENARIOS,
+} from '../data/phoneCallScenarios';
+import {
+  FEED_POST_SCENARIOS,
+  GROUP_CHAT_SCENARIOS,
+  PRIVATE_DM_SCENARIOS,
+} from '../data/textAndFeedScenarios';
+import { dialogueUniquenessDb } from './dialogueUniquenessDb';
+
+function pickUniqueScenario<T extends { id: string }>(
+  pool: T[],
+  seed: number,
+  namespace: string
+): T {
+  if (pool.length === 0) {
+    throw new Error(`Empty scenario pool: ${namespace}`);
+  }
+  const start = Math.abs(seed) % pool.length;
+  for (let offset = 0; offset < pool.length; offset++) {
+    const candidate = pool[(start + offset) % pool.length];
+    const key = `${namespace}:${candidate.id}`;
+    if (!dialogueUniquenessDb.isScenarioUsed(key)) {
+      dialogueUniquenessDb.markScenarioUsed(key);
+      return candidate;
+    }
+  }
+  // If every scenario in this pool has been seen once in a very long playthrough, rotate cleanly by seed
+  return pool[start];
+}
 
 export type MansionTeaTab = 'feed' | 'texts' | 'calls';
 
@@ -789,21 +821,44 @@ export function createPlayerCallEvent(params: {
   branch?: EpisodeChoiceBranch | null;
   reasonTag?: string;
 }): MansionTeaCallEvent {
-  const [c1, c2] = pickEpisodeCastPair(params.episode);
+  const [c1, c2, c3] = pickEpisodeCastPair(params.episode);
   const caller = resolveCastMember(params.callerId || c1);
   const rival = resolveCastMember(c2 === caller.id ? 'jayda' : c2);
+  const third = resolveCastMember(c3 === caller.id || c3 === rival.id ? 'saige' : c3);
   const epCode = params.episode?.code || 'LIVE';
   const epTitle = params.episode?.title || 'Mansion Showdown';
   const branchTitle = params.branch?.title || 'that last move';
 
-  const isShady = Boolean((params.episode?.id || 1) % 3 === 0 || (params.branch?.dramaDelta || 0) >= 16);
+  const seed = (params.episode?.id || 1) * 7 + caller.id.length * 3;
+  const tpl = pickUniqueScenario(PLAYER_CALL_SCENARIOS, seed, 'player_call');
+  const isShady = tpl.isShady || (params.branch?.dramaDelta || 0) >= 18;
   const cashPerk = isShady ? 4500 : 3500;
+  const built = tpl.build({
+    callerName: caller.name,
+    rivalName: rival.name,
+    thirdName: third.name,
+    fourthName: third.name,
+    epCode,
+    epTitle,
+    branchTitle,
+    cashPerk,
+  });
+
+  dialogueUniquenessDb.registerDialogue({
+    text: built.openingLine,
+    characterId: caller.id,
+    episodeCode: epCode,
+    sceneLabel: tpl.id,
+    communicationType: 'phone_call',
+    situation: tpl.situation,
+    conversationId: `${tpl.id}_${epCode}`,
+  });
 
   return {
     id: `mt_pcall_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     mode: 'player_call',
     episodeCode: epCode,
-    topic: params.reasonTag || `${caller.name} wants to talk about ${epTitle}`,
+    topic: params.reasonTag || built.topic,
     status: 'ringing',
     timestampLabel: 'Just now',
     isShadyCall: isShady,
@@ -816,7 +871,7 @@ export function createPlayerCallEvent(params: {
       dramaDelta: isShady ? 4 : 1,
       reputationDelta: 2,
       characterChanges: [{ characterId: caller.id, friendshipDelta: 3 }],
-      memoryNote: `Answered ${caller.name}'s urgent call during ${epCode}`,
+      memoryNote: `Answered ${caller.name}'s call (${tpl.situation}) during ${epCode}`,
     },
     declineConsequence: {
       summaryLabel: `Saved face (-3 Drama, +2 Rep) · -4 Relationship with ${caller.name}`,
@@ -826,57 +881,13 @@ export function createPlayerCallEvent(params: {
       missedPerkLabel: `Missed +$${cashPerk.toLocaleString()} sponsor tip & live alliance perk`,
       memoryNote: `Sent ${caller.name}'s call to voicemail during ${epCode}`,
     },
-    voicemailDurationLabel: '0:31',
-    voicemailTranscript: `Hey, it's ${caller.name}—I know you saw my name pop up! Look, ${rival.name} is already spinning "${branchTitle}" upstairs, AND my brand rep just offered a $${cashPerk.toLocaleString()} rush cameo spot if we moved fast. Since you sent me to voicemail I had to stall them, so check your messages before the next scene!`,
+    voicemailDurationLabel: tpl.voicemailDuration,
+    voicemailTranscript: built.voicemailTranscript,
     callerId: caller.id,
     callerName: caller.name,
-    callerSubtitle: `${caller.moniker} · Mobile`,
-    openingLine: `Pick up! Did you see how ${rival.name} looked when you pulled "${branchTitle}"?! Plus my sponsor contact just cleared a $${cashPerk.toLocaleString()} pop-up bonus—tell me straight, are we locked in or do I need to watch my back?`,
-    playerCallChoices: [
-      {
-        id: 'pc_ally',
-        label: 'Lock in alliance + bag',
-        tone: 'supportive',
-        playerLine: `Relax, ${caller.name}—I’m ten toes down with you. Let ${rival.name} talk all she wants, we lock in the brand deal and run the boardroom.`,
-        callerFollowUp: `Say less! Just wired your cut and locked our seats together. When we walk into the next scene, I’m backing every single play you make.`,
-        friendshipDelta: 10,
-        rivalryDelta: -5,
-        cloutDelta: 5,
-        dramaDelta: 2,
-        cashDelta: 4000,
-        reputationDelta: 4,
-        bonusPerkLabel: 'Alliance + $4,000 Brand Cut',
-        memoryNote: `Reassured ${caller.name} & locked a brand deal on a private call during ${epCode}`,
-      },
-      {
-        id: 'pc_shady',
-        label: 'Check her attitude',
-        tone: 'shady',
-        playerLine: `Hold up—you called MY phone panicked? Worry about your own receipts before questioning how I move.`,
-        callerFollowUp: `Oh, so that’s the tone we’re taking? Fine! Keep that same energy when the cameras turn back on. *click*`,
-        friendshipDelta: -7,
-        rivalryDelta: 11,
-        cloutDelta: 8,
-        dramaDelta: 9,
-        reputationDelta: -2,
-        memoryNote: `Checked ${caller.name} on a heated phone call during ${epCode}`,
-      },
-      {
-        id: 'pc_boss',
-        label: 'Play chess, spill tea',
-        tone: 'boss',
-        playerLine: `Stay calm—${rival.name} is already slipping up in the group chat. Let her expose herself while we secure the bag.`,
-        callerFollowUp: `Ooooh you’re diabolical and I LOVE it. Send me the screenshots after this—we’re about to flip the whole house.`,
-        friendshipDelta: 6,
-        rivalryDelta: -2,
-        cloutDelta: 9,
-        dramaDelta: 6,
-        cashDelta: 6000,
-        reputationDelta: 5,
-        bonusPerkLabel: 'Insider Leverage + $6,000',
-        memoryNote: `Schemed with ${caller.name} over a secret call during ${epCode}`,
-      },
-    ],
+    callerSubtitle: `${caller.moniker} · ${tpl.subtitleTag}`,
+    openingLine: built.openingLine,
+    playerCallChoices: built.choices,
   };
 }
 
@@ -886,11 +897,12 @@ export function createDualCallEvent(params: {
   bottomId?: CharacterId;
   branch?: EpisodeChoiceBranch | null;
 }): MansionTeaCallEvent {
-  const [c1, c2] = pickEpisodeCastPair(params.episode);
+  const [c1, c2, c3] = pickEpisodeCastPair(params.episode);
   const top = resolveCastMember(params.topId || c1);
   const bottom = resolveCastMember(
     params.bottomId || (c2 === top.id ? 'jayda' : c2)
   );
+  const third = resolveCastMember(c3 === top.id || c3 === bottom.id ? 'saige' : c3);
   const epCode = params.episode?.code || 'LIVE';
   const epTitle = params.episode?.title || 'Mansion Fallout';
   const moveText = params.branch?.title || 'what just went down';
@@ -898,11 +910,34 @@ export function createDualCallEvent(params: {
     (params.episode?.venueId && VENUES[params.episode.venueId]?.backgroundUrl) ||
     VENUES[VenueId.VIP_LOUNGE]?.backgroundUrl;
 
+  const seed = (params.episode?.id || 2) * 11 + top.id.length;
+  const tpl = pickUniqueScenario(DUAL_CALL_SCENARIOS, seed, 'dual_call');
+  const built = tpl.build({
+    callerName: top.name,
+    rivalName: bottom.name,
+    thirdName: third.name,
+    fourthName: third.name,
+    epCode,
+    epTitle,
+    branchTitle: moveText,
+    cashPerk: 4000,
+  });
+
+  dialogueUniquenessDb.registerDialogue({
+    text: built.exchanges[0],
+    characterId: top.id,
+    episodeCode: epCode,
+    sceneLabel: tpl.id,
+    communicationType: 'dual_call',
+    situation: tpl.situation,
+    conversationId: `${tpl.id}_${epCode}`,
+  });
+
   return {
     id: `mt_dcall_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     mode: 'dual_call',
     episodeCode: epCode,
-    topic: `${top.name} vs. ${bottom.name} — Heated Split-Screen Call`,
+    topic: built.topic,
     status: 'ringing',
     timestampLabel: 'LIVE NOW',
     isShadyCall: true,
@@ -911,7 +946,7 @@ export function createDualCallEvent(params: {
       cloutDelta: 5,
       dramaDelta: 5,
       cashDelta: 2500,
-      memoryNote: `Joined ${top.name} & ${bottom.name}'s heated Dual Call (${epCode})`,
+      memoryNote: `Joined ${top.name} & ${bottom.name}'s Dual Call (${tpl.situation}) (${epCode})`,
     },
     declineConsequence: {
       summaryLabel: `Avoided blowout (-4 Drama, +3 Rep) · -3 Rel with ${top.name}`,
@@ -919,92 +954,20 @@ export function createDualCallEvent(params: {
       reputationDelta: 3,
       characterChanges: [{ characterId: top.id, friendshipDelta: -3 }],
       missedPerkLabel: `Missed live viral clip & +5 Clout opportunity`,
-      memoryNote: `Declined ${top.name} vs. ${bottom.name}'s chaotic Dual Call (${epCode})`,
+      memoryNote: `Declined ${top.name} vs. ${bottom.name}'s Dual Call (${epCode})`,
     },
-    voicemailDurationLabel: '0:42',
-    voicemailTranscript: `[AUTO-VOICEMAIL RECORDING] ${top.name}: "Where the hell is she?! Pick up!" ${bottom.name}: "She declined us! Tell her after '${moveText}' she can't hide from this argument—everybody downstairs already heard the voice notes!" *line disconnects*`,
+    voicemailDurationLabel: tpl.voicemailDuration,
+    voicemailTranscript: built.voicemailTranscript,
     topCharacterId: top.id,
     bottomCharacterId: bottom.id,
     venueSnapshotUrl: venueUrl,
     exchanges: [
-      {
-        id: 'dc_ex_1',
-        speaker: 'top',
-        characterId: top.id,
-        text: `Don’t act brand new on FaceTime, ${bottom.name}! After "${moveText}", everybody knows you were the one leaking house business!`,
-      },
-      {
-        id: 'dc_ex_2',
-        speaker: 'bottom',
-        characterId: bottom.id,
-        text: `Leak WHAT?! You’re just mad the new boss isn’t taking orders from you anymore! Look at the Mansion Tea feed—you’re trending for the wrong reasons!`,
-      },
-      {
-        id: 'dc_ex_3',
-        speaker: 'top',
-        characterId: top.id,
-        text: `Keep my name out your mouth before I pull up to your suite and show the whole mansion those voice notes from last night!`,
-      },
-      {
-        id: 'dc_ex_4',
-        speaker: 'bottom',
-        characterId: bottom.id,
-        text: `Pull up then!! Wait—why does it say a third line just connected to this call?! Who’s listening in right now?!`,
-      },
+      { id: 'dc_ex_1', speaker: 'top', characterId: top.id, text: built.exchanges[0] },
+      { id: 'dc_ex_2', speaker: 'bottom', characterId: bottom.id, text: built.exchanges[1] },
+      { id: 'dc_ex_3', speaker: 'top', characterId: top.id, text: built.exchanges[2] },
+      { id: 'dc_ex_4', speaker: 'bottom', characterId: bottom.id, text: built.exchanges[3] },
     ],
-    interruptChoices: [
-      {
-        id: 'dci_top',
-        label: `Back ${top.name}`,
-        tone: 'back_top',
-        playerLine: `It’s me on the line—and ${top.name} isn’t lying, ${bottom.name}. Drop the act before the whole house sees the receipts.`,
-        topReaction: `THANK YOU!! See?! Even on three-way everybody sees through your fake smile!`,
-        bottomReaction: `Oh so y’all teamed up to ambush me on video?! Bet—neither one of you is safe next scene!`,
-        topFriendshipDelta: 12,
-        topRivalryDelta: -6,
-        bottomFriendshipDelta: -9,
-        bottomRivalryDelta: 13,
-        cloutDelta: 8,
-        dramaDelta: 10,
-        cashDelta: 3500,
-        reputationDelta: 2,
-        memoryNote: `Jumped into ${top.name} & ${bottom.name}'s Dual Call to back ${top.name} (${epCode})`,
-      },
-      {
-        id: 'dci_bottom',
-        label: `Back ${bottom.name}`,
-        tone: 'back_bottom',
-        playerLine: `Hold everything—${top.name}, you’re projecting! ${bottom.name} didn’t fold, you just lost control of the narrative.`,
-        topReaction: `Excuse me?! You jumped on MY call to defend her?! We are DONE talking!`,
-        bottomReaction: `Period!! Appreciate you stepping in with the facts—we’re running this mansion together now!`,
-        topFriendshipDelta: -9,
-        topRivalryDelta: 13,
-        bottomFriendshipDelta: 12,
-        bottomRivalryDelta: -6,
-        cloutDelta: 8,
-        dramaDelta: 10,
-        cashDelta: 3500,
-        reputationDelta: 2,
-        memoryNote: `Jumped into ${top.name} & ${bottom.name}'s Dual Call to back ${bottom.name} (${epCode})`,
-      },
-      {
-        id: 'dci_stir',
-        label: 'Expose BOTH of them',
-        tone: 'stir_both',
-        playerLine: `Y’all sound loud on video, but I heard BOTH of you plotting in ${epTitle}. Keep talking—the Mansion Tea feed is going to love this.`,
-        topReaction: `WAIT A SECOND—are you screen-recording us right now?!`,
-        bottomReaction: `You are messy as hell!! Hang up before we go viral!!`,
-        topFriendshipDelta: -4,
-        topRivalryDelta: 8,
-        bottomFriendshipDelta: -4,
-        bottomRivalryDelta: 8,
-        cloutDelta: 13,
-        dramaDelta: 14,
-        cashDelta: 6500,
-        reputationDelta: 3,
-        memoryNote: `Hijacked ${top.name} & ${bottom.name}'s Dual Call and put both on blast (${epCode})`,
-      },
-    ],
+    interruptChoices: built.choices,
   };
 }
 
@@ -1044,27 +1007,40 @@ export function createGroupVideoCallEvent(params: {
     { label: 'Penthouse', venueId: VenueId.PENTHOUSE_APARTMENT },
   ];
 
+  const seed = (ep?.id || 3) * 13 + p1.id.length;
+  const tpl = pickUniqueScenario(GROUP_VIDEO_SCENARIOS, seed, 'group_video');
+  const built = tpl.build({
+    callerName: p1.name,
+    rivalName: p2.name,
+    thirdName: p3.name,
+    fourthName: p4.name,
+    epCode,
+    epTitle,
+    branchTitle: moveText,
+    cashPerk: 5000,
+  });
+
   const allParticipants: GroupVideoParticipant[] = [
     {
       characterId: p1.id,
       name: p1.name,
       roomLabel: roomPool[0].label,
       roomBgUrl: VENUES[roomPool[0].venueId]?.backgroundUrl,
-      initialEmotion: 'angry',
+      initialEmotion: built.emotions[0],
     },
     {
       characterId: p2.id,
       name: p2.name,
       roomLabel: roomPool[1].label,
       roomBgUrl: VENUES[roomPool[1].venueId]?.backgroundUrl,
-      initialEmotion: 'shocked',
+      initialEmotion: built.emotions[1],
     },
     {
       characterId: p3.id,
       name: p3.name,
       roomLabel: roomPool[2].label,
       roomBgUrl: VENUES[roomPool[2].venueId]?.backgroundUrl,
-      initialEmotion: 'scheming',
+      initialEmotion: built.emotions[2],
     },
     ...(layout === '2x2'
       ? [
@@ -1073,54 +1049,39 @@ export function createGroupVideoCallEvent(params: {
             name: p4.name,
             roomLabel: roomPool[3].label,
             roomBgUrl: VENUES[roomPool[3].venueId]?.backgroundUrl,
-            initialEmotion: 'confident' as EmotionState,
+            initialEmotion: built.emotions[3],
           },
         ]
       : []),
   ];
 
-  const groupCallTag = isFinaleOrTwist
-    ? 'EMERGENCY FINALE FACETIME'
-    : ep?.structureType === 'mole_alliance'
-      ? 'SECRET ALLIANCE VIDEO CALL'
-      : 'EMERGENCY CAST BLOWUP CALL';
+  const groupCallTag = tpl.tag;
+  const slotToId = [p1.id, p2.id, p3.id, p4.id] as const;
 
   const groupExchanges: GroupVideoExchange[] = [
-    {
-      id: 'gv_ex_1',
-      speakerId: p1.id,
-      emotion: 'angry',
-      text: `Everybody turn your cameras ON right now!! After "${moveText}" in ${epTitle}, half this mansion is lying straight through their teeth!`,
-    },
-    {
-      id: 'gv_ex_2',
-      speakerId: p2.id,
-      emotion: 'shocked',
-      text: `Wait—why are you yelling at ME on group FaceTime, ${p1.name}?! ${p3.name} is the one who forwarded the boardroom budget screenshots ten minutes ago!`,
-    },
-    {
-      id: 'gv_ex_3',
-      speakerId: p3.id,
-      emotion: 'scheming',
-      text: `Correction: I forwarded the TRUTH so nobody gets blindsided before the vote! And look who finally picked up—what's your play, boss?`,
-    },
+    { id: 'gv_ex_1', speakerId: p1.id, emotion: built.emotions[0], text: built.exchanges[0] },
+    { id: 'gv_ex_2', speakerId: p2.id, emotion: built.emotions[1], text: built.exchanges[1] },
+    { id: 'gv_ex_3', speakerId: p3.id, emotion: built.emotions[2], text: built.exchanges[2] },
     ...(layout === '2x2'
-      ? [
-          {
-            id: 'gv_ex_4',
-            speakerId: p4.id,
-            emotion: 'confident' as EmotionState,
-            text: `All eyes are on you now. Back one side, flip the whole alliance, or collect the $10,000 syndicate buyout—either way, the whole house changes tonight!`,
-          },
-        ]
+      ? [{ id: 'gv_ex_4', speakerId: p4.id, emotion: built.emotions[3], text: built.exchanges[3] }]
       : []),
   ];
+
+  dialogueUniquenessDb.registerDialogue({
+    text: built.exchanges[0],
+    characterId: p1.id,
+    episodeCode: epCode,
+    sceneLabel: tpl.id,
+    communicationType: 'group_call',
+    situation: tpl.situation,
+    conversationId: `${tpl.id}_${epCode}`,
+  });
 
   return {
     id: `mt_gvid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     mode: 'group_video_call',
     episodeCode: epCode,
-    topic: `${epTitle} · ${layout === '2x2' ? '4-Way' : '3-Way'} Group FaceTime`,
+    topic: built.topic,
     status: 'ringing',
     timestampLabel: 'LIVE VIDEO',
     isShadyCall: true,
@@ -1135,7 +1096,7 @@ export function createGroupVideoCallEvent(params: {
       dramaDelta: 6,
       reputationDelta: 3,
       characterChanges: [{ characterId: p1.id, friendshipDelta: 3 }],
-      memoryNote: `Joined emergency ${layout === '2x2' ? '4-way' : '3-way'} Group FaceTime during ${epCode}`,
+      memoryNote: `Joined ${layout === '2x2' ? '4-way' : '3-way'} Group FaceTime (${tpl.situation}) during ${epCode}`,
     },
     declineConsequence: {
       summaryLabel: `Avoided video ambush (-5 Drama, +4 Rep) · -4 Rel with ${p1.name} & ${p3.name}`,
@@ -1148,94 +1109,45 @@ export function createGroupVideoCallEvent(params: {
       missedPerkLabel: `Missed $10,000 Group Deal & emergency alliance control`,
       memoryNote: `Sent emergency Group FaceTime to voicemail during ${epCode}`,
     },
-    voicemailDurationLabel: '0:54',
-    voicemailTranscript: `[GROUP FACETIME VOICEMAIL · ${allParticipants.map((p) => p.name).join(', ')}] ${p1.name}: "She really sent all of us straight to voicemail?!" ${p3.name}: "Listen, since you skipped the emergency call on '${epTitle}', ${p2.name} and I already started cutting our own deal before the next scene—call us back ASAP if you still want your seat at the table!"`,
-    groupChoices: [
-      {
-        id: 'gvc_alliance',
-        label: `Unite ${p1.name} & ${p3.name} (Power Alliance)`,
-        tone: 'alliance',
-        playerLine: `Everybody breathe—we stop fighting each other on FaceTime and lock a united vote right now. Stay loyal to me and everybody eats.`,
-        reactions: [
-          {
-            speakerId: p1.id,
-            emotion: 'confident',
-            text: `NOW THAT'S LEADERSHIP!! Lock the pact—nobody in this mansion touches our circle!`,
-          },
-          {
-            speakerId: p3.id,
-            emotion: 'amused',
-            text: `Smartest move all night. Sending the finalized numbers to your phone right now.`,
-          },
-        ],
-        characterChanges: [
-          { characterId: p1.id, friendshipDelta: 10, rivalryDelta: -5 },
-          { characterId: p3.id, friendshipDelta: 9, rivalryDelta: -4 },
-          { characterId: p2.id, friendshipDelta: -4, rivalryDelta: 6 },
-        ],
-        cloutDelta: 8,
-        dramaDelta: 4,
-        cashDelta: 7500,
-        reputationDelta: 6,
-        memoryNote: `Forged a powerhouse Group FaceTime alliance with ${p1.name} & ${p3.name} (${epCode})`,
-      },
-      {
-        id: 'gvc_expose',
-        label: `Expose the Secret Mole Live on Video`,
-        tone: 'expose',
-        playerLine: `Cute speeches—except I have the timestamp showing who ACTUALLY leaked the ledger. Pull your receipts up on screen right now!`,
-        reactions: [
-          {
-            speakerId: p2.id,
-            emotion: 'shocked',
-            text: `WAIT A MINUTE—MY JAW JUST HIT THE FLOOR!! SHE BROUGHT ACTUAL RECEIPTS TO FACETIME!!`,
-          },
-          {
-            speakerId: p3.id,
-            emotion: 'angry',
-            text: `YOU SET THIS WHOLE CALL UP TO AMBUSH ME?! WATCH HOW FAST THIS BLOWS UP NEXT SCENE!!`,
-          },
-        ],
-        characterChanges: [
-          { characterId: p2.id, friendshipDelta: 11, rivalryDelta: -5 },
-          { characterId: p3.id, friendshipDelta: -9, rivalryDelta: 14 },
-          { characterId: p1.id, friendshipDelta: 6 },
-        ],
-        cloutDelta: 14,
-        dramaDelta: 14,
-        cashDelta: 5000,
-        reputationDelta: 5,
-        memoryNote: `Exposed the mole live on Group FaceTime during ${epCode}`,
-      },
-      {
-        id: 'gvc_boss_deal',
-        label: `Cut the $10,000 Executive Deal & Take Over`,
-        tone: 'boss_deal',
-        playerLine: `Keep arguing for free if you want—I just closed the $10,000 sponsor override while you were yelling. Fall in line or get cut from the finale.`,
-        reactions: [
-          {
-            speakerId: p1.id,
-            emotion: 'shocked',
-            text: `Ten grand cleared mid-call?! Okay, alright—you win the boardroom tonight!`,
-          },
-          {
-            speakerId: p2.id,
-            emotion: 'laughing',
-            text: `Cold-blooded CEO behavior!! Put my name on that contract before you hang up!`,
-          },
-        ],
-        characterChanges: [
-          { characterId: p1.id, friendshipDelta: 5 },
-          { characterId: p2.id, friendshipDelta: 6 },
-          { characterId: p3.id, friendshipDelta: 4, rivalryDelta: 3 },
-        ],
-        cloutDelta: 11,
-        dramaDelta: 7,
-        cashDelta: 10000,
-        reputationDelta: 8,
-        memoryNote: `Dominated Group FaceTime and closed a $10,000 executive override (${epCode})`,
-      },
-    ],
+    voicemailDurationLabel: tpl.voicemailDuration,
+    voicemailTranscript: built.voicemailTranscript,
+    groupChoices: built.choices.map((ch) => ({
+      id: ch.id,
+      label: ch.label,
+      tone: ch.tone,
+      playerLine: ch.playerLine,
+      reactions: ch.reactions
+        .filter((r) => layout === '2x2' || r.slot < 3)
+        .slice(0, 2)
+        .map((r) => ({
+          speakerId: slotToId[r.slot],
+          emotion: r.emotion,
+          text: r.text,
+        })),
+      characterChanges:
+        ch.tone === 'alliance'
+          ? [
+              { characterId: p1.id, friendshipDelta: 10, rivalryDelta: -5 },
+              { characterId: p3.id, friendshipDelta: 9, rivalryDelta: -4 },
+              { characterId: p2.id, friendshipDelta: -3, rivalryDelta: 4 },
+            ]
+          : ch.tone === 'expose'
+            ? [
+                { characterId: p2.id, friendshipDelta: 10, rivalryDelta: -5 },
+                { characterId: p3.id, friendshipDelta: -8, rivalryDelta: 12 },
+                { characterId: p1.id, friendshipDelta: 6 },
+              ]
+            : [
+                { characterId: p1.id, friendshipDelta: 5 },
+                { characterId: p2.id, friendshipDelta: 6 },
+                { characterId: p3.id, friendshipDelta: 4, rivalryDelta: 3 },
+              ],
+      cloutDelta: ch.cloutDelta,
+      dramaDelta: ch.dramaDelta,
+      cashDelta: ch.cashDelta,
+      reputationDelta: ch.reputationDelta,
+      memoryNote: ch.memoryNote,
+    })),
   };
 }
 
@@ -1351,12 +1263,27 @@ export function triggerMansionTeaForEpisodeEvent(params: {
   const postAuthor = stageIndex === 2 ? rival : lead;
   const reactor = stageIndex === 2 ? lead : third;
 
-  const postText =
-    stageIndex === 1
-      ? `Did y’all just witness "${branch.title}" in ${episode.title}?! Some people came to make friends, others came to shake the whole table. 👀🔥`
-      : stageIndex === 2
-        ? `RUMOR ALERT: Word around the mansion is "${branch.memorySummary}" — and ${reactor.name} is NOT letting that slide tonight. 🍿☕`
-        : `EPISODE WRAP TEA (${episode.code}): "${branch.title}" just shifted every alliance in the house! Drop your honest take before the next episode starts. 👑💬`;
+  const textCtx = {
+    leadId: lead.id,
+    leadName: lead.name,
+    rivalId: rival.id,
+    rivalName: rival.name,
+    thirdId: third.id,
+    thirdName: third.name,
+    epCode: episode.code,
+    epTitle: episode.title,
+    branchTitle: branch.title,
+    memorySummary: branch.memorySummary,
+  };
+
+  const stagePosts = FEED_POST_SCENARIOS.filter((f) => f.stage === stageIndex);
+  const feedTpl = pickUniqueScenario(
+    stagePosts.length > 0 ? stagePosts : FEED_POST_SCENARIOS,
+    episode.id * 5 + stageIndex,
+    `feed_s${stageIndex}`
+  );
+  const builtFeed = feedTpl.build(textCtx);
+  const postText = builtFeed.text;
 
   const newPost: MansionTeaPost = {
     id: `mt_post_${eventKey}_${now}`,
@@ -1378,10 +1305,7 @@ export function triggerMansionTeaForEpisodeEvent(params: {
         id: `mt_c_${eventKey}_1`,
         authorId: reactor.id,
         authorName: reactor.name,
-        text:
-          stageIndex === 2
-            ? `Say my name louder next time! I’m right down the hall.`
-            : `The cameras caught EVERY angle of that move 😭🔥`,
+        text: builtFeed.firstComment,
         timestampLabel: 'Just now',
       },
     ],
@@ -1390,8 +1314,8 @@ export function triggerMansionTeaForEpisodeEvent(params: {
         id: `qr_${eventKey}_sup`,
         tone: 'supportive',
         label: 'Supportive',
-        replyText: `Standing 100% behind that energy, ${postAuthor.name}! Real bosses move bold.`,
-        characterReaction: `Period! Glad somebody in this mansion actually gets it.`,
+        replyText: builtFeed.replies.supportive.replyText,
+        characterReaction: builtFeed.replies.supportive.reaction,
         friendshipDelta: 8,
         rivalryDelta: -4,
         cloutDelta: 4,
@@ -1401,8 +1325,8 @@ export function triggerMansionTeaForEpisodeEvent(params: {
         id: `qr_${eventKey}_shady`,
         tone: 'shady',
         label: 'Shady',
-        replyText: `Posting essays on Mansion Tea won’t change who won that scene, ${postAuthor.name} 💅`,
-        characterReaction: `Oh you feeling brave in the comments?! Keep that energy in person!`,
+        replyText: builtFeed.replies.shady.replyText,
+        characterReaction: builtFeed.replies.shady.reaction,
         friendshipDelta: -6,
         rivalryDelta: 9,
         cloutDelta: 6,
@@ -1412,8 +1336,8 @@ export function triggerMansionTeaForEpisodeEvent(params: {
         id: `qr_${eventKey}_stir`,
         tone: 'stir_pot',
         label: 'Stir the Pot',
-        replyText: `Funny how ${reactor.name} was literally just telling everybody the opposite story ☕👀`,
-        characterReaction: `HOLD ON—${reactor.name} said WHAT?! I’m calling a house meeting right now!`,
+        replyText: builtFeed.replies.stir.replyText,
+        characterReaction: builtFeed.replies.stir.reaction,
         friendshipDelta: 1,
         rivalryDelta: 6,
         cloutDelta: 9,
@@ -1427,105 +1351,68 @@ export function triggerMansionTeaForEpisodeEvent(params: {
   let banner: MansionTeaBanner | null = null;
   let incomingCall: MansionTeaCallEvent | null = null;
 
+  const resolveRole = (role: 'lead' | 'rival' | 'third') =>
+    role === 'lead' ? lead : role === 'rival' ? rival : third;
+
   // Stage 1: Trigger live Mansion Group Chat incoming text thread + top-screen banner!
   if (stageIndex === 1) {
     const groupThreadId = `mt_group_${episode.id}`;
+    const gcTpl = pickUniqueScenario(GROUP_CHAT_SCENARIOS, episode.id * 7 + 1, 'group_chat');
+    const builtGc = gcTpl.build(textCtx);
+    const opener = resolveRole(builtGc.openingSender);
+
+    dialogueUniquenessDb.registerDialogue({
+      text: builtGc.openingText,
+      characterId: opener.id,
+      episodeCode: episode.code,
+      sceneLabel: gcTpl.id,
+      communicationType: 'group_chat',
+      situation: gcTpl.situation,
+      conversationId: `${gcTpl.id}_${episode.code}`,
+    });
+
     const newGroupThread: MansionTeaTextThread = {
       id: groupThreadId,
-      title: `Mansion Group Chat · ${episode.code}`,
+      title: builtGc.chatTitle,
       isGroup: true,
       participantIds: [lead.id, rival.id, third.id],
       episodeCode: episode.code,
       messages: [
         {
           id: `mt_g_${eventKey}_1`,
-          senderId: third.id,
-          senderName: third.name,
-          text: `WAIT A MINUTE!! Did everybody just see "${branch.title}" go down?!`,
+          senderId: opener.id,
+          senderName: opener.name,
+          text: builtGc.openingText,
           timestampLabel: 'Just now',
         },
       ],
-      pendingIncomingQueue: [
-        {
-          id: `mt_g_${eventKey}_2`,
-          senderId: rival.id,
-          senderName: rival.name,
-          text: `I’m not even surprised. Somebody’s trying way too hard to run ${episode.title}.`,
+      pendingIncomingQueue: builtGc.incomingQueue.map((m, idx) => {
+        const sender = resolveRole(m.sender);
+        return {
+          id: `mt_g_${eventKey}_${idx + 2}`,
+          senderId: sender.id,
+          senderName: sender.name,
+          text: m.text,
           timestampLabel: 'Just now',
-        },
-        {
-          id: `mt_g_${eventKey}_3`,
-          senderId: lead.id,
-          senderName: lead.name,
-          text: `Check the scoreboard before talking, ${rival.name}. Everybody knows who really had the room shook.`,
-          timestampLabel: 'Just now',
-        },
-      ],
-      replyChoices: [
-        {
-          id: `tc_${eventKey}_a`,
-          label: `Defend ${lead.name}`,
-          tone: 'loyal',
-          text: `${lead.name} is speaking facts—stop hating on boss moves.`,
-          nextSceneImpactLabel: `${lead.name} backs you up in the next scene`,
-          followUpMessages: [
-            {
-              senderId: lead.id,
-              text: `See? That’s why you stay in the VIP circle. Let’s finish this strong.`,
-            },
-            {
-              senderId: rival.id,
-              text: `Keep co-signing her. You’re both about to learn the hard way.`,
-            },
-          ],
-          targetCharacterId: lead.id,
-          friendshipDelta: 10,
-          rivalryDelta: -5,
-          cloutDelta: 5,
-          dramaDelta: 5,
-        },
-        {
-          id: `tc_${eventKey}_b`,
-          label: `Roast ${rival.name}`,
-          tone: 'shady',
-          text: `${rival.name}, you’ve been pressed since scene one 😂 worry about your own crown!`,
-          nextSceneImpactLabel: `${rival.name} comes gunning for you next scene`,
-          followUpMessages: [
-            {
-              senderId: third.id,
-              text: `NOT THE CROWN CHECK 💀🔥 screenshotted!!`,
-            },
-            {
-              senderId: rival.id,
-              text: `Keep typing! I’m walking straight over to you next scene!`,
-            },
-          ],
-          targetCharacterId: rival.id,
-          friendshipDelta: -7,
-          rivalryDelta: 12,
-          cloutDelta: 9,
-          dramaDelta: 10,
-        },
-        {
-          id: `tc_${eventKey}_c`,
-          label: 'Play it cool',
-          tone: 'boss',
-          text: 'Keep the noise in the chat—I let my next move do the talking.',
-          nextSceneImpactLabel: 'House respects your unbothered executive aura',
-          followUpMessages: [
-            {
-              senderId: third.id,
-              text: 'Cold!! Okay CEO energy, I see you 👑',
-            },
-          ],
-          targetCharacterId: third.id,
-          friendshipDelta: 6,
-          rivalryDelta: -2,
-          cloutDelta: 7,
-          dramaDelta: 2,
-        },
-      ],
-      unreadCount: 3,
+        };
+      }),
+      replyChoices: builtGc.replyChoices.map((rc) => ({
+        id: `tc_${eventKey}_${rc.id}`,
+        label: rc.label,
+        tone: rc.tone,
+        text: rc.text,
+        nextSceneImpactLabel: rc.nextSceneImpactLabel,
+        followUpMessages: rc.followUpMessages.map((fm) => ({
+          senderId: resolveRole(fm.sender).id,
+          text: fm.text,
+        })),
+        targetCharacterId: resolveRole(rc.target).id,
+        friendshipDelta: rc.friendshipDelta,
+        rivalryDelta: rc.rivalryDelta,
+        cloutDelta: rc.cloutDelta,
+        dramaDelta: rc.dramaDelta,
+      })),
+      unreadCount: 1 + builtGc.incomingQueue.length,
       updatedAt: now,
     };
 
@@ -1533,17 +1420,30 @@ export function triggerMansionTeaForEpisodeEvent(params: {
     banner = {
       id: `mt_banner_${eventKey}_${now}`,
       kind: 'text',
-      title: 'Mansion Group Chat • 3 new messages',
-      subtitle: `${third.name}: WAIT A MINUTE!! Did everybody just see "${branch.title}"?!`,
-      avatarCharacterId: third.id,
+      title: `${builtGc.chatTitle} • ${1 + builtGc.incomingQueue.length} new messages`,
+      subtitle: builtGc.bannerPreview,
+      avatarCharacterId: opener.id,
       threadId: groupThreadId,
       createdAt: now,
     };
   }
 
-  // Stage 2: Trigger 1-on-1 DM thread + live Incoming Call (Player Call on odd episodes, Split-Screen Dual Call on even episodes!)
+  // Stage 2: Trigger 1-on-1 DM thread + live Incoming Call (Player Call, Split-Screen Dual Call, or Group Video!)
   if (stageIndex === 2) {
     const dmThreadId = `mt_dm_${rival.id}_${episode.id}`;
+    const dmTpl = pickUniqueScenario(PRIVATE_DM_SCENARIOS, episode.id * 9 + 2, 'private_dm');
+    const builtDm = dmTpl.build(textCtx);
+
+    dialogueUniquenessDb.registerDialogue({
+      text: builtDm.followUpIncoming,
+      characterId: rival.id,
+      episodeCode: episode.code,
+      sceneLabel: dmTpl.id,
+      communicationType: 'private_dm',
+      situation: dmTpl.situation,
+      conversationId: `${dmTpl.id}_${episode.code}`,
+    });
+
     const newDmThread: MansionTeaTextThread = {
       id: dmThreadId,
       title: `${rival.name} (1-on-1 DM)`,
@@ -1555,7 +1455,7 @@ export function triggerMansionTeaForEpisodeEvent(params: {
           id: `mt_dm_${eventKey}_1`,
           senderId: rival.id,
           senderName: rival.name,
-          text: `Hey—don’t show this to ${lead.name}, okay?`,
+          text: builtDm.openingText,
           timestampLabel: 'Just now',
         },
       ],
@@ -1564,48 +1464,23 @@ export function triggerMansionTeaForEpisodeEvent(params: {
           id: `mt_dm_${eventKey}_2`,
           senderId: rival.id,
           senderName: rival.name,
-          text: `After "${branch.title}", I know you’re smarter than everyone else here. Flip the final vote with me and we split the spotlight.`,
+          text: builtDm.followUpIncoming,
           timestampLabel: 'Just now',
         },
       ],
-      replyChoices: [
-        {
-          id: `tc_dm_${eventKey}_deal`,
-          label: 'Take secret deal',
-          tone: 'boss',
-          text: 'You’ve got my attention. Keep it quiet and let’s blindside the room.',
-          nextSceneImpactLabel: `${rival.name} secretly aligns with you next scene`,
-          followUpMessages: [
-            {
-              senderId: rival.id,
-              text: 'Deal sealed. Delete this thread before anyone peeks at your screen 🤫',
-            },
-          ],
-          targetCharacterId: rival.id,
-          friendshipDelta: 11,
-          rivalryDelta: -6,
-          cloutDelta: 7,
-          dramaDelta: 8,
-        },
-        {
-          id: `tc_dm_${eventKey}_expose`,
-          label: 'Threaten to expose DM',
-          tone: 'shady',
-          text: 'Bold of you to put a secret plot in writing. Imagine if I forward this to Mansion Tea…',
-          nextSceneImpactLabel: `${rival.name} panics and watches every word around you`,
-          followUpMessages: [
-            {
-              senderId: rival.id,
-              text: 'Don’t you DARE screenshot that!! You play way too ruthless!',
-            },
-          ],
-          targetCharacterId: rival.id,
-          friendshipDelta: -6,
-          rivalryDelta: 10,
-          cloutDelta: 10,
-          dramaDelta: 10,
-        },
-      ],
+      replyChoices: builtDm.replyChoices.map((rc) => ({
+        id: `tc_dm_${eventKey}_${rc.id}`,
+        label: rc.label,
+        tone: rc.tone,
+        text: rc.text,
+        nextSceneImpactLabel: rc.nextSceneImpactLabel,
+        followUpMessages: [{ senderId: rival.id, text: rc.followUpReply }],
+        targetCharacterId: rival.id,
+        friendshipDelta: rc.friendshipDelta,
+        rivalryDelta: rc.rivalryDelta,
+        cloutDelta: rc.cloutDelta,
+        dramaDelta: rc.dramaDelta,
+      })),
       unreadCount: 2,
       updatedAt: now,
     };

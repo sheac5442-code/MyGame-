@@ -6,10 +6,18 @@ import {
   VocalMannerismType,
 } from '../services/audioAndVoice';
 import {
+  ILLUSTRATED_2D_SPRITES,
+  Illustrated2DCharacterId,
+} from '../data/illustratedCharacterSprites';
+import {
   getRiggedCharacterAsset,
   RiggedCharacterAsset,
 } from '../services/characterRigEngine';
-import { getEffectivePortrait } from '../services/customPortraitStorage';
+import {
+  getEffectivePortrait,
+  sanitizeCharacterPortraitUrl,
+} from '../services/customPortraitStorage';
+import { normalizeLocalImagePath } from '../services/localAssetLoader';
 import { subscribeMouthCalibration } from '../services/mouthCalibrationStore';
 import { resolveActiveSceneWardrobe } from '../services/wardrobeEngine';
 import {
@@ -233,7 +241,6 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
   const displayName = displayNameOverride || member.name;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [rigAsset, setRigAsset] = useState<RiggedCharacterAsset | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [calibrationVersion, setCalibrationVersion] = useState(0);
 
   useEffect(() => {
@@ -562,12 +569,23 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
   });
 
   const effectivePortraitUrl = useMemo(() => {
-    if (portraitUrlOverride) return portraitUrlOverride;
-    return getEffectivePortrait(
-      characterId,
-      member.portraitUrl,
-      member.name,
-      member.baseRigId
+    if (portraitUrlOverride) {
+      return normalizeLocalImagePath(
+        sanitizeCharacterPortraitUrl(
+          characterId,
+          portraitUrlOverride,
+          member.baseRigId,
+          member.name
+        )
+      );
+    }
+    return normalizeLocalImagePath(
+      getEffectivePortrait(
+        characterId,
+        member.portraitUrl,
+        member.name,
+        member.baseRigId
+      )
     );
   }, [portraitUrlOverride, characterId, member.name, member.portraitUrl, member.baseRigId]);
 
@@ -575,30 +593,75 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    setLoadFailed(false);
-    getRiggedCharacterAsset(
-      effectiveRigKey,
-      effectivePortraitUrl,
-      outfitTint,
-      resolvedWardrobe.visualSpec
-    )
-      .then((asset) => {
-        if (!cancelled) {
-          setRigAsset(asset);
+
+    const canonicalById =
+      ILLUSTRATED_2D_SPRITES[normalizedLookupId as Illustrated2DCharacterId] ||
+      ILLUSTRATED_2D_SPRITES[String(effectiveRigKey).toLowerCase() as Illustrated2DCharacterId];
+    const canonicalByBaseRig = member.baseRigId
+      ? ILLUSTRATED_2D_SPRITES[String(member.baseRigId).toLowerCase() as Illustrated2DCharacterId]
+      : undefined;
+
+    const candidateUrls = Array.from(
+      new Set(
+        [
+          effectivePortraitUrl,
+          canonicalById,
+          member.portraitUrl ? normalizeLocalImagePath(member.portraitUrl) : '',
+          canonicalByBaseRig,
+          ILLUSTRATED_2D_SPRITES.carmen,
+        ].filter((u): u is string => Boolean(u && u.trim().length > 0))
+      )
+    );
+
+    const loadResilientRig = async () => {
+      for (const candidateUrl of candidateUrls) {
+        if (cancelled) return;
+        // Attempt 1: Full scene wardrobe + articulated transparent rig
+        try {
+          const asset = await getRiggedCharacterAsset(
+            effectiveRigKey,
+            candidateUrl,
+            outfitTint,
+            resolvedWardrobe.visualSpec
+          );
+          if (!cancelled) {
+            setRigAsset(asset);
+          }
+          return;
+        } catch {
+          // Attempt 2: Retry same verified sprite without wardrobe spec so wardrobe overlays can never block rendering
+          if (resolvedWardrobe.visualSpec || outfitTint) {
+            try {
+              const cleanAsset = await getRiggedCharacterAsset(
+                effectiveRigKey,
+                candidateUrl,
+                null,
+                null
+              );
+              if (!cancelled) {
+                setRigAsset(cleanAsset);
+              }
+              return;
+            } catch {
+              // Proceed to next verified sprite candidate
+            }
+          }
         }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLoadFailed(true);
-        }
-      });
+      }
+    };
+
+    void loadResilientRig();
     return () => {
       cancelled = true;
     };
   }, [
     effectiveRigKey,
     effectivePortraitUrl,
+    normalizedLookupId,
+    member.portraitUrl,
+    member.baseRigId,
     outfitTint,
+    resolvedWardrobe.visualSpec,
     resolvedWardrobe.visualSpec.cacheKey,
     calibrationVersion,
   ]);
@@ -1334,44 +1397,37 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
         !compactPreview && microPulseClass ? microPulseClass : ''
       }`}
     >
-      {loadFailed ? (
-        <div className="h-[85%] aspect-[1/2] rounded-2xl bg-gradient-to-b from-[#261638] to-[#110a1a] border border-white/15 flex flex-col items-center justify-center p-3 text-center">
-          <span className="text-sm font-bold text-white">{displayName}</span>
-          <span className="text-[11px] text-slate-300 mt-1">{member.moniker}</span>
-        </div>
-      ) : (
-        <div
-          className={`relative flex items-end justify-center overflow-visible origin-bottom ${
-            compactPreview ? 'w-full h-full' : 'h-full w-fit shrink-0'
-          } ${!compactPreview && bodyReactionClass ? bodyReactionClass : ''}`}
-        >
-          {/* Active Speaker Nameplate Anchored Above Character's Head */}
-          {isFocusSpeaker && !compactPreview && (
-            <div
-              style={{
-                left: `${headAnchor.leftPct}%`,
-                top: `max(6px, calc(${headAnchor.topPct}% - 20px))`,
-              }}
-              className="absolute -translate-x-1/2 z-30 px-2.5 py-0.5 rounded-md bg-black/85 backdrop-blur-sm border border-[#ec4899]/70 flex items-center gap-1.5 shadow-lg pointer-events-none"
-            >
-              <span className="text-[10px] sm:text-[11px] font-bold text-white tracking-wide whitespace-nowrap">
-                {displayName}
-              </span>
-            </div>
-          )}
+      <div
+        className={`relative flex items-end justify-center overflow-visible origin-bottom ${
+          compactPreview ? 'w-full h-full' : 'h-full w-fit shrink-0'
+        } ${!compactPreview && bodyReactionClass ? bodyReactionClass : ''}`}
+      >
+        {/* Active Speaker Nameplate Anchored Above Character's Head */}
+        {isFocusSpeaker && !compactPreview && (
+          <div
+            style={{
+              left: `${headAnchor.leftPct}%`,
+              top: `max(6px, calc(${headAnchor.topPct}% - 20px))`,
+            }}
+            className="absolute -translate-x-1/2 z-30 px-2.5 py-0.5 rounded-md bg-black/85 backdrop-blur-sm border border-[#ec4899]/70 flex items-center gap-1.5 shadow-lg pointer-events-none"
+          >
+            <span className="text-[10px] sm:text-[11px] font-bold text-white tracking-wide whitespace-nowrap">
+              {displayName}
+            </span>
+          </div>
+        )}
 
-          <canvas
-            ref={canvasRef}
-            draggable={false}
-            onContextMenu={(e) => e.preventDefault()}
-            className={`${
-              compactPreview
-                ? 'w-full h-full max-w-full max-h-full object-contain object-bottom'
-                : 'h-full w-auto max-w-none shrink-0'
-            } block pointer-events-none drop-shadow-[0_0_8px_rgba(0,0,0,0.34)]`}
-          />
-        </div>
-      )}
+        <canvas
+          ref={canvasRef}
+          draggable={false}
+          onContextMenu={(e) => e.preventDefault()}
+          className={`${
+            compactPreview
+              ? 'w-full h-full max-w-full max-h-full object-contain object-bottom'
+              : 'h-full w-auto max-w-none shrink-0'
+          } block pointer-events-none drop-shadow-[0_0_8px_rgba(0,0,0,0.34)]`}
+        />
+      </div>
     </div>
   );
 };

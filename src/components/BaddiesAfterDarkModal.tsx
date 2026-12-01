@@ -30,6 +30,7 @@ import {
   getTodayScheduleSlot,
   getUpcomingAfterDarkPrograms,
 } from '../services/baddiesAfterDarkStore';
+import { soundEngine } from '../services/soundEngine';
 
 type ChannelNavSection = 'featured' | 'schedule' | 'shows' | 'library';
 type LibraryFilter = 'available' | 'unwatched' | 'in_progress' | 'watched' | 'upcoming';
@@ -74,6 +75,7 @@ export const BaddiesAfterDarkModal: React.FC<BaddiesAfterDarkModalProps> = ({
   // Brief opening channel logo ident animation when entering Baddies After Dark
   useEffect(() => {
     if (!isOpen) return undefined;
+    soundEngine.playTvPower('on', 0.8);
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -256,7 +258,10 @@ export const BaddiesAfterDarkModal: React.FC<BaddiesAfterDarkModalProps> = ({
             <button
               type="button"
               disabled={isLocked}
-              onClick={() => onWatchProgram(program, isInProgress ? savedBeat : 0)}
+              onClick={() => {
+                soundEngine.playTvChannelChange(0.85);
+                onWatchProgram(program, isInProgress ? savedBeat : 0);
+              }}
               className={`min-h-[38px] px-3.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                 isLocked
                   ? 'bg-white/5 text-slate-500 cursor-not-allowed'
@@ -351,7 +356,12 @@ export const BaddiesAfterDarkModal: React.FC<BaddiesAfterDarkModalProps> = ({
             <button
               key={item.id}
               type="button"
-              onClick={() => setNavSection(item.id)}
+              onClick={() => {
+                if (navSection !== item.id) {
+                  soundEngine.playTvChannelChange(0.82);
+                }
+                setNavSection(item.id);
+              }}
               className={`min-h-[40px] text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 navSection === item.id
                   ? 'text-white border-[#ec4899]'
@@ -378,7 +388,10 @@ export const BaddiesAfterDarkModal: React.FC<BaddiesAfterDarkModalProps> = ({
           )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              soundEngine.playTvPower('off', 0.8);
+              onClose();
+            }}
             className="min-h-[38px] px-3.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
             <X className="w-4 h-4" />
@@ -749,7 +762,12 @@ export const BaddiesAfterDarkModal: React.FC<BaddiesAfterDarkModalProps> = ({
                   <button
                     key={slot.dayKey}
                     type="button"
-                    onClick={() => setSelectedScheduleDay(slot.dayKey)}
+                    onClick={() => {
+                      if (selectedScheduleDay !== slot.dayKey) {
+                        soundEngine.playTvChannelChange(0.8);
+                      }
+                      setSelectedScheduleDay(slot.dayKey);
+                    }}
                     className={`min-h-[40px] px-4 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
                       selectedScheduleDay === slot.dayKey
                         ? 'bg-[#ec4899] text-white'
@@ -809,7 +827,12 @@ export const BaddiesAfterDarkModal: React.FC<BaddiesAfterDarkModalProps> = ({
               <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
                 <button
                   type="button"
-                  onClick={() => setSelectedCategory('all')}
+                  onClick={() => {
+                    if (selectedCategory !== 'all') {
+                      soundEngine.playTvChannelChange(0.8);
+                    }
+                    setSelectedCategory('all');
+                  }}
                   className={`min-h-[38px] px-3.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
                     selectedCategory === 'all'
                       ? 'bg-[#ec4899] text-white'
@@ -827,7 +850,12 @@ export const BaddiesAfterDarkModal: React.FC<BaddiesAfterDarkModalProps> = ({
                     <button
                       key={catId}
                       type="button"
-                      onClick={() => setSelectedCategory(catId)}
+                      onClick={() => {
+                        if (selectedCategory !== catId) {
+                          soundEngine.playTvChannelChange(0.8);
+                        }
+                        setSelectedCategory(catId);
+                      }}
                       className={`min-h-[38px] px-3.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
                         selectedCategory === catId
                           ? 'bg-[#ec4899] text-white'

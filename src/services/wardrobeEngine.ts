@@ -162,10 +162,26 @@ export function isPurchasedLuxuryOutfitId(outfitId?: string | null): boolean {
 }
 
 function lookupCharacterMeta(characterId: CharacterId) {
+  const lower = String(characterId || '').toLowerCase();
+  const normalized =
+    lower === 'nylah'
+      ? 'amara'
+      : lower === 'shea' || lower === 'tyshea'
+        ? 'monique'
+        : lower === 'roxanne'
+          ? 'roxie'
+          : lower === 'india'
+            ? 'tiana'
+            : lower === 'sienna'
+              ? 'diamond'
+              : lower;
   return (
     CAST_ROSTER[characterId] ||
+    CAST_ROSTER[normalized] ||
     POETS_ROSTER[characterId] ||
-    COMEDIANS_ROSTER[characterId]
+    POETS_ROSTER[normalized] ||
+    COMEDIANS_ROSTER[characterId] ||
+    COMEDIANS_ROSTER[normalized]
   );
 }
 

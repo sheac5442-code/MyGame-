@@ -49,7 +49,7 @@ import {
 } from '../services/mansionTeaEngine';
 import { soundEngine } from '../services/soundEngine';
 import { CharacterId, CharacterRelationshipState, EmotionState, EpisodeData } from '../types/game';
-import { computeNextHumanCharDelayMs } from './AnimatedDialogueText';
+import { computeNextHumanCharDelayMs, CurseStyledText } from './AnimatedDialogueText';
 import { CastPortraitImg } from './CastPortraitImg';
 
 interface MansionTeaPhoneOverlayProps {
@@ -1447,6 +1447,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                 alt={resolveName(activeBanner.avatarCharacterId)}
                 seasonNumber={activeSeason}
                 equippedOutfitId={relationships[activeBanner.avatarCharacterId]?.activeOutfitId}
+                headshot
                 className="w-full h-full object-cover object-top"
               />
               <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 border border-[#120b1f] flex items-center justify-center">
@@ -1602,6 +1603,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                                 alt={post.authorName}
                                 seasonNumber={activeSeason}
                                 equippedOutfitId={relationships[post.authorId]?.activeOutfitId}
+                                headshot
                                 className="w-full h-full object-cover object-top"
                               />
                             </div>
@@ -1631,7 +1633,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                         </div>
 
                         <p className="text-xs text-slate-100 leading-relaxed font-medium">
-                          {post.text}
+                          <CurseStyledText text={post.text} />
                         </p>
 
                         {post.snapshotUrl && (
@@ -1747,7 +1749,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                                   <span className="font-extrabold text-[#f472b6] mr-1.5">
                                     {c.authorName}
                                   </span>
-                                  <span>{c.text}</span>
+                                  <span><CurseStyledText text={c.text} /></span>
                                 </div>
                               ))}
                             </div>
@@ -1781,6 +1783,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                             alt={thread.title}
                             seasonNumber={activeSeason}
                             equippedOutfitId={relationships[avatarId]?.activeOutfitId}
+                            headshot
                             className="w-full h-full object-cover object-top"
                           />
                           {thread.isGroup && (
@@ -1842,6 +1845,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                               alt={msg.senderName}
                               seasonNumber={activeSeason}
                               equippedOutfitId={relationships[msg.senderId]?.activeOutfitId}
+                              headshot
                               className="w-full h-full object-cover object-top"
                             />
                           </div>
@@ -1858,7 +1862,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                               {msg.senderName}
                             </div>
                           )}
-                          <p>{msg.text}</p>
+                          <p><CurseStyledText text={msg.text} /></p>
                         </div>
                       </div>
                     ))}
@@ -1911,7 +1915,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                               </span>
                             </div>
                             <p className="text-[11px] text-white/95 leading-snug mt-0.5">
-                              “{choice.text}”
+                              “<CurseStyledText text={choice.text} />”
                             </p>
                           </button>
                         ))}
@@ -2042,6 +2046,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                                     alt={vm.callerName}
                                     seasonNumber={activeSeason}
                                     equippedOutfitId={relationships[vm.callerId]?.activeOutfitId}
+                                    headshot
                                     className="w-full h-full object-cover object-top"
                                   />
                                   {vm.unread && (
@@ -2089,7 +2094,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                                   </span>
                                 </div>
                                 <p className="text-[11.5px] text-slate-100 leading-relaxed bg-[#120a1f] border border-white/10 rounded-xl p-2.5 italic">
-                                  “{vm.transcript}”
+                                  “<CurseStyledText text={vm.transcript} />”
                                 </p>
                                 {vm.missedPerkSummary && (
                                   <div className="text-[10px] font-bold text-rose-200 bg-rose-500/15 border border-rose-400/35 rounded-lg px-2.5 py-1.5">
@@ -2234,6 +2239,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                                   alt={call.topic}
                                   seasonNumber={activeSeason}
                                   equippedOutfitId={relationships[mainId]?.activeOutfitId}
+                                  headshot
                                   className="w-full h-full object-cover object-top"
                                 />
                               </div>
@@ -2421,6 +2427,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                         alt={p.name}
                         seasonNumber={activeSeason}
                         equippedOutfitId={relationships[p.characterId]?.activeOutfitId}
+                        headshot
                         className="w-full h-full object-cover object-top"
                       />
                     </div>
@@ -2436,6 +2443,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                       equippedOutfitId={
                         relationships[activeCall.topCharacterId || 'carmen']?.activeOutfitId
                       }
+                      headshot
                       className="w-full h-full object-cover object-top"
                     />
                   </div>
@@ -2448,6 +2456,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                       equippedOutfitId={
                         relationships[activeCall.bottomCharacterId || 'jayda']?.activeOutfitId
                       }
+                      headshot
                       className="w-full h-full object-cover object-top"
                     />
                   </div>
@@ -2463,6 +2472,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                       equippedOutfitId={
                         relationships[activeCall.callerId || 'carmen']?.activeOutfitId
                       }
+                      headshot
                       className="w-full h-full object-cover object-top"
                     />
                   </div>
@@ -2568,6 +2578,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                     equippedOutfitId={
                       relationships[activeCall.callerId || 'carmen']?.activeOutfitId
                     }
+                    headshot
                     className="w-full h-full object-cover object-top"
                   />
                 </div>
@@ -2582,7 +2593,9 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                 <div className="text-[10px] font-black uppercase tracking-wider text-[#f472b6] mb-1">
                   {activeCall.callerName}
                 </div>
-                <p>“{activePlayerCallText.slice(0, playerCallTypedChars)}”</p>
+                <p>
+                  “<CurseStyledText text={activePlayerCallText} visibleChars={playerCallTypedChars} />”
+                </p>
               </div>
 
               {impactToast && (
@@ -2614,7 +2627,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                         </span>
                       </div>
                       <p className="text-xs text-white/95 mt-0.5 leading-snug">
-                        “{choice.playerLine}”
+                        “<CurseStyledText text={choice.playerLine} />”
                       </p>
                     </button>
                   ))}
@@ -2680,13 +2693,14 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                     ? true
                     : currentDualExchange?.speaker === slot;
 
-                  const spokenText = selectedDualInterrupt
+                  const fullSpokenText = selectedDualInterrupt
                     ? slot === 'top'
                       ? selectedDualInterrupt.topReaction
                       : selectedDualInterrupt.bottomReaction
                     : isActiveSpeaker && currentDualExchange
-                      ? currentDualExchange.text.slice(0, dualTypedChars)
+                      ? currentDualExchange.text
                       : null;
+                  const spokenVisibleChars = selectedDualInterrupt ? undefined : dualTypedChars;
 
                   return (
                     <div
@@ -2736,12 +2750,12 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                       </div>
 
                       {/* Active Subtitle Caption Inside Frame (Tap once to finish typing, tap again to advance) */}
-                      {spokenText && (
+                      {fullSpokenText && (
                         <div
                           onClick={handleTapDualCallDialogue}
                           className="relative z-10 w-full m-2 px-3 py-2 rounded-xl bg-black/80 backdrop-blur-md border border-white/15 text-xs text-white leading-snug cursor-pointer"
                         >
-                          “{spokenText}”
+                          “<CurseStyledText text={fullSpokenText} visibleChars={spokenVisibleChars} />”
                         </div>
                       )}
                     </div>
@@ -2761,7 +2775,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                   <div className="space-y-2">
                     <div className="rounded-xl bg-[#ec4899]/20 border border-[#ec4899]/50 px-3 py-1.5 text-[11px] text-white">
                       <span className="font-black text-[#f472b6] mr-1">You Jumped In:</span>“
-                      {selectedDualInterrupt.playerLine}”
+                      <CurseStyledText text={selectedDualInterrupt.playerLine} />”
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       {!activeCall.teaExposed && (
@@ -2818,7 +2832,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                           </span>
                         </div>
                         <p className="text-[11px] text-white/95 mt-0.5 leading-snug">
-                          “{ch.playerLine}”
+                          “<CurseStyledText text={ch.playerLine} />”
                         </p>
                       </button>
                     ))}
@@ -2963,11 +2977,12 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                           EMOTION_EXPRESSION_META[activeEmotion] ||
                           EMOTION_EXPRESSION_META.confident;
 
-                        const captionText = reactionForP
+                        const fullCaptionText = reactionForP
                           ? reactionForP.text
                           : isActiveSpeaker && currentGroupExchange
-                            ? currentGroupExchange.text.slice(0, groupTypedChars)
+                            ? currentGroupExchange.text
                             : null;
+                        const captionVisibleChars = reactionForP ? undefined : groupTypedChars;
 
                         const spanClass = isThreeWay && idx === 2 ? 'col-span-2' : '';
 
@@ -3018,7 +3033,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                             </div>
 
                             {/* Room Label */}
-                            {!captionText && (
+                            {!fullCaptionText && (
                               <div className="relative z-10 w-full px-2 pb-1.5 flex items-center justify-between">
                                 <span className="px-1.5 py-0.5 rounded bg-black/65 text-[9px] font-bold text-slate-300 truncate">
                                   {p.roomLabel}
@@ -3027,7 +3042,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                             )}
 
                             {/* Active Speaker Real-Time Caption Inside Camera Frame (Tap once to finish typing, tap again to advance) */}
-                            {captionText && (
+                            {fullCaptionText && (
                               <div
                                 onClick={handleTapGroupCallDialogue}
                                 className="relative z-10 w-full m-1.5 px-2.5 py-1.5 rounded-xl bg-black/82 backdrop-blur-md border border-amber-400/50 text-[11px] text-white leading-snug shadow-lg cursor-pointer"
@@ -3037,7 +3052,9 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                                     {p.roomLabel}
                                   </span>
                                 </div>
-                                <p>“{captionText}”</p>
+                                <p>
+                                  “<CurseStyledText text={fullCaptionText} visibleChars={captionVisibleChars} />”
+                                </p>
                               </div>
                             )}
                           </div>
@@ -3057,7 +3074,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                         <div className="space-y-2">
                           <div className="rounded-xl bg-[#ec4899]/20 border border-[#ec4899]/50 px-3 py-1.5 text-[11px] text-white">
                             <span className="font-black text-amber-300 mr-1">You Said:</span>“
-                            {selectedGroupChoice.playerLine}”
+                            <CurseStyledText text={selectedGroupChoice.playerLine} />”
                           </div>
                           <button
                             type="button"
@@ -3115,7 +3132,7 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                                 </span>
                               </div>
                               <p className="text-[11px] text-white/95 mt-0.5 leading-snug">
-                                “{choice.playerLine}”
+                                “<CurseStyledText text={choice.playerLine} />”
                               </p>
                             </button>
                           ))}

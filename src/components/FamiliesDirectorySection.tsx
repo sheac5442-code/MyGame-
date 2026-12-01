@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Camera,
   Heart,
@@ -17,6 +17,7 @@ import {
   FamilyHousehold,
   FamilyMemberSlot,
 } from '../data/familiesDirectoryData';
+import { normalizeLocalImagePath } from '../services/localAssetLoader';
 import { CharacterId, CharacterRelationshipState } from '../types/game';
 
 interface FamiliesDirectorySectionProps {
@@ -42,6 +43,119 @@ const MODAL_ROLE_BADGE_STYLES: Record<string, string> = {
   Daughter: 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200',
   Son: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200',
   Aunt: 'bg-purple-500/20 border-purple-400/50 text-purple-200',
+};
+
+function resolveSwapFallbackUrl(swapFileName?: string): string | null {
+  if (!swapFileName) return null;
+  const cleaned = swapFileName.trim().replace(/^public\//i, '/');
+  if (!cleaned.startsWith('/images/characters/')) return null;
+  // Only return known canonical existing fallback files (char_2d_* / char_3d_* / fam_3d_*)
+  if (
+    cleaned.includes('char_2d_') ||
+    cleaned.includes('char_3d_') ||
+    cleaned.includes('fam_3d_')
+  ) {
+    return `${cleaned}?v=fam2`;
+  }
+  return null;
+}
+
+interface FamilyPortraitImgProps {
+  src: string;
+  alt: string;
+  swapFileName?: string;
+  className: string;
+}
+
+const FamilyPortraitImg: React.FC<FamilyPortraitImgProps> = ({
+  src,
+  alt,
+  swapFileName,
+  className,
+}) => {
+  const primarySrc = normalizeLocalImagePath(src);
+  const swapFallback = resolveSwapFallbackUrl(swapFileName);
+  const [resolvedSrc, setResolvedSrc] = useState<string>(primarySrc);
+  const [retryStep, setRetryStep] = useState<0 | 1 | 2>(0);
+  const mountedRef = React.useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setResolvedSrc(primarySrc);
+    setRetryStep(0);
+  }, [primarySrc]);
+
+  useEffect(() => {
+    return () => {
+      if (resolvedSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(resolvedSrc);
+      }
+    };
+  }, [resolvedSrc]);
+
+  const handleError = () => {
+    if (retryStep === 0) {
+      setRetryStep(1);
+      const cleanPath = primarySrc.split('?')[0];
+      const reloadUrl = `${cleanPath}?v=fam_reload_${Date.now()}`;
+      if (typeof fetch !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
+        fetch(reloadUrl, { cache: 'reload' })
+          .then((res) => (res.ok ? res.blob() : Promise.reject(new Error('HTTP error'))))
+          .then((blob) => {
+            if (!mountedRef.current) return;
+            const isValidImageBlob =
+              blob && blob.size > 0 && !blob.type.toLowerCase().startsWith('text/');
+            if (isValidImageBlob) {
+              setResolvedSrc(URL.createObjectURL(blob));
+            } else if (swapFallback) {
+              setRetryStep(2);
+              setResolvedSrc(swapFallback);
+            }
+          })
+          .catch(() => {
+            if (!mountedRef.current) return;
+            if (swapFallback) {
+              setRetryStep(2);
+              setResolvedSrc(swapFallback);
+            } else {
+              setResolvedSrc(reloadUrl);
+            }
+          });
+      } else if (swapFallback) {
+        setRetryStep(2);
+        setResolvedSrc(swapFallback);
+      } else {
+        setResolvedSrc(reloadUrl);
+      }
+      return;
+    }
+
+    if (retryStep === 1 && swapFallback && resolvedSrc !== swapFallback) {
+      setRetryStep(2);
+      setResolvedSrc(swapFallback);
+    }
+  };
+
+  const isExternalHttp =
+    resolvedSrc.startsWith('http://') || resolvedSrc.startsWith('https://');
+
+  return (
+    <img
+      src={resolvedSrc}
+      alt=""
+      aria-label={alt}
+      draggable={false}
+      referrerPolicy={isExternalHttp ? 'no-referrer' : undefined}
+      onError={handleError}
+      className={`${className} text-transparent select-none`}
+    />
+  );
 };
 
 export const FamiliesDirectorySection: React.FC<FamiliesDirectorySectionProps> = ({
@@ -205,35 +319,35 @@ export const FamiliesDirectorySection: React.FC<FamiliesDirectorySectionProps> =
               {/* Household Body: Uniform Group Strip + Clean Uniform Lineup Member Portraits */}
               <div className="p-4 sm:p-5 flex flex-col lg:flex-row gap-5 items-stretch">
                 {/* Unified Semi-Realistic 3D Family Group Lineup */}
-                <div className="w-full lg:w-52 shrink-0 flex flex-col gap-2">
+                <div className="w-full lg:w-56 shrink-0 flex flex-col gap-2">
                   <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
                     3D Family Lineup
                   </div>
                   <button
                     type="button"
                     onClick={() => setEnlargedHousehold(household)}
-                    className="group relative rounded-xl overflow-hidden border border-white/20 hover:border-[#ec4899] bg-gradient-to-b from-[#d9dde6] via-[#e2e5ec] to-[#cfd4df] h-64 lg:h-full min-h-[228px] p-2 flex flex-col justify-between transition-all"
+                    className="group relative rounded-xl overflow-hidden border border-white/20 hover:border-[#ec4899] bg-gradient-to-b from-[#d9dde6] via-[#e2e5ec] to-[#cfd4df] w-full max-w-[280px] lg:max-w-none p-2 flex flex-col justify-between gap-2 transition-all"
                     title="Click to view full 3D family lineup"
                   >
-                    <div className="flex-1 w-full grid grid-cols-2 gap-1.5 items-end overflow-hidden rounded-lg">
+                    <div className="w-full grid grid-cols-2 gap-1.5 items-stretch rounded-lg">
                       {household.members
                         .filter((m) => Boolean(m.portraitUrl))
                         .slice(0, 4)
                         .map((m) => (
                           <div
                             key={m.slotId}
-                            className="relative w-full h-full min-h-[88px] rounded-md overflow-hidden bg-[#d8dce5] border border-white/60"
+                            className="relative w-full aspect-[3/4] rounded-md overflow-hidden bg-[#d8dce5] border border-white/60 flex items-center justify-center pt-1.5 px-1 pb-0.5"
                           >
-                            <img
+                            <FamilyPortraitImg
                               src={m.portraitUrl!}
                               alt={m.name}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                              swapFileName={m.swapFileName}
+                              className="w-full h-full object-contain object-center group-hover:scale-[1.03] transition-transform duration-300"
                             />
                           </div>
                         ))}
                     </div>
-                    <span className="mt-1.5 self-end px-2 py-0.5 rounded-lg bg-black/80 border border-white/15 text-[10px] font-bold text-white">
+                    <span className="self-end px-2 py-0.5 rounded-lg bg-black/80 border border-white/15 text-[10px] font-bold text-white">
                       View 3D Lineup
                     </span>
                   </button>
@@ -261,12 +375,12 @@ export const FamiliesDirectorySection: React.FC<FamiliesDirectorySectionProps> =
                         >
                           {/* Clean Neutral Studio Portrait Area */}
                           {member.portraitUrl ? (
-                            <div className="relative w-full aspect-[3/4] bg-[#efefef] overflow-hidden border-b border-slate-200">
-                              <img
+                            <div className="relative w-full aspect-[3/4] bg-[#d8dce5] overflow-hidden border-b border-slate-200">
+                              <FamilyPortraitImg
                                 src={member.portraitUrl}
                                 alt={member.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                                swapFileName={member.swapFileName}
+                                className="w-full h-full object-cover object-top origin-top group-hover:scale-105 transition-transform duration-300"
                               />
                             </div>
                           ) : (
@@ -376,11 +490,11 @@ export const FamiliesDirectorySection: React.FC<FamiliesDirectorySectionProps> =
                       <div className="w-full sm:w-48 shrink-0 space-y-2">
                         {member.portraitUrl ? (
                           <div className="rounded-2xl overflow-hidden border-2 border-[#ec4899] bg-[#efefef] shadow-lg">
-                            <div className="aspect-[3/4] overflow-hidden">
-                              <img
+                            <div className="aspect-[3/4] bg-[#d8dce5] overflow-hidden">
+                              <FamilyPortraitImg
                                 src={member.portraitUrl}
                                 alt={member.name}
-                                referrerPolicy="no-referrer"
+                                swapFileName={member.swapFileName}
                                 className="w-full h-full object-cover object-top"
                               />
                             </div>
@@ -603,12 +717,12 @@ export const FamiliesDirectorySection: React.FC<FamiliesDirectorySectionProps> =
                     key={m.slotId}
                     className="rounded-xl overflow-hidden bg-white border border-slate-300 shadow flex flex-col"
                   >
-                    <div className="aspect-[3/4] bg-[#d8dce5] overflow-hidden">
-                      <img
+                    <div className="aspect-[3/4] bg-[#d8dce5] pt-2 px-1.5 pb-1 overflow-hidden flex items-center justify-center">
+                      <FamilyPortraitImg
                         src={m.portraitUrl!}
                         alt={m.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover object-top"
+                        swapFileName={m.swapFileName}
+                        className="w-full h-full object-contain object-center"
                       />
                     </div>
                     <div className="px-2 py-2 text-center bg-white">

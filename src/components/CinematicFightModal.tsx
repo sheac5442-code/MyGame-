@@ -294,10 +294,6 @@ export const CinematicFightModal: React.FC<CinematicFightModalProps> = ({
       }
 
       scheduleFightTimer(() => {
-        audioEngine.playSfx('security_whistle', 0.9, isSlowMotion);
-        audioEngine.playSfx('door_slam', 0.8, isSlowMotion);
-        audioEngine.playCashChime();
-        audioEngine.playDramaStinger();
         setPhase('aftermath_confessional');
         speakConfessionalQuote(fightWinner.winnerNum);
       }, isSlowMotion ? 3500 : 2000);

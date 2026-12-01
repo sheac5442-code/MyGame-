@@ -50,6 +50,20 @@ const EXACT_CURSE_WORDS = new Set<string>([
   'btch',
   'biatch',
   'beyotch',
+  'motherfucka',
+  'motherfuckas',
+  'fuckboy',
+  'fuckboys',
+  'fuckery',
+  'cunt',
+  'cunts',
+  'twat',
+  'twats',
+  'prick',
+  'pricks',
+  'douche',
+  'douchebag',
+  'douchebags',
   'shit',
   'shits',
   'shitty',
@@ -92,7 +106,6 @@ const EXACT_CURSE_WORDS = new Set<string>([
   'goddamned',
   'goddamnit',
   'hell',
-  'hella',
   'crap',
   'crappy',
   'piss',
@@ -123,13 +136,7 @@ const EXACT_CURSE_WORDS = new Set<string>([
   'wtf',
   'stfu',
   'lmfao',
-  'lmao',
-  'af',
   'bs',
-  'effing',
-  'effin',
-  'freakin',
-  'freaking',
 ]);
 
 // Matches common censored profanity tokens (e.g., f**k, f***, f*ck, b*tch, b****, s**t, sh*t, a$$, d*mn, h*ll, f@#k)
@@ -891,6 +898,63 @@ export const AnimatedDialogueText: React.FC<AnimatedDialogueTextProps> = ({
         );
       })}
       {quoteWrap && isComplete && <span className="b2b-quote-mark">”</span>}
+    </span>
+  );
+};
+
+/**
+ * Lightweight inline renderer for texts, messages, phone calls, voicemails, posts, and subtitles.
+ * Preserves the exact inherited color, font, size, weight, and spacing of all normal words while
+ * styling ONLY actual adult curse words in dark blue with a thin black outline — compatible with
+ * character-by-character typewriter reveals via optional `visibleChars`.
+ */
+interface CurseStyledTextProps {
+  text: string;
+  visibleChars?: number;
+  className?: string;
+}
+
+export const CurseStyledText: React.FC<CurseStyledTextProps> = ({
+  text,
+  visibleChars,
+  className,
+}) => {
+  const parts = useMemo(() => {
+    if (!text) return [];
+    const split = text.split(/(\s+)/);
+    const out: Array<{ text: string; isCurse: boolean; startIdx: number }> = [];
+    let cursor = 0;
+    for (const part of split) {
+      if (!part) continue;
+      const isSpace = /^\s+$/.test(part);
+      out.push({
+        text: part,
+        isCurse: !isSpace && isCurseWordToken(part),
+        startIdx: cursor,
+      });
+      cursor += part.length;
+    }
+    return out;
+  }, [text]);
+
+  if (!text) return null;
+  const maxChars =
+    typeof visibleChars === 'number' ? Math.max(0, Math.min(text.length, visibleChars)) : text.length;
+
+  return (
+    <span className={className}>
+      {parts.map((part, idx) => {
+        if (part.startIdx >= maxChars) return null;
+        const slice = part.text.slice(0, Math.min(part.text.length, maxChars - part.startIdx));
+        if (!part.isCurse) {
+          return <React.Fragment key={`ct_${idx}`}>{slice}</React.Fragment>;
+        }
+        return (
+          <span key={`ct_${idx}`} className="b2b-word-curse">
+            {slice}
+          </span>
+        );
+      })}
     </span>
   );
 };

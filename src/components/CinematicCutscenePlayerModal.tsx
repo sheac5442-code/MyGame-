@@ -30,10 +30,11 @@ import { audioEngine, formatDialogueForSubtitle, MouthViseme } from '../services
 import { getRiggedCharacterAsset } from '../services/characterRigEngine';
 import { cutsceneMusicEngine } from '../services/cutsceneMusicEngine';
 import { DEFAULT_BACKGROUND_IMAGE, handleLocalImageError } from '../services/localAssetLoader';
+import { soundEngine } from '../services/soundEngine';
 import { CharacterId } from '../types/game';
 import { UNIFIED_POST_SPEECH_PAUSE_MS, useActiveAudioRefs } from '../utils/dialoguePlaybackGate';
 import { AnimatedCastCharacter } from './AnimatedCastCharacter';
-import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
+import { AnimatedDialogueText, CurseStyledText, useHumanTypewriter } from './AnimatedDialogueText';
 import { CinematicCutscene3DStage } from './CinematicCutscene3DStage';
 
 interface CinematicCutscenePlayerModalProps {
@@ -54,16 +55,16 @@ interface CinematicCutscenePlayerModalProps {
 }
 
 const MOTION_CLASS_MAP: Record<CutsceneActorMotion, string> = {
-  walk_in_left: 'translate-x-0 opacity-100',
-  walk_in_right: 'translate-x-0 opacity-100',
-  step_forward: 'scale-[1.02] opacity-100',
-  skate_in: 'translate-x-0 opacity-100',
-  elevator_step: 'scale-100 opacity-100',
-  seated_table: 'opacity-100',
-  turn_suspicious: 'opacity-100',
+  walk_in_left: 'tv-actor-walk-left opacity-100',
+  walk_in_right: 'tv-actor-walk-right opacity-100',
+  step_forward: 'tv-actor-step-forward opacity-100',
+  skate_in: 'tv-actor-skate-in opacity-100',
+  elevator_step: 'tv-actor-elevator-step opacity-100',
+  seated_table: 'tv-actor-seated opacity-100',
+  turn_suspicious: 'tv-actor-turn-suspicious opacity-100',
   walk_away: 'translate-x-10 scale-90 opacity-65',
-  stand_rooftop: 'opacity-100',
-  closeup_focus: 'scale-[1.04] opacity-100',
+  stand_rooftop: 'tv-actor-rooftop-sway opacity-100',
+  closeup_focus: 'tv-actor-closeup opacity-100',
   idle: 'opacity-100',
 };
 
@@ -424,11 +425,21 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
       cutsceneMusicEngine.startMood(beat.musicMood);
     }, 0);
 
-    // Trigger scene foley SFX if configured
+    // Trigger approved environmental scene foley if configured
     if (beat.sfxCue) {
       scheduleLocalTimer(() => {
         cutsceneMusicEngine.playSfx(beat.sfxCue!);
       }, activeBeatIndex === 0 ? 180 : 120);
+    }
+
+    // Synchronize realistic surface-matched footsteps strictly when actors visibly walk into frame
+    const hasWalkingActor = (beat.actors || []).some(
+      (actor) => actor.motion === 'walk_in_left' || actor.motion === 'walk_in_right'
+    );
+    if (hasWalkingActor) {
+      scheduleLocalTimer(() => {
+        soundEngine.playFootstepsForVenue(beat.environmentId, 0.82);
+      }, 140);
     }
 
     const pauseBefore = activeBeatIndex === 0 ? 0 : (beat.pauseBeforeMs ?? 180);
@@ -866,7 +877,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                 {currentBeat.emailOverlay.subject}
               </p>
               <p className="text-xs sm:text-sm text-slate-100 leading-relaxed">
-                {currentBeat.emailOverlay.body}
+                <CurseStyledText text={currentBeat.emailOverlay.body} />
               </p>
               {currentBeat.emailOverlay.companyName && (
                 <div className="pt-2 mt-1 border-t border-white/10 flex items-center justify-between gap-2">
@@ -968,7 +979,9 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                     className="rounded-lg bg-white/5 border border-white/10 px-3 py-1.5 text-xs"
                   >
                     <span className="font-mono font-bold text-amber-300 mr-2">{c.user}</span>
-                    <span className="text-slate-100">&ldquo;{c.text}&rdquo;</span>
+                    <span className="text-slate-100">
+                      &ldquo;<CurseStyledText text={c.text} />&rdquo;
+                    </span>
                   </div>
                 ))}
               </div>
@@ -1026,6 +1039,18 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
               const matchingActor = currentBeat.actors.find((a) => a.speakerKey === splitKey);
               const isFocus = currentBeat.speakerKey === splitKey;
               const isLeft = panelIdx === 0;
+              const isAudioSpeaking = mouthState.speakerId === splitMeta.rigCharacterId;
+              const splitSpeakerSlot: 'left' | 'right' | null =
+                currentBeat.speakerKey === currentBeat.splitScreenActors?.[0]
+                  ? 'left'
+                  : currentBeat.speakerKey === currentBeat.splitScreenActors?.[1]
+                    ? 'right'
+                    : null;
+              const activeSpeakerEmotion =
+                currentBeat.actors.find((a) => a.speakerKey === currentBeat.speakerKey)?.emotion ||
+                'angry';
+              const isActivelyTalking =
+                isFocus && !isPaused && (isAudioSpeaking || !isCutsceneTypeComplete);
               return (
                 <div
                   key={`${splitKey}_${panelIdx}`}
@@ -1056,13 +1081,17 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                         portraitUrlOverride={splitMeta.spriteUrl}
                         displayNameOverride={splitMeta.displayName}
                         stageSlot={isLeft ? 'left' : 'right'}
-                        activeSpeakerSlot={isFocus ? (isLeft ? 'left' : 'right') : null}
+                        activeSpeakerSlot={splitSpeakerSlot}
                         isFocusSpeaker={isFocus}
-                        isActivelySpeakingAudio={false}
-                        mouthLevel={0}
-                        mouthViseme="rest"
+                        isActivelySpeakingAudio={isActivelyTalking}
+                        mouthLevel={isActivelyTalking ? (isAudioSpeaking ? mouthState.level : 0.56) : 0}
+                        mouthViseme={isActivelyTalking ? (isAudioSpeaking ? mouthState.viseme : 'mid') : 'rest'}
                         emotion={matchingActor?.emotion || (isFocus ? 'angry' : 'suspicious')}
+                        speakerEmotion={activeSpeakerEmotion}
+                        isDirectListener={!isFocus}
                         gesture={matchingActor?.gesture || (isFocus ? 'clapping_back' : 'leaning_in')}
+                        dialogueText={isFocus ? cutsceneDialogueText : undefined}
+                        isFightScene={currentBeat.lightingGrade === 'crimson_clash'}
                         venueAccentHex={splitMeta.accentHex}
                         isSceneActive={!isPaused}
                         onReplayVoice={handleReplayCurrentBeat}
@@ -1089,63 +1118,82 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
             style={{ bottom: `${resolvedStageBottomPx}px` }}
             className="absolute inset-x-0 top-[calc(4.75rem+env(safe-area-inset-top))] z-20 pointer-events-none overflow-visible transition-[bottom] duration-300"
           >
-            {currentBeat.actors.map((actor) => {
-              const meta = resolveCutsceneActorMeta(actor.speakerKey);
-              const isFocus = currentBeat.speakerKey === actor.speakerKey;
-              const isAudioSpeaking = mouthState.speakerId === meta.rigCharacterId;
-
-              return (
-                <div
-                  key={`${actor.speakerKey}_${actor.slotX}`}
-                  style={getActorTransformStyle(actor, currentBeat.actors.length)}
-                  className={`absolute transition-all duration-700 ease-out origin-bottom flex items-end justify-center ${
-                    MOTION_CLASS_MAP[actor.motion]
-                  } ${
-                    currentBeat.actors.length >= 5
-                      ? 'w-[18vw] sm:w-[15vw] md:w-[140px] lg:w-[175px] h-[min(92%,46dvh)] sm:h-[min(94%,52dvh)] max-h-[450px]'
-                      : currentBeat.actors.length >= 2
-                        ? 'w-[38vw] sm:w-[26vw] md:w-[230px] lg:w-[270px] h-[min(94%,52dvh)] sm:h-[min(95%,56dvh)] max-h-[490px]'
-                        : 'w-[54vw] sm:w-[32vw] md:w-[280px] lg:w-[320px] h-[min(94%,52dvh)] sm:h-[min(95%,56dvh)] max-h-[510px]'
-                  }`}
-                >
-                  {/* Realistic Floor Contact Shadow Anchored Directly Beneath Shoes */}
-                  <div
-                    aria-hidden="true"
-                    className="absolute bottom-[0.4%] left-1/2 -translate-x-1/2 w-[58%] h-[16px] rounded-full pointer-events-none"
-                    style={{
-                      background:
-                        'radial-gradient(ellipse at center, rgba(4,3,9,0.74) 0%, rgba(4,3,9,0.34) 52%, transparent 78%)',
-                      filter: 'blur(3px)',
-                    }}
-                  />
-                  <AnimatedCastCharacter
-                    characterId={meta.rigCharacterId}
-                    rigIdOverride={meta.rigCharacterId}
-                    portraitUrlOverride={meta.spriteUrl}
-                    displayNameOverride={meta.displayName}
-                    stageSlot={
-                      currentBeat.actors.length === 1
-                        ? 'solo'
-                        : actor.slotX < -0.15
-                          ? 'left'
-                          : actor.slotX > 0.15
-                            ? 'right'
-                            : 'center'
-                    }
-                    activeSpeakerSlot={isFocus ? 'center' : null}
-                    isFocusSpeaker={isFocus}
-                    isActivelySpeakingAudio={false}
-                    mouthLevel={0}
-                    mouthViseme="rest"
-                    emotion={actor.emotion}
-                    gesture={actor.gesture}
-                    venueAccentHex={meta.accentHex}
-                    isSceneActive={!isPaused}
-                    onReplayVoice={handleReplayCurrentBeat}
-                  />
-                </div>
+            {(() => {
+              const speakingActor = currentBeat.actors.find(
+                (a) => a.speakerKey === currentBeat.speakerKey
               );
-            })}
+              const resolveSlot = (slotX: number, total: number): 'left' | 'center' | 'right' | 'solo' =>
+                total === 1 ? 'solo' : slotX < -0.15 ? 'left' : slotX > 0.15 ? 'right' : 'center';
+              const activeSpeakerSlot = speakingActor
+                ? resolveSlot(speakingActor.slotX, currentBeat.actors.length)
+                : null;
+              const isFightLikeBeat =
+                currentBeat.cameraMove === 'handheld_shake' ||
+                currentBeat.lightingGrade === 'crimson_clash';
+              const isConfessionalBeat = Boolean(currentBeat.confessionalBanner);
+
+              return currentBeat.actors.map((actor) => {
+                const meta = resolveCutsceneActorMeta(actor.speakerKey);
+                const isFocus = currentBeat.speakerKey === actor.speakerKey;
+                const isAudioSpeaking = mouthState.speakerId === meta.rigCharacterId;
+                const isActivelyTalking =
+                  isFocus && !isPaused && (isAudioSpeaking || !isCutsceneTypeComplete);
+                const actorSlot = resolveSlot(actor.slotX, currentBeat.actors.length);
+
+                return (
+                  <div
+                    key={`${actor.speakerKey}_${actor.slotX}_${beatIndex}`}
+                    style={getActorTransformStyle(actor, currentBeat.actors.length)}
+                    className={`absolute transition-all duration-700 ease-out origin-bottom flex items-end justify-center ${
+                      MOTION_CLASS_MAP[actor.motion]
+                    } ${
+                      currentBeat.actors.length >= 5
+                        ? 'w-[18vw] sm:w-[15vw] md:w-[140px] lg:w-[175px] h-[min(92%,46dvh)] sm:h-[min(94%,52dvh)] max-h-[450px]'
+                        : currentBeat.actors.length >= 2
+                          ? 'w-[38vw] sm:w-[26vw] md:w-[230px] lg:w-[270px] h-[min(94%,52dvh)] sm:h-[min(95%,56dvh)] max-h-[490px]'
+                          : 'w-[54vw] sm:w-[32vw] md:w-[280px] lg:w-[320px] h-[min(94%,52dvh)] sm:h-[min(95%,56dvh)] max-h-[510px]'
+                    }`}
+                  >
+                    {/* Realistic Floor Contact Shadow Anchored Directly Beneath Shoes */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute bottom-[0.4%] left-1/2 -translate-x-1/2 w-[58%] h-[16px] rounded-full pointer-events-none"
+                      style={{
+                        background:
+                          'radial-gradient(ellipse at center, rgba(4,3,9,0.74) 0%, rgba(4,3,9,0.34) 52%, transparent 78%)',
+                        filter: 'blur(3px)',
+                      }}
+                    />
+                    <AnimatedCastCharacter
+                      characterId={meta.rigCharacterId}
+                      rigIdOverride={meta.rigCharacterId}
+                      portraitUrlOverride={meta.spriteUrl}
+                      displayNameOverride={meta.displayName}
+                      stageSlot={actorSlot}
+                      activeSpeakerSlot={activeSpeakerSlot}
+                      isFocusSpeaker={isFocus}
+                      isActivelySpeakingAudio={isActivelyTalking}
+                      mouthLevel={
+                        isActivelyTalking ? (isAudioSpeaking ? mouthState.level : 0.56) : 0
+                      }
+                      mouthViseme={
+                        isActivelyTalking ? (isAudioSpeaking ? mouthState.viseme : 'mid') : 'rest'
+                      }
+                      emotion={actor.emotion}
+                      speakerEmotion={speakingActor?.emotion}
+                      isDirectListener={!isFocus && currentBeat.actors.length > 1}
+                      gesture={actor.gesture}
+                      dialogueText={isFocus ? cutsceneDialogueText : undefined}
+                      isConfessional={isConfessionalBeat}
+                      isFightScene={isFightLikeBeat}
+                      venueAccentHex={meta.accentHex}
+                      isSceneActive={!isPaused}
+                      onReplayVoice={handleReplayCurrentBeat}
+                    />
+                  </div>
+                );
+              });
+            })()}
           </div>
         )}
 
@@ -1192,7 +1240,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
             </div>
             <div className="rounded-2xl bg-[#181229] border border-rose-500/40 p-4">
               <p className="text-sm sm:text-base font-bold text-white leading-snug">
-                &ldquo;{currentBeat.phoneNotification.message}&rdquo;
+                &ldquo;<CurseStyledText text={currentBeat.phoneNotification.message} />&rdquo;
               </p>
             </div>
             {currentBeat.phoneNotification.replyMessage && (
@@ -1201,7 +1249,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                   REPLY RECEIVED
                 </p>
                 <p className="text-sm sm:text-base font-black text-amber-100 leading-snug">
-                  &ldquo;{currentBeat.phoneNotification.replyMessage}&rdquo;
+                  &ldquo;<CurseStyledText text={currentBeat.phoneNotification.replyMessage} />&rdquo;
                 </p>
               </div>
             )}

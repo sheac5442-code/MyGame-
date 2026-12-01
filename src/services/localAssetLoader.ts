@@ -10,12 +10,15 @@ export const DEFAULT_CHARACTER_IMAGE = '/images/characters/char_carmen.webp';
 export const DEFAULT_BACKGROUND_IMAGE = '/images/backgrounds/env_grand_foyer.webp';
 
 export const LOCAL_AUDIO_SFX = {
-  uiTap: '/audio/sfx/ui-tap.wav',
-  dialogueAdvance: '/audio/sfx/dialogue-advance.wav',
-  choiceChime: '/audio/sfx/choice-chime.wav',
-  dramaStinger: '/audio/sfx/drama-stinger.wav',
-  notificationPing: '/audio/sfx/notification-ping.wav',
-  cashChime: '/audio/sfx/cash-chime.wav',
+  footstepsWood: '/audio/sfx/footsteps-wood.wav',
+  footstepsTile: '/audio/sfx/footsteps-tile.wav',
+  footstepsCarpet: '/audio/sfx/footsteps-carpet.wav',
+  footstepsConcrete: '/audio/sfx/footsteps-concrete.wav',
+  doorOpen: '/audio/sfx/door-open.wav',
+  doorClose: '/audio/sfx/door-close.wav',
+  doorLatch: '/audio/sfx/door-latch.wav',
+  tvChannelChange: '/audio/sfx/tv-channel-change.wav',
+  tvPower: '/audio/sfx/tv-power.wav',
 } as const;
 
 export type LocalAudioSfxKey = keyof typeof LOCAL_AUDIO_SFX;
@@ -39,11 +42,18 @@ export const CORE_PRELOAD_IMAGES: readonly string[] = [
   '/images/characters/char_priya.webp',
   '/images/characters/char_zena.webp',
   '/images/characters/char_amara.webp',
+  '/images/characters/char_camille.webp',
   '/images/characters/char_monique.webp',
   '/images/characters/char_keisha.webp',
   '/images/characters/char_valentina.webp',
   '/images/characters/char_diamond.webp',
   '/images/characters/char_lexi.webp',
+  '/images/characters/char_roxy.webp',
+  '/images/characters/char_tiana.webp',
+  '/images/characters/char_zuri.webp',
+  '/images/characters/char_chanel.webp',
+  '/images/characters/char_brielle.webp',
+  '/images/characters/char_roxie.webp',
 ];
 
 const preloadedImages = new Map<string, HTMLImageElement>();
@@ -97,17 +107,20 @@ export function preloadLocalImage(url: string): Promise<boolean> {
   if (typeof window === 'undefined' || !url) return Promise.resolve(false);
   const normalized = normalizeLocalImagePath(url);
   if (preloadedImages.has(normalized)) return Promise.resolve(true);
-  if (failedImageUrls.has(normalized)) return Promise.resolve(false);
 
   return new Promise<boolean>((resolve) => {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
-      preloadedImages.set(normalized, img);
-      resolve(true);
+      if ((img.naturalWidth || img.width) > 0 && (img.naturalHeight || img.height) > 0) {
+        failedImageUrls.delete(normalized);
+        preloadedImages.set(normalized, img);
+        resolve(true);
+      } else {
+        resolve(false);
+      }
     };
     img.onerror = () => {
-      failedImageUrls.add(normalized);
       resolve(false);
     };
     img.src = normalized;

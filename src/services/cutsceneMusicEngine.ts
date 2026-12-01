@@ -1,8 +1,10 @@
 /**
- * Procedural Web Audio Cinematic Music & Foley Engine for Baddies to Boardrooms Cutscenes.
- * Zero external audio files — 100% synthesized in real time via Web Audio API.
- * Respects mute/volume state and ducks automatically when dialogue is speaking.
+ * Procedural Web Audio Cinematic Music Engine for Baddies to Boardrooms Cutscenes.
+ * Preserves existing cutscene music tracks and routes approved environmental SFX
+ * (doors & television) strictly through local realistic WAV recordings via `soundEngine`.
  */
+
+import { soundEngine } from './soundEngine';
 
 export type CutsceneMusicMood =
   | 'hiphop_empire'
@@ -442,188 +444,22 @@ class CutsceneMusicEngine {
   }
 
   public playSfx(cue: CutsceneSfxCue): void {
-    const ctx = this.ensureContext();
-    const out = this.sfxGain;
-    if (!ctx || !out || this.isMuted) return;
+    if (this.isMuted) return;
 
-    const now = ctx.currentTime + 0.01;
-
+    // Only approved everyday environmental sounds are permitted (doors & television).
+    // All artificial chimes, rings, stingers, hits, gasps, laughs, and unapproved effects are removed.
     switch (cue) {
-      case 'suv_engine': {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(52, now);
-        osc.frequency.linearRampToValueAtTime(76, now + 0.55);
-        osc.frequency.linearRampToValueAtTime(44, now + 1.3);
-        const filt = ctx.createBiquadFilter();
-        filt.type = 'lowpass';
-        filt.frequency.value = 180;
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.28, now + 0.25);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
-        osc.connect(filt);
-        filt.connect(gain);
-        gain.connect(out);
-        osc.start(now);
-        osc.stop(now + 1.4);
+      case 'elevator_doors':
+        soundEngine.playDoorOpen(0.9);
         break;
-      }
-
-      case 'elevator_ding': {
-        this.playPluckBell(ctx, out, now, 1318.5, 0.32);
-        this.playPluckBell(ctx, out, now + 0.14, 1046.5, 0.24);
+      case 'tv_power_on':
+        soundEngine.playTvPower('on', 0.9);
         break;
-      }
-
-      case 'elevator_doors': {
-        const bufferSize = Math.floor(ctx.sampleRate * 0.75);
-        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-          const env = Math.sin((i / bufferSize) * Math.PI);
-          data[i] = (Math.random() * 2 - 1) * env * 0.35;
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
-        const filt = ctx.createBiquadFilter();
-        filt.type = 'bandpass';
-        filt.frequency.setValueAtTime(420, now);
-        filt.frequency.linearRampToValueAtTime(680, now + 0.75);
-        const gain = ctx.createGain();
-        gain.gain.value = 0.26;
-        src.connect(filt);
-        filt.connect(gain);
-        gain.connect(out);
-        src.start(now);
+      case 'tv_power_off':
+        soundEngine.playTvPower('off', 0.85);
         break;
-      }
-
-      case 'skateboard_roll': {
-        const bufferSize = Math.floor(ctx.sampleRate * 0.9);
-        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-          const t = i / bufferSize;
-          const rattle = 0.65 + 0.35 * Math.sin(i * 0.045);
-          data[i] = (Math.random() * 2 - 1) * rattle * (1 - t * 0.7);
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
-        const filt = ctx.createBiquadFilter();
-        filt.type = 'bandpass';
-        filt.frequency.value = 340;
-        const gain = ctx.createGain();
-        gain.gain.value = 0.24;
-        src.connect(filt);
-        filt.connect(gain);
-        gain.connect(out);
-        src.start(now);
+      default:
         break;
-      }
-
-      case 'phone_ring':
-      case 'phone_text': {
-        break;
-      }
-
-      case 'tv_power_on': {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(140, now);
-        osc.frequency.exponentialRampToValueAtTime(920, now + 0.26);
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.24, now + 0.05);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-        osc.connect(gain);
-        gain.connect(out);
-        osc.start(now);
-        osc.stop(now + 0.4);
-        break;
-      }
-
-      case 'tv_power_off': {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(640, now);
-        osc.frequency.exponentialRampToValueAtTime(75, now + 0.24);
-        gain.gain.setValueAtTime(0.22, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-        osc.connect(gain);
-        gain.connect(out);
-        osc.start(now);
-        osc.stop(now + 0.3);
-        break;
-      }
-
-      case 'helicopter_pass': {
-        const bufferSize = Math.floor(ctx.sampleRate * 2.4);
-        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-          const sec = i / ctx.sampleRate;
-          const env = Math.sin((i / bufferSize) * Math.PI);
-          const chop = 0.5 + 0.5 * Math.sin(sec * Math.PI * 2 * 13);
-          data[i] = (Math.random() * 2 - 1) * chop * env * 0.55;
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
-        const filt = ctx.createBiquadFilter();
-        filt.type = 'lowpass';
-        filt.frequency.value = 320;
-        const gain = ctx.createGain();
-        gain.gain.value = 0.4;
-        src.connect(filt);
-        filt.connect(gain);
-        gain.connect(out);
-        src.start(now);
-        break;
-      }
-
-      case 'bass_drop':
-      case 'suspense_hit': {
-        this.play808Kick(ctx, out, now, 38, 0.65);
-        this.playCinematicPad(ctx, out, now, [55, 82.41, 116.54], 1.4, 0.25);
-        break;
-      }
-
-      case 'crowd_gasp': {
-        const bufferSize = Math.floor(ctx.sampleRate * 0.45);
-        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-          const env = Math.sin((i / bufferSize) * Math.PI);
-          data[i] = (Math.random() * 2 - 1) * env * 0.35;
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
-        const filt = ctx.createBiquadFilter();
-        filt.type = 'bandpass';
-        filt.frequency.setValueAtTime(900, now);
-        filt.frequency.linearRampToValueAtTime(1450, now + 0.35);
-        const gain = ctx.createGain();
-        gain.gain.value = 0.25;
-        src.connect(filt);
-        filt.connect(gain);
-        gain.connect(out);
-        src.start(now);
-        break;
-      }
-
-      case 'group_laugh': {
-        [0, 0.14, 0.28, 0.44].forEach((offset, idx) => {
-          this.playPluckBell(ctx, out, now + offset, 520 + idx * 65, 0.12);
-        });
-        break;
-      }
-
-      case 'laptop_chime': {
-        this.playPluckBell(ctx, out, now, 783.99, 0.16);
-        this.playPluckBell(ctx, out, now + 0.08, 1046.5, 0.18);
-        break;
-      }
     }
   }
 }

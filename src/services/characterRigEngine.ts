@@ -3,6 +3,7 @@ import {
   getMouthCalibration,
   normalizeMouthCalibrationKey,
 } from './mouthCalibrationStore';
+import { normalizeLocalImagePath } from './localAssetLoader';
 
 const dynamicRigAliases = new Map<string, string>();
 
@@ -1539,6 +1540,7 @@ const CHARACTER_PRIORS: Record<string, CharacterCalibrationPrior> = {
 
 const rigCache = new Map<string, Promise<RiggedCharacterAsset>>();
 const styledPortraitCache = new Map<string, Promise<string>>();
+const headshotPortraitCache = new Map<string, Promise<string>>();
 
 function createCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -1547,10 +1549,25 @@ function createCanvas(w: number, h: number): HTMLCanvasElement {
   return c;
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+function isCrossOriginUrl(src: string): boolean {
+  if (!src) return false;
+  if (src.startsWith('/') || src.startsWith('./') || src.startsWith('../')) return false;
+  if (src.startsWith('data:') || src.startsWith('blob:')) return false;
+  if (typeof window === 'undefined' || !window.location?.origin) return false;
+  try {
+    const parsed = new URL(src, window.location.href);
+    return parsed.origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+function loadImageDirect(src: string, useCors: boolean): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (useCors) {
+      img.crossOrigin = 'anonymous';
+    }
     img.decoding = 'async';
     img.onload = () => {
       if ((img.naturalWidth || img.width) <= 0 || (img.naturalHeight || img.height) <= 0) {
@@ -1564,11 +1581,152 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+async function loadImageViaBlob(src: string): Promise<HTMLImageElement> {
+  if (typeof fetch === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL) {
+    throw new Error(`Blob fetch unavailable for: ${src}`);
+  }
+  const fetchBlob = async (cacheMode: RequestCache): Promise<Blob> => {
+    const res = await fetch(src, { cache: cacheMode });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} fetching character sprite: ${src}`);
+    }
+    const blob = await res.blob();
+    if (!blob || blob.size === 0) {
+      throw new Error(`Empty blob received for character sprite: ${src}`);
+    }
+    return blob;
+  };
+
+  let blob: Blob;
+  try {
+    blob = await fetchBlob('default');
+  } catch {
+    blob = await fetchBlob('reload');
+  }
+
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    return await loadImageDirect(objectUrl, false);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function loadImage(src: string): Promise<HTMLImageElement> {
+  const normalized = normalizeLocalImagePath(src);
+  const crossOrigin = isCrossOriginUrl(normalized);
+
+  // For same-origin sprites (/images/characters/*.webp, data:, blob:), omit crossOrigin so we never
+  // hit CORS-cache poisoning when the sprite was already preloaded or rendered by a standard <img>.
+  try {
+    return await loadImageDirect(normalized, crossOrigin);
+  } catch {
+    // Fallback 1: Fetch bytes into a same-origin Blob URL (immune to CORS cache mismatches & proxy headers)
+    if (!normalized.startsWith('data:') && !normalized.startsWith('blob:')) {
+      try {
+        return await loadImageViaBlob(normalized);
+      } catch {
+        // Fallback 2: Cache-busted direct load without CORS header
+        const sep = normalized.includes('?') ? '&' : '?';
+        return await loadImageDirect(`${normalized}${sep}r=1`, false);
+      }
+    }
+    throw new Error(`Failed to decode character sprite: ${normalized}`);
+  }
+}
+
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
   if (clean.length !== 6) return [236, 72, 153];
   const num = parseInt(clean, 16);
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+/**
+ * Generates & caches a crisp, centered circular-ready headshot portrait cropped directly from the
+ * character's actual full-body sprite artwork (face, hair crown, and upper shoulders cleanly framed
+ * inside a square canvas so `object-fit: cover; object-position: top center` always shows their face).
+ */
+export function getCharacterHeadshotUrl(
+  characterId: CharacterId,
+  imageUrl: string
+): Promise<string> {
+  const normalizedUrl = normalizeLocalImagePath(imageUrl);
+  if (!normalizedUrl || normalizedUrl.startsWith('data:image/svg')) {
+    return Promise.resolve(normalizedUrl);
+  }
+  const cacheKey = `${String(characterId || '').toLowerCase()}::${normalizedUrl}`;
+  const existing = headshotPortraitCache.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+  if (headshotPortraitCache.size >= 80) {
+    const oldest = headshotPortraitCache.keys().next().value;
+    if (oldest) headshotPortraitCache.delete(oldest);
+  }
+
+  const task = (async () => {
+    const img = await loadImage(normalizedUrl);
+    const origW = img.naturalWidth || img.width;
+    const origH = img.naturalHeight || img.height;
+    if (origW <= 0 || origH <= 0) return normalizedUrl;
+
+    // If the source is already square/landscape (e.g. an already-cropped bust/headshot), keep clean center-top square crop
+    const isFullBodySprite = origH > origW * 1.25;
+    const normId = String(characterId || '').toLowerCase();
+    const mappedId =
+      normId === 'nylah'
+        ? 'amara'
+        : normId === 'shea' || normId === 'tyshea'
+          ? 'monique'
+          : normId === 'roxanne'
+            ? 'roxie'
+            : normId === 'india'
+              ? 'tiana'
+              : normId === 'sienna'
+                ? 'diamond'
+                : normId;
+    const facePrior = CHARACTER_PRIORS[mappedId];
+    const unifiedMouth = UNIFIED_3D_MOUTH_MAP[mappedId];
+    const faceCenterFracX = unifiedMouth?.x ?? facePrior?.origFaceCenterX ?? 0.5;
+    const faceMouthFracY = unifiedMouth?.y ?? facePrior?.origMouthY ?? 0.165;
+
+    const outSize = 224;
+    const c = createCanvas(outSize, outSize);
+    const ctx = c.getContext('2d');
+    if (!ctx) {
+      c.width = 0;
+      c.height = 0;
+      return normalizedUrl;
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    if (isFullBodySprite) {
+      const cropSize = Math.min(origW, Math.round(origW * 0.46));
+      const rawSx = Math.round(origW * faceCenterFracX - cropSize * 0.5);
+      const sx = Math.max(0, Math.min(origW - cropSize, rawSx));
+      const rawSy = Math.round(origH * faceMouthFracY - cropSize * 0.58);
+      const sy = Math.max(0, Math.min(origH - cropSize, rawSy));
+      ctx.drawImage(img, sx, sy, cropSize, cropSize, 0, 0, outSize, outSize);
+    } else {
+      const cropSize = Math.min(origW, origH);
+      const sx = Math.max(0, Math.round((origW - cropSize) * 0.5));
+      ctx.drawImage(img, sx, 0, cropSize, cropSize, 0, 0, outSize, outSize);
+    }
+
+    const dataUrl = c.toDataURL('image/png');
+    c.width = 0;
+    c.height = 0;
+    return dataUrl;
+  })().catch(() => {
+    headshotPortraitCache.delete(cacheKey);
+    return normalizedUrl;
+  });
+
+  headshotPortraitCache.set(cacheKey, task);
+  return task;
 }
 
 /**
@@ -1674,8 +1832,9 @@ export function getRiggedCharacterAsset(
   outfitTintHex: string | null = null,
   wardrobeSpec: WardrobeVisualSpec | null = null
 ): Promise<RiggedCharacterAsset> {
+  const normalizedUrl = normalizeLocalImagePath(imageUrl);
   const styleKey = wardrobeSpec?.cacheKey || outfitTintHex || 'default';
-  const cacheKey = `${characterId}::${imageUrl}::${styleKey}`;
+  const cacheKey = `${characterId}::${normalizedUrl}::${styleKey}`;
   const existing = rigCache.get(cacheKey);
   if (existing) {
     // Refresh LRU order
@@ -1694,10 +1853,28 @@ export function getRiggedCharacterAsset(
     }
   }
 
-  const task = buildRiggedAsset(characterId, imageUrl, outfitTintHex, wardrobeSpec).catch((err) => {
-    rigCache.delete(cacheKey);
-    throw err;
-  });
+  const task = buildRiggedAsset(characterId, normalizedUrl, outfitTintHex, wardrobeSpec).catch(
+    async (err) => {
+      // Recover cleanly from transient canvas memory pressure by trimming older cached rigs and retrying once
+      if (rigCache.size > 2) {
+        let evicted = 0;
+        for (const key of Array.from(rigCache.keys())) {
+          if (key === cacheKey) continue;
+          rigCache.delete(key);
+          evicted++;
+          if (evicted >= 6) break;
+        }
+        try {
+          return await buildRiggedAsset(characterId, normalizedUrl, outfitTintHex, wardrobeSpec);
+        } catch {
+          rigCache.delete(cacheKey);
+          throw err;
+        }
+      }
+      rigCache.delete(cacheKey);
+      throw err;
+    }
+  );
   rigCache.set(cacheKey, task);
   return task;
 }
@@ -2046,47 +2223,58 @@ function applyStylized3DSemiChibiEnhancer(
   // 1. Slightly stylized semi-chibi full-body head emphasis (1.16x anchored cleanly at neck collar)
   const headScale = 1.16;
   const headCanvas = createCanvas(w, h);
-  const headCtx = headCanvas.getContext('2d');
-  if (headCtx) {
-    headCtx.drawImage(canvas, 0, 0);
-    const bodySnap = createCanvas(w, h);
-    const bodyCtx = bodySnap.getContext('2d');
-    if (bodyCtx) {
-      bodyCtx.drawImage(canvas, 0, 0);
-      const cutY = Math.max(12, Math.min(h - 12, Math.round(neckY)));
-      const feather = Math.max(9, Math.round(h * 0.024));
-      ctx.clearRect(0, 0, w, h);
-      // Draw torso & legs cleanly untouched
-      ctx.drawImage(bodySnap, 0, 0);
-      // Softly feather out original head above neck collar
-      const clearGrad = ctx.createLinearGradient(0, Math.max(0, cutY - feather), 0, cutY + feather * 0.25);
-      clearGrad.addColorStop(0, 'rgba(0,0,0,1)');
-      clearGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.save();
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.fillStyle = clearGrad;
-      ctx.fillRect(0, 0, w, cutY + feather * 0.25);
-      ctx.restore();
+  let bodySnap: HTMLCanvasElement | null = null;
+  try {
+    const headCtx = headCanvas.getContext('2d');
+    if (headCtx) {
+      headCtx.drawImage(canvas, 0, 0);
+      bodySnap = createCanvas(w, h);
+      const bodyCtx = bodySnap.getContext('2d');
+      if (bodyCtx) {
+        bodyCtx.drawImage(canvas, 0, 0);
+        const cutY = Math.max(12, Math.min(h - 12, Math.round(neckY)));
+        const feather = Math.max(9, Math.round(h * 0.024));
+        ctx.clearRect(0, 0, w, h);
+        // Draw torso & legs cleanly untouched
+        ctx.drawImage(bodySnap, 0, 0);
+        // Softly feather out original head above neck collar
+        const clearGrad = ctx.createLinearGradient(0, Math.max(0, cutY - feather), 0, cutY + feather * 0.25);
+        clearGrad.addColorStop(0, 'rgba(0,0,0,1)');
+        clearGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = clearGrad;
+        ctx.fillRect(0, 0, w, cutY + feather * 0.25);
+        ctx.restore();
 
-      // Isolate head + full hair volume with smooth neck collar crossfade
-      const headMaskGrad = headCtx.createLinearGradient(0, Math.max(0, cutY - feather * 0.65), 0, cutY + feather * 0.65);
-      headMaskGrad.addColorStop(0, 'rgba(0,0,0,0)');
-      headMaskGrad.addColorStop(1, 'rgba(0,0,0,1)');
-      headCtx.save();
-      headCtx.globalCompositeOperation = 'destination-out';
-      headCtx.fillStyle = headMaskGrad;
-      headCtx.fillRect(0, cutY - feather * 0.65, w, h - (cutY - feather * 0.65));
-      headCtx.restore();
+        // Isolate head + full hair volume with smooth neck collar crossfade
+        const headMaskGrad = headCtx.createLinearGradient(0, Math.max(0, cutY - feather * 0.65), 0, cutY + feather * 0.65);
+        headMaskGrad.addColorStop(0, 'rgba(0,0,0,0)');
+        headMaskGrad.addColorStop(1, 'rgba(0,0,0,1)');
+        headCtx.save();
+        headCtx.globalCompositeOperation = 'destination-out';
+        headCtx.fillStyle = headMaskGrad;
+        headCtx.fillRect(0, cutY - feather * 0.65, w, h - (cutY - feather * 0.65));
+        headCtx.restore();
 
-      // Composite smoothly enlarged semi-chibi 3D head onto the neck anchor
-      ctx.save();
-      ctx.translate(faceCenterX, cutY + feather * 0.12);
-      ctx.scale(headScale, headScale);
-      ctx.translate(-faceCenterX, -(cutY + feather * 0.12));
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(headCanvas, 0, 0);
-      ctx.restore();
+        // Composite smoothly enlarged semi-chibi 3D head onto the neck anchor
+        ctx.save();
+        ctx.translate(faceCenterX, cutY + feather * 0.12);
+        ctx.scale(headScale, headScale);
+        ctx.translate(-faceCenterX, -(cutY + feather * 0.12));
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(headCanvas, 0, 0);
+        ctx.restore();
+      }
+    }
+  } finally {
+    // Always release temporary GPU canvas backing stores to prevent mobile/Safari canvas pool exhaustion
+    headCanvas.width = 0;
+    headCanvas.height = 0;
+    if (bodySnap) {
+      bodySnap.width = 0;
+      bodySnap.height = 0;
     }
   }
 
@@ -2236,9 +2424,21 @@ async function buildRiggedAsset(
   try {
     imgData = ctx.getImageData(0, 0, origW, origH);
   } catch (err) {
-    workCanvas.width = 0;
-    workCanvas.height = 0;
-    throw err;
+    // If canvas was tainted by an unexpected cross-origin redirect, reload as a clean same-origin Blob
+    try {
+      const blobImg = await loadImageViaBlob(imageUrl);
+      const retryCanvas = createCanvas(origW, origH);
+      const retryCtx = retryCanvas.getContext('2d', { willReadFrequently: true });
+      if (!retryCtx) throw err;
+      retryCtx.drawImage(blobImg, 0, 0, origW, origH);
+      imgData = retryCtx.getImageData(0, 0, origW, origH);
+      retryCanvas.width = 0;
+      retryCanvas.height = 0;
+    } catch {
+      workCanvas.width = 0;
+      workCanvas.height = 0;
+      throw err;
+    }
   }
   const data = imgData.data;
   const totalPx = origW * origH;
@@ -2420,6 +2620,20 @@ async function buildRiggedAsset(
         return true;
       }
     }
+    // 5. Lower-body footwear & sock protection (y > 72%):
+    // Protects distinct pastel/lavender/colored sneakers (e.g. Priya's lavender sneakers, Zena's purple kicks)
+    // and crisp bright white rubber soles/socks against neutral studio floors.
+    if (y > origH * 0.72) {
+      const rowBgLum = (br + bg + bb) / 3;
+      const bgSpan = Math.max(upperWallSpan, Math.max(br, bg, bb) - Math.min(br, bg, bb));
+      const pxSpan = Math.max(r, g, b) - Math.min(r, g, b);
+      if (pxSpan >= Math.max(13, bgSpan + 8) && minDistBg > 14) {
+        return true;
+      }
+      if (lum >= rowBgLum + 12 && minDistBg >= 24) {
+        return true;
+      }
+    }
     return false;
   };
 
@@ -2454,9 +2668,16 @@ async function buildRiggedAsset(
       return false;
     }
 
+    const bgSpan = Math.max(upperWallSpan, Math.max(br, bg, bb) - Math.min(br, bg, bb));
     const isCoolBackdropHue = b >= g - 2 && g >= r - 2 && b >= r + 3;
-    const maxChromaSpan = isCoolBackdropHue ? 42 : 24;
-    if (chromaSpan > maxChromaSpan || chromaDiff > 24) return false;
+    const maxChromaSpan =
+      y > origH * 0.70
+        ? Math.min(isCoolBackdropHue ? 42 : 24, Math.max(12, bgSpan + 8))
+        : isCoolBackdropHue
+          ? 42
+          : 24;
+    const maxChromaDiff = y > origH * 0.70 ? 15 : 24;
+    if (chromaSpan > maxChromaSpan || chromaDiff > maxChromaDiff) return false;
     if (r > b + 4) return false;
 
     const stepFromParent =
@@ -2468,53 +2689,48 @@ async function buildRiggedAsset(
 
     // 1. Direct tight match to outer border / studio wall / top-center backdrop
     const rowBgLum = (br + bg + bb) / 3;
-    const directMinLum = y < origH * 0.72 ? Math.max(106, rowBgLum - 28) : 106;
-    if (lum >= directMinLum && minDistBg <= 42 && chromaDiff <= 20) {
+    const directMinLum =
+      y < origH * 0.72 ? Math.max(106, rowBgLum - 28) : Math.max(106, rowBgLum - 22);
+    const directMaxLum = y > origH * 0.72 ? rowBgLum + 10 : 255;
+    const directMaxDist = y > origH * 0.72 ? 32 : 42;
+    const directMaxChroma = y > origH * 0.72 ? 12 : 20;
+    if (
+      lum >= directMinLum &&
+      lum <= directMaxLum &&
+      minDistBg <= directMaxDist &&
+      chromaDiff <= directMaxChroma
+    ) {
       return true;
     }
 
-    // 2. Smooth border-connected studio gradient/vignette continuation (tight on upper wall, softer on floor)
-    const maxContDist = y > origH * 0.72 ? 125 : 70;
-    const maxStep = y > origH * 0.72 ? 15 : 10;
+    // 2. Smooth border-connected studio gradient/vignette continuation (edge-stopping in lower shoe/sock zone)
+    const maxContDist = y > origH * 0.72 ? 68 : 70;
+    const maxStep = y > origH * 0.72 ? 8 : 10;
+    const maxContLum = y > origH * 0.72 ? rowBgLum + 9 : 252;
+    const maxContChroma = y > origH * 0.72 ? 12 : 20;
     if (
       fromIdx !== undefined &&
       stepFromParent <= maxStep &&
       lum >= 108 &&
-      lum <= 252 &&
+      lum <= maxContLum &&
       minDistBg <= maxContDist &&
-      chromaDiff <= 20
+      chromaDiff <= maxContChroma
     ) {
-      if (!(y > origH * 0.72 && lum >= 228 && r >= b + 1 && stepFromParent > 9)) {
-        return true;
-      }
+      return true;
     }
 
     // 3. Soft studio floor cast shadow & concrete floor sweep beside/below shoes
+    // Strictly requires smooth low-gradient steps darker than or matching the studio floor
+    // so sharp sock cuffs, white rubber soles, lavender sneakers, and skateboards are NEVER clipped!
     if (
-      y > origH * 0.70 &&
-      lum >= 92 &&
-      lum <= 248 &&
-      chromaDiff <= 26 &&
-      (minDistBg <= 148 || (fromIdx !== undefined && stepFromParent <= 18))
-    ) {
-      // Strictly protect bright crisp white rubber sneaker soles against darker cool-grey studio floors
-      if (!(y > origH * 0.84 && lum >= 224 && minDistBg > 18 && b - r <= 12)) {
-        return true;
-      }
-    }
-
-    // 3b. Lower studio concrete & soft drop-shadow continuation directly under/around shoes (y > 80%)
-    // Sweeps Monae's textured concrete floor and Cayla/Zora/Miles's soft studio sole cast shadows cleanly
-    // while stopping immediately at sharp dark boot leather or crisp bright sneaker soles!
-    if (
-      y > origH * 0.80 &&
+      y > origH * 0.76 &&
       fromIdx !== undefined &&
-      stepFromParent <= 16 &&
-      lum >= 68 &&
-      lum <= 212 &&
-      chromaSpan <= 22 &&
-      chromaDiff <= 26 &&
-      distRow <= 108
+      stepFromParent <= 8 &&
+      lum >= 92 &&
+      lum <= rowBgLum + 4 &&
+      chromaSpan <= Math.max(12, bgSpan + 7) &&
+      chromaDiff <= 12 &&
+      distRow <= 86
     ) {
       return true;
     }
@@ -2723,15 +2939,105 @@ async function buildRiggedAsset(
       }
     }
 
+    // 3a. Anatomical Vertical Ankle/Sock/Shoe Continuity Bridge Recovery:
+    // Seamlessly reconnects neutral-white socks or pale ankle cuffs (e.g. Zena's white socks)
+    // sandwiched directly between solid legs above and solid sneakers below, while keeping open gaps
+    // between legs or beside props 100% transparent.
+    {
+      const bridgeMinY = Math.floor(origH * 0.78);
+      const bridgeMaxY = Math.floor(origH * 0.96);
+      const maxBridgeGap = Math.max(18, Math.round(origH * 0.045));
+      const restoreMask = new Uint8Array(totalPx);
+
+      for (let x = 2; x < origW - 2; x++) {
+        let y = bridgeMinY;
+        while (y < bridgeMaxY) {
+          if (bgMask[y * origW + x] === 1) {
+            const gapStart = y;
+            while (y < bridgeMaxY && bgMask[y * origW + x] === 1) y++;
+            const gapEnd = y - 1;
+            const gapH = gapEnd - gapStart + 1;
+            if (gapH <= maxBridgeGap && gapStart > bridgeMinY && y < bridgeMaxY) {
+              let solidAbove = 0;
+              let solidBelow = 0;
+              for (let dy = 1; dy <= 10 && gapStart - dy >= 0; dy++) {
+                if (bgMask[(gapStart - dy) * origW + x] === 0) solidAbove++;
+              }
+              for (let dy = 0; dy < 10 && y + dy < origH; dy++) {
+                if (bgMask[(y + dy) * origW + x] === 0) solidBelow++;
+              }
+              if (solidAbove >= 4 && solidBelow >= 4) {
+                for (let gy = gapStart; gy <= gapEnd; gy++) {
+                  restoreMask[gy * origW + x] = 1;
+                }
+              }
+            }
+          } else {
+            y++;
+          }
+        }
+      }
+
+      // Tight horizontal seam seal inside restored ankle/sock columns so highlight folds stay 100% solid
+      for (let y = bridgeMinY; y < bridgeMaxY; y++) {
+        for (let x = 4; x < origW - 4; x++) {
+          const idx = y * origW + x;
+          if (bgMask[idx] === 1 && restoreMask[idx] === 0) {
+            let leftFg = false;
+            let rightFg = false;
+            for (let dx = 1; dx <= 5; dx++) {
+              if (bgMask[idx - dx] === 0 || restoreMask[idx - dx] === 1) {
+                leftFg = true;
+                break;
+              }
+            }
+            for (let dx = 1; dx <= 5; dx++) {
+              if (bgMask[idx + dx] === 0 || restoreMask[idx + dx] === 1) {
+                rightFg = true;
+                break;
+              }
+            }
+            if (leftFg && rightFg) {
+              let upFg = false;
+              let dnFg = false;
+              for (let dy = 1; dy <= 18 && y - dy >= 0; dy++) {
+                if (bgMask[(y - dy) * origW + x] === 0) {
+                  upFg = true;
+                  break;
+                }
+              }
+              for (let dy = 1; dy <= 18 && y + dy < origH; dy++) {
+                if (bgMask[(y + dy) * origW + x] === 0) {
+                  dnFg = true;
+                  break;
+                }
+              }
+              if (upFg && dnFg) {
+                restoreMask[idx] = 1;
+              }
+            }
+          }
+        }
+      }
+
+      for (let p = 0; p < totalPx; p++) {
+        if (restoreMask[p] === 1) {
+          bgMask[p] = 0;
+        }
+      }
+    }
+
     // 3b. Strict 2-pass morphological exterior edge erode (1px-2px trim) to eliminate white speckles,
     // halo dust, and stray grey/purple background fragments stuck around shoes, boots, pant cuffs, and hair.
-    // Strictly protects interior dark/black garments, warm skin, and saturated outfits.
+    // Strictly protects interior dark/black garments, warm skin, white socks, and pastel/colored footwear.
     for (let erodePass = 0; erodePass < 2; erodePass++) {
       const toPeel: number[] = [];
       for (let y = 1; y < origH - 1; y++) {
         const br = rowBgR[y];
         const bg = rowBgG[y];
         const bb = rowBgB[y];
+        const rowBgLum = (br + bg + bb) / 3;
+        const rowBgSpan = Math.max(upperWallSpan, Math.max(br, bg, bb) - Math.min(br, bg, bb));
         const inLowerShoeZone = y > origH * 0.68;
         for (let x = 1; x < origW - 1; x++) {
           const pIdx = y * origW + x;
@@ -2763,47 +3069,62 @@ async function buildRiggedAsset(
           const chromaDiff = Math.abs(r - g - (br - bg)) + Math.abs(g - b - (bg - bb));
           const isSkin = isSkinLikePixel(r, g, b, y, x);
           const isProt = isProtectedForeground(r, g, b, br, bg, bb, minD, x, y);
+          const maxLowerErodeSpan = Math.max(12, rowBgSpan + 6);
 
           if (erodePass === 0) {
-            // Pass 1: Peel 1px of light/neutral/lavender studio fringe around entire silhouette + shoe/cuff zone
-            if (!isProt && minD < 66 && chromaDiff <= 26 && r <= b + 5) {
+            // Pass 1: Peel 1px of neutral studio fringe around silhouette (never peeling protected shoes/socks!)
+            if (!isProt && minD < 54 && chromaDiff <= 18 && r <= b + 5) {
               toPeel.push(pIdx);
               continue;
             }
-            // Lower shoe, boot & pant cuff halo trim (cleans grey/white/purple floor & JPEG edge fragments)
+            // Lower shoe, boot & pant cuff halo trim (strictly neutral grey floor haze; never peels colored/white sneakers)
             if (
               inLowerShoeZone &&
               !isSkin &&
-              lum >= 88 &&
-              chromaSpan <= 24 &&
-              (minD < 104 || (bg8 >= 4 && minD < 138))
+              !isProt &&
+              lum >= 92 &&
+              lum <= rowBgLum + 6 &&
+              chromaSpan <= maxLowerErodeSpan &&
+              chromaDiff <= 14 &&
+              (minD < 64 || (bg8 >= 5 && minD < 86))
             ) {
               toPeel.push(pIdx);
               continue;
             }
-            // Stray neutral/lavender/white outer rim dust sticking out with >= 3 cardinal bg neighbors
-            if (!isSkin && bg4 >= 3 && lum >= 96 && chromaSpan <= 26 && minD < 145) {
-              toPeel.push(pIdx);
-              continue;
-            }
-          } else {
-            // Pass 2: Trim 2nd-px protruding 1px halo spikes & residual bright shoe/cuff speckles
-            if (!isSkin && bg8 >= 6 && (lum >= 86 || minD < 110)) {
-              toPeel.push(pIdx);
-              continue;
-            }
+            // Stray neutral outer rim dust sticking out with >= 3 cardinal bg neighbors
             if (
-              inLowerShoeZone &&
               !isSkin &&
+              !isProt &&
+              bg4 >= 3 &&
               lum >= 96 &&
-              chromaSpan <= 22 &&
-              bg8 >= 4 &&
+              lum <= rowBgLum + 8 &&
+              chromaSpan <= maxLowerErodeSpan &&
               minD < 96
             ) {
               toPeel.push(pIdx);
               continue;
             }
-            if (!isProt && bg8 >= 5 && minD < 54 && chromaDiff <= 24) {
+          } else {
+            // Pass 2: Trim protruding 1px neutral halo spikes without chewing footwear or socks
+            if (!isSkin && !isProt && bg8 >= 6 && lum >= 92 && lum <= rowBgLum + 6 && chromaSpan <= maxLowerErodeSpan && minD < 82) {
+              toPeel.push(pIdx);
+              continue;
+            }
+            if (
+              inLowerShoeZone &&
+              !isSkin &&
+              !isProt &&
+              lum >= 96 &&
+              lum <= rowBgLum + 4 &&
+              chromaSpan <= maxLowerErodeSpan &&
+              chromaDiff <= 12 &&
+              bg8 >= 5 &&
+              minD < 68
+            ) {
+              toPeel.push(pIdx);
+              continue;
+            }
+            if (!isProt && bg8 >= 5 && minD < 44 && chromaDiff <= 16) {
               toPeel.push(pIdx);
             }
           }
@@ -3401,12 +3722,13 @@ async function buildRiggedAsset(
         const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
         const distBg = Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb);
         const lum = (r + g + b) / 3;
+        const rowBgLum = (br + bg + bb) / 3;
         const isFaintFloorShadow =
-          y > origH * 0.86 &&
-          chromaSpan <= 18 &&
-          lum >= 74 &&
-          lum <= 218 &&
-          (distBg < 104 || (y > origH * 0.945 && chromaSpan <= 14 && lum >= 70 && lum <= 195));
+          y > origH * 0.88 &&
+          chromaSpan <= 10 &&
+          lum >= 95 &&
+          lum < rowBgLum - 4 &&
+          distBg < 68;
         if (!isFaintFloorShadow) {
           rowSoleCounts[y]++;
         }

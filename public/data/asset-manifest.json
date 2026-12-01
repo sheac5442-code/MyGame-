@@ -160,20 +160,26 @@
   },
   "audio": {
     "sfx": {
-      "uiTap": "/audio/sfx/ui-tap.wav",
-      "dialogueAdvance": "/audio/sfx/dialogue-advance.wav",
-      "choiceChime": "/audio/sfx/choice-chime.wav",
-      "dramaStinger": "/audio/sfx/drama-stinger.wav",
-      "notificationPing": "/audio/sfx/notification-ping.wav",
-      "cashChime": "/audio/sfx/cash-chime.wav"
+      "footstepsWood": "/audio/sfx/footsteps-wood.wav",
+      "footstepsTile": "/audio/sfx/footsteps-tile.wav",
+      "footstepsCarpet": "/audio/sfx/footsteps-carpet.wav",
+      "footstepsConcrete": "/audio/sfx/footsteps-concrete.wav",
+      "doorOpen": "/audio/sfx/door-open.wav",
+      "doorClose": "/audio/sfx/door-close.wav",
+      "doorLatch": "/audio/sfx/door-latch.wav",
+      "tvChannelChange": "/audio/sfx/tv-channel-change.wav",
+      "tvPower": "/audio/sfx/tv-power.wav"
     },
     "files": [
-      "/audio/sfx/cash-chime.wav",
-      "/audio/sfx/choice-chime.wav",
-      "/audio/sfx/dialogue-advance.wav",
-      "/audio/sfx/drama-stinger.wav",
-      "/audio/sfx/notification-ping.wav",
-      "/audio/sfx/ui-tap.wav"
+      "/audio/sfx/door-close.wav",
+      "/audio/sfx/door-latch.wav",
+      "/audio/sfx/door-open.wav",
+      "/audio/sfx/footsteps-carpet.wav",
+      "/audio/sfx/footsteps-concrete.wav",
+      "/audio/sfx/footsteps-tile.wav",
+      "/audio/sfx/footsteps-wood.wav",
+      "/audio/sfx/tv-channel-change.wav",
+      "/audio/sfx/tv-power.wav"
     ]
   },
   "data": {

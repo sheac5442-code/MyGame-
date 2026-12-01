@@ -13,6 +13,8 @@ import {
   VenueId,
 } from '../../types/game';
 import { VENUES } from '../venuesAndStore';
+import { resolveGenerationEpisodeVenue } from '../generationEnvironmentsLibrary';
+import { ALL_EPISODE_ENHANCEMENTS } from './enhancements';
 
 export type RawEmotion = EmotionState | 'sad';
 export type RawGesture = GestureState | 'laughing' | 'shocked';
@@ -1000,12 +1002,23 @@ export const compileSeasonEpisodes = (specs: EpisodeScriptSpec[]): EpisodeData[]
       spec.season <= 7 ? 1 : spec.season <= 14 ? 2 : spec.season <= 20 ? 3 : 4;
     const normalizedStructure = normalizeStructureType(spec.structureType);
 
-    const cp1 = compileCheckpoint(spec.cp1, code.toLowerCase());
-    const cp2 = compileCheckpoint(spec.cp2, code.toLowerCase());
+    const enhancement = ALL_EPISODE_ENHANCEMENTS[code];
+    const cp1Spec =
+      enhancement?.cp1Extra && enhancement.cp1Extra.length > 0
+        ? { ...spec.cp1, leadBeats: [...enhancement.cp1Extra, ...spec.cp1.leadBeats] }
+        : spec.cp1;
+    const cp2Spec =
+      enhancement?.cp2Extra && enhancement.cp2Extra.length > 0
+        ? { ...spec.cp2, leadBeats: [...enhancement.cp2Extra, ...spec.cp2.leadBeats] }
+        : spec.cp2;
+
+    const cp1 = compileCheckpoint(cp1Spec, code.toLowerCase());
+    const cp2 = compileCheckpoint(cp2Spec, code.toLowerCase());
     const cp3 = compileCheckpoint(spec.cp3, code.toLowerCase());
 
     const fallbackChoices = cp3.options.length >= 2 ? cp3.options : cp1.options;
     const transitions = getCanonicalEpisodeTransitions(spec.season, spec.episodeInSeason);
+    const resolvedVenueId = resolveGenerationEpisodeVenue(code, spec.venueId);
 
     return {
       id,
@@ -1016,14 +1029,14 @@ export const compileSeasonEpisodes = (specs: EpisodeScriptSpec[]): EpisodeData[]
       generation,
       structureType: normalizedStructure,
       conflictFocus: normalizeConflictFocus(spec.conflictFocus),
-      venueId: spec.venueId,
+      venueId: resolvedVenueId,
       settingLabel: spec.settingLabel,
       activeCharacters: Array.from(new Set(spec.activeCharacters.map(normalizeSpeaker))),
       visualDirection: spec.visualDirection,
       audioTrackDescription: spec.audioTrackDescription,
       synopsis: spec.synopsis,
       thumbnailUrl:
-        VENUES[spec.venueId]?.backgroundUrl || VENUES[VenueId.GRAND_FOYER].backgroundUrl,
+        VENUES[resolvedVenueId]?.backgroundUrl || VENUES[VenueId.GRAND_FOYER].backgroundUrl,
       isBonus: spec.isBonus,
       isEliminationEpisode: [cp1, cp2, cp3].some((cp) =>
         cp.options.some((opt) =>

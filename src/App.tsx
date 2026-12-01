@@ -1397,34 +1397,55 @@ export default function App() {
 
   // Persisted Stripe VIP & Vault Entitlements (separate key so existing game saves never reset)
   const [stripeEntitlements, setStripeEntitlements] = useState<StripeEntitlementsState>(() => {
+    let directFullUnlocked = false;
+    let directBtsUnlocked = false;
+    try {
+      directFullUnlocked = localStorage.getItem('b2b_unlocked_full') === 'true';
+      directBtsUnlocked = localStorage.getItem('b2b_unlocked_bts') === 'true';
+    } catch {
+      // ignore storage errors
+    }
+
     try {
       const raw = readProtectedStorage('bgm_stripe_entitlements_v1');
       if (raw) {
         const parsed = JSON.parse(raw);
+        const ownedIds = Array.isArray(parsed.ownedProductIds) ? [...parsed.ownedProductIds] : [];
+        if (directFullUnlocked && !ownedIds.includes('b2b_full_game_no_ads')) {
+          ownedIds.push('b2b_full_game_no_ads');
+        }
+        if (directBtsUnlocked && !ownedIds.includes('b2b_behind_the_scenes')) {
+          ownedIds.push('b2b_behind_the_scenes');
+        }
         return {
-          isVip: Boolean(parsed.isVip),
-          hasWardrobePass: Boolean(parsed.hasWardrobePass),
-          isAdFree: Boolean(parsed.isAdFree || parsed.isVip || parsed.hasFullGame),
-          hasFullGame: Boolean(parsed.hasFullGame || parsed.isVip),
+          isVip: Boolean(parsed.isVip || directFullUnlocked),
+          hasWardrobePass: Boolean(parsed.hasWardrobePass || directFullUnlocked),
+          isAdFree: Boolean(
+            parsed.isAdFree || parsed.isVip || parsed.hasFullGame || directFullUnlocked || directBtsUnlocked
+          ),
+          hasFullGame: Boolean(parsed.hasFullGame || parsed.isVip || directFullUnlocked),
           hasBehindTheScenes: Boolean(
             parsed.hasBehindTheScenes ||
-              (Array.isArray(parsed.ownedProductIds) &&
-                parsed.ownedProductIds.includes('b2b_behind_the_scenes'))
+              directBtsUnlocked ||
+              ownedIds.includes('b2b_behind_the_scenes')
           ),
-          ownedProductIds: Array.isArray(parsed.ownedProductIds) ? parsed.ownedProductIds : [],
+          ownedProductIds: ownedIds,
           claimedSessionIds: Array.isArray(parsed.claimedSessionIds) ? parsed.claimedSessionIds : [],
         };
       }
     } catch {
       // ignore storage errors
     }
+    const ownedProductIds: string[] = [];
+    if (directFullUnlocked) ownedProductIds.push('b2b_full_game_no_ads');
+    if (directBtsUnlocked) ownedProductIds.push('b2b_behind_the_scenes');
     return {
-      isVip: false,
-      hasWardrobePass: false,
-      isAdFree: false,
-      hasFullGame: false,
-      hasBehindTheScenes: false,
-      ownedProductIds: [],
+      isVip: directFullUnlocked,
+      hasWardrobePass: directFullUnlocked,
+      isAdFree: directFullUnlocked || directBtsUnlocked,
+      hasFullGame: directFullUnlocked,
+      hasBehindTheScenes: directBtsUnlocked,
+      ownedProductIds,
       claimedSessionIds: [],
     };
   });
@@ -1948,10 +1969,62 @@ export default function App() {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  // Verify Stripe Checkout return session via server API before granting any entitlement
+  // Handle direct payment return unlocks (?unlocked=full or ?unlocked=bts) and legacy Stripe return params
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
+    const unlockedParam = (params.get('unlocked') || '').trim().toLowerCase();
+
+    if (unlockedParam === 'full') {
+      try {
+        localStorage.setItem('b2b_unlocked_full', 'true');
+      } catch {
+        // ignore storage errors
+      }
+      applyVerifiedStripePurchase('url_unlock_full', {
+        id: 'b2b_full_game_no_ads',
+        name: 'Full Game Unlock',
+        grantsAdFree: true,
+        grantsFullGame: true,
+        grantsVip: true,
+        grantsWardrobePass: true,
+        grantsBehindTheScenes: false,
+      });
+      params.delete('unlocked');
+      const remainingQuery = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        remainingQuery ? `${window.location.pathname}?${remainingQuery}` : window.location.pathname
+      );
+      return;
+    }
+
+    if (unlockedParam === 'bts') {
+      try {
+        localStorage.setItem('b2b_unlocked_bts', 'true');
+      } catch {
+        // ignore storage errors
+      }
+      applyVerifiedStripePurchase('url_unlock_bts', {
+        id: 'b2b_behind_the_scenes',
+        name: 'Behind The Scenes: The Untold Stories',
+        grantsAdFree: true,
+        grantsFullGame: false,
+        grantsVip: false,
+        grantsWardrobePass: false,
+        grantsBehindTheScenes: true,
+      });
+      params.delete('unlocked');
+      const remainingQuery = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        remainingQuery ? `${window.location.pathname}?${remainingQuery}` : window.location.pathname
+      );
+      return;
+    }
+
     const status = params.get('stripe_status');
     const sessionId = params.get('session_id');
 

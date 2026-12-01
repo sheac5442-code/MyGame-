@@ -32,6 +32,7 @@ import { VENUES } from '../data/venuesAndStore';
 import { audioEngine, formatDialogueForSubtitle, MouthViseme } from '../services/audioAndVoice';
 import { CutsceneMusicMood, cutsceneMusicEngine } from '../services/cutsceneMusicEngine';
 import { DEFAULT_BACKGROUND_IMAGE, handleLocalImageError } from '../services/localAssetLoader';
+import { soundEngine } from '../services/soundEngine';
 import { UNIFIED_POST_SPEECH_PAUSE_MS, useActiveAudioRefs } from '../utils/dialoguePlaybackGate';
 import { AnimatedCastCharacter, StageSlot } from './AnimatedCastCharacter';
 import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
@@ -424,6 +425,13 @@ export const BehindTheScenesPlayer: React.FC<BehindTheScenesPlayerProps> = ({
     cutsceneMusicEngine.startMood(moodMap[rawMood]);
     if (beat.sfxCue && !effectiveMuted) {
       cutsceneMusicEngine.playSfx(beat.sfxCue);
+    }
+    const isWalkingMotion =
+      beat.actorMotion === 'walk_in_left' ||
+      beat.actorMotion === 'walk_in_right' ||
+      beat.actorMotion === 'walk_away';
+    if (isWalkingMotion && !effectiveMuted) {
+      soundEngine.playFootstepsForVenue(beat.venueOverride || scene?.venueId, 0.82);
     }
 
     let cancelled = false;

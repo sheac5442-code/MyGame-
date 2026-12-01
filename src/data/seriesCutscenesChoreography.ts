@@ -37,17 +37,23 @@ function mapVenueToEnvironment(venueId: VenueId): CutsceneEnvironmentId {
     case VenueId.LUXURY_BOUTIQUE:
     case VenueId.GLAM_SUITE:
     case VenueId.PENTHOUSE_APARTMENT:
+    case VenueId.GEN1_HERITAGE_STUDY:
+    case VenueId.GEN2_MODERN_LOFT:
+    case VenueId.GEN3_CREATOR_LOFT:
       return 'company_lounge';
     case VenueId.ROOFTOP_RESTAURANT:
     case VenueId.BEACH_CLUB:
     case VenueId.INTERNATIONAL_YACHT:
     case VenueId.NEIGHBORHOOD_STREET:
+    case VenueId.GEN2_FASHION_DISTRICT:
+    case VenueId.GEN3_COURTSIDE_PARK:
       return 'rooftop_night';
     case VenueId.CONFESSIONAL_ROOM:
     case VenueId.SOUNDSTAGE_STUDIO:
     case VenueId.POETS_CORNER:
       return 'confessional_studio';
     case VenueId.EXECUTIVE_KITCHEN:
+    case VenueId.GEN1_ESTATE_TERRACE:
       return 'upscale_restaurant';
     case VenueId.CITY_NIGHTCLUB:
     case VenueId.AUDITION_STAGE:

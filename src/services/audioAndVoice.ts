@@ -116,204 +116,30 @@ export interface SanitizedTtsPayload {
 const SPEAKER_PREFIX_REGEX =
   /^\s*(?:CARMEN|JAYDA|SAIGE|NYX|PRIYA|ZENA|AMARA|NYLAH(?:\s+NYNY)?|MONIQUE|TYSHEA|SHEA|KEISHA|VALENTINA|DIAMOND|LEXI|TIANA|ZURI|CHANEL|ROXY|ROXIE|ROXANNE|TATIANA|BRIELLE|KHALIL|TREY|DARIUS|MALIK|RAVEN|JULIAN|NASIR|MARCUS|DEVONTE|AXEL|JADEN|MATEO|ROMEO|PETER|JOHN|DEVON|MILES|TYLER|TY|MARY|DEZI|LETTA|MAYA|CHLOE|IMANI|ZARI|KENYA|SASHA|GISELE|TASHIA|SKYLAR|RAQUEL|RACQUEL|CAMILLE|KORY|MONAE|ZORA|TALIYAH|CELESTE|SIMONE|PHOENIX|JORDAN|NIA|CAYLA|HOST|SPEAKER|NARRATOR|BROADCAST)\s*:\s*/i;
 
-const ALWAYS_STRIP_SFX_PHRASES_REGEX =
-  /\b(?:lip\s+smacks?|smacks?\s+lips|teeth\s+smacks?|smacks?\s+teeth|sucks?\s+teeth|sucking\s+teeth|kiss(?:es|ing)?\s+teeth|tsk(?:s|ing)?|tss+|mwah+|clearing\s+throat|clears?\s+throat|finger\s+snaps?|door\s+slams?|sips?\s+tea|mic\s+drop|drops?\s+mic|crowd\s+laughs?|crowd\s+cheers?|music\s+plays?|beat\s+drops?|uh-?huh|mm-?hmm?|mhm+|pfft+|hmm+)\b/gi;
-
-const STANDALONE_SFX_WORDS_SOURCE =
-  '(?:smacks?|laughs?|laughing|cackles?|cackling|chuckles?|chuckling|giggles?|giggling|snorts?|snorting|scoffs?|scoffing|sighs?|sighing|gasps?|gasping|groans?|groaning|grunts?|grunting|hums?|humming|huffs?|huffing|coughs?|coughing|claps?|clapping|applause|snaps?|stomps?|footsteps|slaps?|slams?|sips?|gulps?)';
-
-const LEADING_STANDALONE_SFX_REGEX = new RegExp(
-  `^\\s*(${STANDALONE_SFX_WORDS_SOURCE})(?:\\s*[,!.;:—–-]+|\\s+(?=[A-Z“"']))`,
-  'i'
-);
-
-const DELIMITED_STANDALONE_SFX_REGEX = new RegExp(
-  `(^|[.!?;:—–-]|,)\\s*(${STANDALONE_SFX_WORDS_SOURCE})(?=\\s*(?:[.!?;:—–-]|,|$))`,
-  'gi'
-);
-
-const TRAILING_STANDALONE_SFX_REGEX = new RegExp(
-  `(?:^|[.!?;:,—–-]\\s+)(${STANDALONE_SFX_WORDS_SOURCE})[.!?…]*\\s*$`,
-  'i'
-);
+const ACTION_PAREN_REGEX =
+  /\b(?:crowd\s+laughs?|audience\s+laughs?|crowd\s+cheers?|audience\s+cheers?|cheering|cheers|music\s+plays?|beat\s+drops?|mic\s+drop|drops?\s+mic|door\s+slams?|slams?|teeth\s+smacks?|smacks?\s+teeth|sucks?\s+teeth|sucking\s+teeth|kiss(?:es|ing)?\s+teeth|tsk(?:s|ing)?|tss+|lip\s+smacks?|smacks?\s+lips|mwah+|smacks?|clearing\s+throat|clears?\s+throat|coughs?|coughing|finger\s+snaps?|snaps?|claps?|clapping|applause|stomps?|footsteps|slaps?|sips?\s+tea|sips?|gulps?|chuckles?|chuckling|snorts?|snorting|laughs?|laughing|cackles?|cackling|giggles?|giggling|scoffs?|scoffing|pfft+|huffs?|huffing|sighs?|sighing|breath|gasps?|gasping|inhales?|groans?|groaning|grunts?|grunting|hums?|humming|hmm+|uh-?huh|mm-?hmm?|mhm+)\b/i;
 
 export function classifySfxCue(rawCue: string): SpokenSfxCueType | null {
   const s = rawCue.toLowerCase().trim();
   if (!s) return null;
-
-  if (/\b(?:crowd\s+laughs?|audience\s+laughs?)\b/.test(s)) return 'crowd_laugh';
-  if (/\b(?:crowd\s+cheers?|audience\s+cheers?|cheering|cheers)\b/.test(s)) return 'crowd_cheer';
-  if (/\b(?:music\s+plays?|beat\s+drops?)\b/.test(s)) return 'music_drop';
-  if (/\b(?:mic\s+drop|drops?\s+mic)\b/.test(s)) return 'mic_drop';
-  if (/\b(?:door\s+slams?|slams?)\b/.test(s)) return 'slam';
-  if (/\b(?:teeth\s+smacks?|smacks?\s+teeth|sucks?\s+teeth|sucking\s+teeth|kiss(?:es|ing)?\s+teeth|tsk(?:s|ing)?|tss+)\b/.test(s)) {
-    return 'teeth_smack';
-  }
-  if (/\b(?:lip\s+smacks?|smacks?\s+lips|mwah+|smacks?)\b/.test(s)) return 'lip_smack';
-  if (/\b(?:clearing\s+throat|clears?\s+throat|coughs?|coughing)\b/.test(s)) return 'throat_clear';
-  if (/\b(?:finger\s+snaps?|snaps?)\b/.test(s)) return 'snap';
-  if (/\b(?:claps?|clapping|applause)\b/.test(s)) return 'clap';
-  if (/\b(?:stomps?|footsteps)\b/.test(s)) return 'stomp';
-  if (/\b(?:slaps?)\b/.test(s)) return 'slap';
-  if (/\b(?:sips?\s+tea|sips?|gulps?)\b/.test(s)) return 'sip';
-  if (/\b(?:chuckles?|chuckling|snorts?|snorting)\b/.test(s)) return 'chuckle';
-  if (/\b(?:laughs?|laughing|cackles?|cackling|giggles?|giggling)\b/.test(s)) return 'laugh';
-  if (/\b(?:scoffs?|scoffing|pfft+|huffs?|huffing)\b/.test(s)) return 'scoff';
-  if (/\b(?:sighs?|sighing|breath)\b/.test(s)) return 'sigh';
-  if (/\b(?:gasps?|gasping|inhales?)\b/.test(s)) return 'gasp';
-  if (/\b(?:groans?|groaning|grunts?|grunting)\b/.test(s)) return 'groan';
-  if (/\b(?:hums?|humming|hmm+|uh-?huh|mm-?hmm?|mhm+)\b/.test(s)) return 'hum';
+  if (ACTION_PAREN_REGEX.test(s)) return 'slam';
   return null;
 }
 
-const NON_SPOKEN_STAGE_DIRECTION_PAREN_REGEX =
-  /^(?:whispers?|whispering|shouts?|shouting|yells?|yelling|pauses?|beat|silence|rolls?\s+eyes?|leans?\s+(?:in|back)|stands?\s+up|sits?\s+down|walks?\s+(?:away|in|out|over)|shakes?\s+head|nods?|winks?|points?(?:\s+at\s+\w+)?|smirks?|grins?|smiles?|frowns?|stares?|glances?(?:\s+at\s+\w+)?|turns?\s+(?:to|around|away)|lowers?\s+voice|raises?\s+(?:brow|eyebrow)|crosses?\s+arms?|flips?\s+hair|hair\s+flip|softly|quietly|loudly|sarcastically|dramatically|deadpan|earnestly|sincerely|teasingly|playfully|angrily|calmly|coldly|warmly|crying|sobbing|sniffles?|blinks?|shrugs?|waves?|salutes?|bows?|exhales?|inhales?|to\s+(?:camera|self|crowd|room))$/i;
-
-function normalizeAmpersandsForText(text: string): string {
-  return text.replace(/([A-Za-z0-9'’]{2,})\s*&\s*([A-Za-z0-9'’]{2,})/g, '$1 and $2');
-}
-
 export function sanitizeTextForTts(raw: string): SanitizedTtsPayload {
-  if (!raw || typeof raw !== 'string') {
-    return { spokenText: '', cues: [] };
-  }
-
-  const orderedMatches: Array<{ index: number; cue: SpokenSfxCueType }> = [];
-  const pushCue = (index: number, rawFragment: string) => {
-    const cue = classifySfxCue(rawFragment);
-    if (cue) orderedMatches.push({ index, cue });
+  return {
+    spokenText: formatDialogueForSubtitle(enforceMildProfanityFilter(raw || '')),
+    cues: [],
   };
-
-  let s = enforceMildProfanityFilter(raw).replace(SPEAKER_PREFIX_REGEX, '');
-
-  for (let pass = 0; pass < 3 && /\*\*[^*\n]*(?:\*(?!\*)[^*\n]*)*\*\*/.test(s); pass++) {
-    s = s.replace(/\*\*((?:[^*\n]|\*(?!\*))+)\*\*/g, '$1');
-  }
-  s = s.replace(/`([^`\n]+)`/g, '$1');
-
-  s = s.replace(/\*\(([^)\n]*)\)\*/g, (_match, inner: string, offset: number) => {
-    const cleaned = inner.trim();
-    if (!/^canon(?:EliminatedId|IncomingId)\s*:/i.test(cleaned)) {
-      pushCue(offset, cleaned);
-    }
-    return ' ';
-  });
-
-  for (let pass = 0; pass < 3 && /\([^()\n]*\)/.test(s); pass++) {
-    s = s.replace(/\(([^()\n]*)\)/g, (_match, rawInner: string, offset: number) => {
-      const cleaned = rawInner.replace(/^[`*\s]+|[`*\s]+$/g, '').trim();
-      if (!cleaned || /^canon(?:EliminatedId|IncomingId)\s*:/i.test(cleaned)) {
-        return ' ';
-      }
-      if (classifySfxCue(cleaned)) {
-        pushCue(offset, cleaned);
-        return ' ';
-      }
-      if (NON_SPOKEN_STAGE_DIRECTION_PAREN_REGEX.test(cleaned)) {
-        return ' ';
-      }
-      return ` ${normalizeAmpersandsForText(cleaned)} `;
-    });
-  }
-
-  const wrappedMarkupRegex = /(<[^>]+>|\|[^|\n]+\||\[[^\]\n]*\]|~[^~\n]+~)/g;
-  s = s.replace(wrappedMarkupRegex, (match, _grp, offset: number) => {
-    const inner = match
-      .replace(/^[<|\[~]/, '')
-      .replace(/[>|\]~]$/, '')
-      .trim();
-    if (!/^canon(?:EliminatedId|IncomingId)\s*:/i.test(inner)) {
-      pushCue(offset, inner);
-    }
-    return ' ';
-  });
-
-  s = s.replace(/\*([^*\n]+)\*/g, (_match, rawInner: string, offset: number) => {
-    const inner = rawInner.trim();
-    if (!inner || /^canon(?:EliminatedId|IncomingId)\s*:/i.test(inner)) {
-      return ' ';
-    }
-    if (classifySfxCue(inner)) {
-      pushCue(offset, inner);
-      return ' ';
-    }
-    const looksLikeSpokenQuote = /["“”‘’?!]/.test(inner) || inner.split(/\s+/).length >= 6;
-    if (!looksLikeSpokenQuote && NON_SPOKEN_STAGE_DIRECTION_PAREN_REGEX.test(inner)) {
-      return ' ';
-    }
-    return ` ${inner} `;
-  });
-
-  s = s.replace(ALWAYS_STRIP_SFX_PHRASES_REGEX, (match, offset: number) => {
-    pushCue(offset, match);
-    return ' ';
-  });
-
-  let guard = 0;
-  while (LEADING_STANDALONE_SFX_REGEX.test(s) && guard < 6) {
-    guard++;
-    s = s.replace(LEADING_STANDALONE_SFX_REGEX, (_m, word: string) => {
-      pushCue(0, word);
-      return ' ';
-    });
-  }
-
-  s = s.replace(DELIMITED_STANDALONE_SFX_REGEX, (_match, lead: string, word: string, offset: number) => {
-    pushCue(offset, word);
-    return lead === ',' ? ' ' : `${lead} `;
-  });
-
-  if (TRAILING_STANDALONE_SFX_REGEX.test(s)) {
-    s = s.replace(TRAILING_STANDALONE_SFX_REGEX, (_m, word: string, offset: number) => {
-      pushCue(offset, word);
-      return '';
-    });
-  }
-
-  s = normalizeAmpersandsForText(s)
-    .replace(/[*~`\[\]()]/g, ' ')
-    .replace(/\s*[—–]\s*(?:[—–]\s*)+/g, ' — ')
-    .replace(/\s*([,!?;:])\s*/g, '$1 ')
-    .replace(/^[\s,;:.—–-]+/, '')
-    .replace(/(?:,\s*){2,}/g, ', ')
-    .replace(/([.!?])\s*[.,]+/g, '$1')
-    .replace(/\s+([.!?,;:])/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 3200);
-
-  if (!/[a-z0-9]/i.test(s)) {
-    const rescue = normalizeAmpersandsForText(
-      raw
-        .replace(SPEAKER_PREFIX_REGEX, '')
-        .replace(/\(\s*`?canon(?:EliminatedId|IncomingId)\s*:[^)]+\)/gi, '')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/\|[^|\n]+\|/g, ' ')
-        .replace(/\[[^\]\n]*\]/g, ' ')
-        .replace(/[*~`()]/g, ' ')
-    )
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 3200);
-    s = /[a-z0-9]/i.test(rescue) && orderedMatches.length === 0 ? rescue : '';
-  }
-
-  orderedMatches.sort((a, b) => a.index - b.index);
-  const cues: SpokenSfxCueType[] = [];
-  for (const item of orderedMatches) {
-    if (cues.length === 0 || cues[cues.length - 1] !== item.cue) {
-      cues.push(item.cue);
-    }
-    if (cues.length >= 3) break;
-  }
-
-  return { spokenText: s, cues };
 }
 
 export function stripNonSpokenText(raw: string): string {
-  return sanitizeTextForTts(raw).spokenText;
+  return formatDialogueForSubtitle(enforceMildProfanityFilter(raw || ''));
 }
 
+/**
+ * Formats written dialogue cleanly for on-screen text presentation without altering story content.
+ */
 export function formatDialogueForSubtitle(raw: string): string {
   if (!raw || typeof raw !== 'string') return '';
   return raw
@@ -324,13 +150,13 @@ export function formatDialogueForSubtitle(raw: string): string {
     .replace(/\*\*([^*\n]+)\*\*/g, '$1')
     .replace(/\*\(([^)\n]*)\)\*/g, '($1)')
     .replace(/\*([^*\n]+)\*/g, (_m, inner: string) =>
-      classifySfxCue(inner) ? `(${inner.trim()})` : inner.trim()
+      ACTION_PAREN_REGEX.test(inner) ? `(${inner.trim()})` : inner.trim()
     )
     .replace(/\[([^\]\n]+)\]/g, (_m, inner: string) =>
-      classifySfxCue(inner) ? `(${inner.trim()})` : ''
+      ACTION_PAREN_REGEX.test(inner) ? `(${inner.trim()})` : ''
     )
     .replace(/~([^~\n]+)~/g, (_m, inner: string) =>
-      classifySfxCue(inner) ? `(${inner.trim()})` : inner.trim()
+      ACTION_PAREN_REGEX.test(inner) ? `(${inner.trim()})` : inner.trim()
     )
     .replace(/`([^`\n]+)`/g, '$1')
     .replace(/[*~`]/g, '')
@@ -340,10 +166,11 @@ export function formatDialogueForSubtitle(raw: string): string {
 }
 
 /**
- * 100% Text-Paced Story Reading Timer & Non-Voice Web Audio SFX Coordinator.
- * Zero TTS, zero speech synthesis, zero voice controls, zero speech-callback dependencies.
+ * 100% Text-Only Story Reading Coordinator & Approved Environmental Audio Router.
+ * - ZERO character voices, ZERO TTS, ZERO speech synthesis, ZERO voice APIs, ZERO microphone access.
+ * - Routes ONLY approved realistic environmental sounds (footsteps, doors, television) and existing music.
  */
-class OfflineStoryAudioEngine {
+class TextOnlyStoryAudioCoordinator {
   private settings: AudioSettings = {
     musicVolume: 0.35,
     sfxVolume: 0.85,
@@ -385,9 +212,7 @@ class OfflineStoryAudioEngine {
     return () => {};
   }
 
-  public clearAudioFailure(): void {
-    // No-op
-  }
+  public clearAudioFailure(): void {}
 
   public retryFailedTurn(): boolean {
     return false;
@@ -405,10 +230,7 @@ class OfflineStoryAudioEngine {
     return this.readingTimerId !== null && this.activeOwnerKey === ownerKey;
   }
 
-  public getActivePlaybackRefs(): {
-    utterance: null;
-    audioEl: null;
-  } {
+  public getActivePlaybackRefs(): { utterance: null; audioEl: null } {
     return { utterance: null, audioEl: null };
   }
 
@@ -428,7 +250,7 @@ class OfflineStoryAudioEngine {
       .filter(Boolean);
   }
 
-  /** Standard comfortable reading duration: 2.2s minimum + 0.35s per word */
+  /** Standard comfortable text-reading duration: 2.2s minimum + 0.35s per word */
   public getMinimumReadingDurationMs(text: string): number {
     const clean = formatDialogueForSubtitle(text || '');
     const words = clean ? clean.split(/\s+/).filter(Boolean).length : 0;
@@ -436,7 +258,7 @@ class OfflineStoryAudioEngine {
     return Math.min(14000, rawMs);
   }
 
-  /** Always false: no speech output exists, so UI/timers never wait on speech playback */
+  /** Always false: character dialogue is strictly text-only */
   public isCurrentlySpeaking(): boolean {
     return false;
   }
@@ -463,7 +285,7 @@ class OfflineStoryAudioEngine {
     return this.getSettings();
   }
 
-  /** Voice-reactive mouth output is removed; always remains at rest */
+  /** Voice-reactive mouth output permanently disabled (text-only dialogue) */
   public subscribeMouthLevel(cb: MouthCallback): () => void {
     try {
       cb(0, 'rest', null);
@@ -477,28 +299,14 @@ class OfflineStoryAudioEngine {
     return () => {};
   }
 
-  public startBeat(_bpm = 94): void {
-    soundEngine.setAmbientVenue('indoor');
-  }
-
-  public setVenueBpm(_bpm: number): void {
-    // No-op in SFX/ambient mode
-  }
-
-  public stopBeat(): void {
-    soundEngine.stopAmbient();
-  }
-
-  public fadeOutBeat(_durationMs = 420): void {
-    soundEngine.stopAmbient();
-  }
-
-  public fadeInBeat(_bpm: number, _durationMs = 480): void {
-    soundEngine.setAmbientVenue('indoor');
-  }
-
+  // Legacy beat/ambience methods — existing music is managed by backgroundMusicEngine & cutsceneMusicEngine
+  public startBeat(_bpm = 94): void {}
+  public setVenueBpm(_bpm: number): void {}
+  public stopBeat(): void {}
+  public fadeOutBeat(_durationMs = 420): void {}
+  public fadeInBeat(_bpm: number, _durationMs = 480): void {}
   public setPoetAmbienceMode(
-    mode:
+    _mode:
       | 'none'
       | 'off'
       | 'chill'
@@ -508,38 +316,17 @@ class OfflineStoryAudioEngine {
       | 'duet_legacy'
       | 'mary_emotional'
       | 'ty_unfiltered'
-  ): void {
-    if (mode === 'off' || mode === 'none') {
-      soundEngine.stopAmbient();
-    } else if (mode === 'snap') {
-      soundEngine.playSnap(0.8);
-    } else {
-      soundEngine.setAmbientVenue('indoor');
-    }
-  }
+  ): void {}
 
-  public playDramaStinger(): void {
-    soundEngine.playTensionSting(0.85);
-  }
-
-  public playCashChime(): void {
-    soundEngine.playCelebratoryChime(0.85);
-  }
-
-  public playPoetrySnapChorus(volumeScale = 1.0): void {
-    soundEngine.playPoetrySnapChorus(volumeScale);
-  }
-
-  public playCrowdApplause(volumeScale = 1.0, durationSec = 1.25): void {
-    soundEngine.playCrowdApplause(volumeScale, durationSec);
-  }
-
+  // Removed artificial/unapproved sound effects (strictly silent)
+  public playDramaStinger(): void {}
+  public playCashChime(): void {}
+  public playPoetrySnapChorus(_volumeScale = 1.0): void {}
+  public playCrowdApplause(_volumeScale = 1.0, _durationSec = 1.25): void {}
   public playCrowdLaughTrack(
-    intensity: 'chuckle' | 'laugh' | 'uproar' | 'roast' | 'ovation' = 'laugh',
-    volumeScale = 1.0
-  ): void {
-    soundEngine.playCrowdLaughTrack(intensity, volumeScale);
-  }
+    _intensity: 'chuckle' | 'laugh' | 'uproar' | 'roast' | 'ovation' = 'laugh',
+    _volumeScale = 1.0
+  ): void {}
 
   public setSfxVolume(vol: number): void {
     this.updateSettings({ sfxVolume: vol });
@@ -555,105 +342,29 @@ class OfflineStoryAudioEngine {
     return nextMuted;
   }
 
+  /**
+   * Routes ONLY approved environmental SFX (doors & walking footsteps).
+   * All chimes, beeps, rings, sweeps, ticks, blips, stingers, and crowd/slap/glass SFX are removed.
+   */
   public playSfx(type: RealityTvSfxType, volumeScale = 1.0, _slowMotion = false): void {
     switch (type) {
       case 'door_open':
-        soundEngine.playDoorCreak(volumeScale);
+        soundEngine.playDoorOpen(volumeScale);
         break;
       case 'door_slam':
-        soundEngine.playDoorSlam(volumeScale);
+        soundEngine.playDoorClose(volumeScale);
         break;
       case 'heels_walk':
-        soundEngine.playFootsteps('hardwood', volumeScale);
-        break;
-      case 'camera_shutter':
-        soundEngine.playCameraShutter(volumeScale);
-        break;
-      case 'camera_record_beep':
-        soundEngine.playTextNotification(volumeScale * 0.7);
-        break;
-      case 'breaking_glass':
-        soundEngine.playBreakingGlass(volumeScale);
-        break;
-      case 'slap':
-        soundEngine.playSlap(volumeScale);
-        break;
-      case 'punch':
-      case 'thud':
-        soundEngine.playTableSlam(volumeScale);
-        break;
-      case 'swoosh':
-        soundEngine.playEpisodeTransition();
-        break;
-      case 'crowd_gasp':
-        soundEngine.playCrowdGasp(volumeScale);
-        break;
-      case 'crowd_shout':
-        soundEngine.playCelebratoryChime(volumeScale * 0.75);
-        break;
-      case 'dramatic_sting':
-      case 'record_scratch':
-        soundEngine.playTensionSting(volumeScale);
-        break;
-      case 'suspense_drone':
-        soundEngine.playHeartbeatPulse(volumeScale);
-        break;
-      case 'security_whistle':
-        soundEngine.playSecurityWhistle(volumeScale);
-        break;
-      case 'button_click':
-        soundEngine.playDialogueAdvance();
-        break;
-      case 'voting_chime':
-        soundEngine.playChoiceChime();
-        break;
-      case 'bell_ding':
-        soundEngine.playBellDing(volumeScale);
+        soundEngine.playFootsteps('wood', volumeScale);
         break;
       default:
-        soundEngine.playDialogueAdvance();
+        // All other SFX outside approved list (footsteps, doors, TV) are intentionally silent
         break;
     }
   }
 
-  public playSFX(cueType: SpokenSfxCueType, volumeScale = 1.0): number {
-    switch (cueType) {
-      case 'slam':
-        soundEngine.playDoorSlam(volumeScale);
-        return 300;
-      case 'slap':
-        soundEngine.playSlap(volumeScale);
-        return 140;
-      case 'stomp':
-        soundEngine.playFootsteps('hardwood', volumeScale);
-        return 420;
-      case 'snap':
-        soundEngine.playSnap(volumeScale);
-        return 90;
-      case 'clap':
-        soundEngine.playClap(volumeScale);
-        return 140;
-      case 'sip':
-        soundEngine.playGlassClink(volumeScale * 0.85);
-        return 320;
-      case 'mic_drop':
-        soundEngine.playMicDrop(volumeScale);
-        return 360;
-      case 'gasp':
-        soundEngine.playCrowdGasp(volumeScale);
-        return 260;
-      case 'crowd_laugh':
-        soundEngine.playCrowdLaughTrack('laugh', volumeScale);
-        return 620;
-      case 'crowd_cheer':
-        soundEngine.playCrowdApplause(volumeScale * 0.9, 1.0);
-        return 680;
-      case 'music_drop':
-        soundEngine.playDramaBassThud(volumeScale);
-        return 380;
-      default:
-        return 0;
-    }
+  public playSFX(_cueType: SpokenSfxCueType, _volumeScale = 1.0): number {
+    return 0;
   }
 
   public stopSpeech(): void {
@@ -701,12 +412,13 @@ class OfflineStoryAudioEngine {
     highPriority?: boolean;
     immediate?: boolean;
   }): void {
-    // No-op: TTS completely removed
+    // No-op: voice generation & TTS completely removed
   }
 
   /**
-   * Triggers non-voice contextual Web Audio SFX and runs a standard text-reading timer
-   * with zero TTS or speech synthesis dependencies.
+   * Pure text-only story pacing timer (zero spoken audio, zero voice APIs, zero synthetic SFX).
+   * Updates venue background music if a venueId is supplied and fires `onStart` / `onEnd` callbacks
+   * so all written dialogue, cutscenes, and choice branches continue functioning identically.
    */
   public async speakCharacterLine(params: {
     speakerId: CharacterId;
@@ -738,24 +450,11 @@ class OfflineStoryAudioEngine {
     this.currentLineLockKey = params.lineLockKey || null;
     this.activeOwnerKey = params.ownerKey || null;
 
+    if (params.venueId) {
+      backgroundMusicEngine.setVenue(params.venueId);
+    }
+
     const readingDurationMs = this.getMinimumReadingDurationMs(params.text);
-    window.setTimeout(() => {
-      if (this.generationSeq !== mySeq) return;
-      try {
-        soundEngine.triggerContextSfxForBeat({
-          text: params.text,
-          voiceDirection: params.voiceDirection,
-          emotion: params.emotion,
-          gesture: params.gesture,
-          venueId: params.venueId,
-          isCliffhanger: params.isCliffhanger,
-          speakerId: params.speakerId,
-        });
-        backgroundMusicEngine.duckTemporarily(Math.min(readingDurationMs, 2400));
-      } catch {
-        // Never allow SFX errors to disrupt dialogue rendering
-      }
-    }, 0);
 
     try {
       params.onStart?.();
@@ -819,4 +518,4 @@ class OfflineStoryAudioEngine {
   }
 }
 
-export const audioEngine = new OfflineStoryAudioEngine();
+export const audioEngine = new TextOnlyStoryAudioCoordinator();

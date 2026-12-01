@@ -17,6 +17,12 @@ export enum VenueId {
   BOARDROOM_COURT = 'boardroom_court',
   SOUNDSTAGE_STUDIO = 'soundstage_studio',
   POETS_CORNER = 'poets_corner',
+  GEN1_ESTATE_TERRACE = 'gen1_estate_terrace',
+  GEN1_HERITAGE_STUDY = 'gen1_heritage_study',
+  GEN2_MODERN_LOFT = 'gen2_modern_loft',
+  GEN2_FASHION_DISTRICT = 'gen2_fashion_district',
+  GEN3_CREATOR_LOFT = 'gen3_creator_loft',
+  GEN3_COURTSIDE_PARK = 'gen3_courtside_park',
 }
 
 export type GenerationId = 1 | 2 | 3 | 4;

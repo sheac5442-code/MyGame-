@@ -1,18 +1,24 @@
 import { CharacterId } from '../types/game';
-const famAmiyahImg = '/images/characters/fam_3d_amiyah_1795135782879.webp';
-const famJadaImg = '/images/characters/fam_3d_jada_1795135806968.webp';
-const famJohnImg = '/images/characters/fam_3d_john_1795135808204.webp';
-const famJoshImg = '/images/characters/fam_3d_josh_1795135808114.webp';
-const famKaiImg = '/images/characters/fam_3d_kai_1795135783191.webp';
-const famMayaDaughterImg = '/images/characters/fam_3d_maya_daughter_1795135783115.webp';
-const famNovaImg = '/images/characters/fam_3d_nova_1795135782758.webp';
-const famPeterImg = '/images/characters/fam_3d_peter_1795135782881.webp';
-const famPraiseImg = '/images/characters/fam_3d_praise_1795135782196.webp';
-const famRacquelJrImg = '/images/characters/fam_3d_racquel_jr_1795135782639.webp';
-const famSkyImg = '/images/characters/fam_3d_sky_1795135781394.webp';
-const famTylerImg = '/images/characters/fam_3d_tyler_1795135782158.webp';
-const famZaylaImg = '/images/characters/fam_3d_zayla_1795135782036.webp';
 import { ILLUSTRATED_2D_SPRITES } from './illustratedCharacterSprites';
+
+const FAMILY_PORTRAIT_CACHE_VER = 'fam2';
+function familyPortraitUrl(path: string): string {
+  return path.includes('?') ? path : `${path}?v=${FAMILY_PORTRAIT_CACHE_VER}`;
+}
+
+const famAmiyahImg = familyPortraitUrl('/images/characters/fam_3d_amiyah_1795135782879.webp');
+const famJadaImg = familyPortraitUrl('/images/characters/fam_3d_jada_1795135806968.webp');
+const famJohnImg = familyPortraitUrl('/images/characters/fam_3d_john_1795135808204.webp');
+const famJoshImg = familyPortraitUrl('/images/characters/fam_3d_josh_1795135808114.webp');
+const famKaiImg = familyPortraitUrl('/images/characters/fam_3d_kai_1795135783191.webp');
+const famMayaDaughterImg = familyPortraitUrl('/images/characters/fam_3d_maya_daughter_1795135783115.webp');
+const famNovaImg = familyPortraitUrl('/images/characters/fam_3d_nova_1795135782758.webp');
+const famPeterImg = familyPortraitUrl('/images/characters/fam_3d_peter_1795135782881.webp');
+const famPraiseImg = familyPortraitUrl('/images/characters/fam_3d_praise_1795135782196.webp');
+const famRacquelJrImg = familyPortraitUrl('/images/characters/fam_3d_racquel_jr_1795135782639.webp');
+const famSkyImg = familyPortraitUrl('/images/characters/fam_3d_sky_1795135781394.webp');
+const famTylerImg = familyPortraitUrl('/images/characters/fam_3d_tyler_1795135782158.webp');
+const famZaylaImg = familyPortraitUrl('/images/characters/fam_3d_zayla_1795135782036.webp');
 
 export type FamilyRoleCategory =
   | 'Mother'
@@ -102,7 +108,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Mother',
         ageOrLifeStage: 'Age 36 · Mom · Generation 1 Legend',
         linkedCastId: 'amara',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.amara,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.amara),
         swapFileName: 'public/images/characters/char_2d_amara_1795021542528.webp',
         outfitVisualHint:
           'Sleek dark bob, bright orange cropped puffer blazer, black top, distressed jeans & orange high-tops.',
@@ -117,7 +123,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Father',
         ageOrLifeStage: 'Age 37 · Husband · Household Partner',
         linkedCastId: 'devonte',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.devonte,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.devonte),
         swapFileName: 'public/images/characters/char_devonte_1795024546148.webp',
         outfitVisualHint:
           'Curly taper fade, matching bright orange puffer jacket, black tee, ripped black denim & orange high-tops.',
@@ -182,7 +188,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Mother',
         ageOrLifeStage: 'Age 32 · Mom · Filmmaker & Creative',
         linkedCastId: 'zena',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.priya,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.priya),
         swapFileName: 'public/images/characters/char_2d_priya_1795021551395.webp',
         outfitVisualHint:
           'Flowing dark waves, black sheer-mesh cutout bodysuit, olive chain-cargos & crisp white sneakers.',
@@ -197,7 +203,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Father',
         ageOrLifeStage: 'Age 34 · Husband · Showroom Director',
         linkedCastId: 'mateo',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.mateo,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.mateo),
         swapFileName: 'public/images/characters/char_mateo_1795024548946.webp',
         outfitVisualHint:
           'Tapered curls with beard, black fitted tee, olive utility cargo pants & crisp white low-tops.',
@@ -246,7 +252,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Mother',
         ageOrLifeStage: 'Age 34 · Mom · Generation 1 Blueprint',
         linkedCastId: 'saige',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.saige,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.saige),
         swapFileName: 'public/images/characters/char_2d_saige_1795021539256.webp',
         outfitVisualHint:
           'Double space-buns, black "U" varsity hoodie dress, micro cat-eye shades & thigh-high boots.',
@@ -261,7 +267,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Father',
         ageOrLifeStage: 'Age 36 · Husband · D.C. Legal Partner',
         linkedCastId: 'jaden',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.jaden,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.jaden),
         swapFileName: 'public/images/characters/char_jaden_1795024547495.webp',
         outfitVisualHint:
           'Double space-buns, matching black "U" varsity hoodie, black cargo pants & purple-white court sneakers.',
@@ -311,7 +317,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Mother',
         ageOrLifeStage: 'Age 34 · Mom · Generation 1 Comedian',
         linkedCastId: 'nyx',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.nyx,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.nyx),
         swapFileName: 'public/images/characters/char_2d_nyx_1795021540682.webp',
         outfitVisualHint:
           'Pastel-pink punk crop, tattooed sleeves, black "BANGERS" crop tee, leather mini skirt, fishnets & combat boots.',
@@ -326,7 +332,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Father',
         ageOrLifeStage: 'Age 36 · Husband · Chicago Producer',
         linkedCastId: 'axel',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.axel,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.axel),
         swapFileName: 'public/images/characters/char_axel_1795024548078.webp',
         outfitVisualHint:
           'Pastel-pink punk hair, sleeve tattoos, black "BANGERS" tee & ripped blue denim.',
@@ -341,7 +347,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Daughter',
         ageOrLifeStage: 'Age 17 · Daughter · Punk Prodigy',
         linkedCastId: 'phoenix',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.phoenix,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.phoenix),
         swapFileName: 'public/images/characters/char_2d_phoenix.webp',
         outfitVisualHint:
           'Pastel-pink punk crop, black "BANGERS" graphic tee, ripped blue jeans & skate sneakers.',
@@ -391,7 +397,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Mother',
         ageOrLifeStage: 'Age 31 · Mom · Glam & Legacy Heiress',
         linkedCastId: 'maya',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.maya,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.maya),
         swapFileName: 'public/images/characters/char_maya_1795024537196.webp',
         outfitVisualHint:
           'Platinum-blonde waves, white cat-eye shades, full-length white faux-fur coat, tailored white mini & layered pearls.',
@@ -406,7 +412,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Father',
         ageOrLifeStage: 'Age 35 · Husband · Houston Oil Heir',
         linkedCastId: 'raven',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.raven,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.raven),
         swapFileName: 'public/images/characters/char_raven_1795024544422.webp',
         outfitVisualHint:
           'Precision low fade, luxury sunglasses, white fur-collar statement coat & tailored all-white suit.',
@@ -471,7 +477,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Mother',
         ageOrLifeStage: 'Age 34 · Mom · Miami Showstopper',
         linkedCastId: 'raquel',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.raquel,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.raquel),
         swapFileName: 'public/images/characters/char_raquel_1795024539352.webp',
         outfitVisualHint:
           'Waist-length pastel-pink sleek waves, full pink monogram bodysuit & pastel-pink stiletto pumps.',
@@ -486,7 +492,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Father',
         ageOrLifeStage: 'Age 35 · Husband · Miami Mogul',
         linkedCastId: 'romeo',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.romeo,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.romeo),
         swapFileName: 'public/images/characters/char_romeo_1795024550436.webp',
         outfitVisualHint:
           'Precision pastel-pink buzzcut, matching pink monogram zip tracksuit & pink court sneakers.',
@@ -536,7 +542,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Mother',
         ageOrLifeStage: 'Age 34 · Mom · Global Creative Director',
         linkedCastId: 'priya',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.zena,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.zena),
         swapFileName: 'public/images/characters/char_2d_zena_1795021553947.webp',
         outfitVisualHint:
           'Waist-length twin braids, glossy purple #99 varsity jersey, black shorts & purple high-tops.',
@@ -599,7 +605,7 @@ export const FAMILY_HOUSEHOLDS: FamilyHousehold[] = [
         roleCategory: 'Mother',
         ageOrLifeStage: 'Age 34 · Mom · Generation 1 Original',
         linkedCastId: 'jayda',
-        portraitUrl: ILLUSTRATED_2D_SPRITES.jayda,
+        portraitUrl: familyPortraitUrl(ILLUSTRATED_2D_SPRITES.jayda),
         swapFileName: 'public/images/characters/char_2d_jayda_1795021537989.webp',
         outfitVisualHint:
           'High curly puff bun, oversized gold hoops, distressed blue denim vest over vintage graphic tee, ripped denim & combat boots.',

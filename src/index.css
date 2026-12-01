@@ -599,20 +599,21 @@
   display: inline-block;
 }
 
-/* Curse Word Highlight: Vibrant Hot Pink (#FF5CA8) + Crisp Gold Trim (#FFD700) */
+/* Adult Language Styling: Dark Blue with Clean Thin Black Outline (preserves font, size, weight, spacing & animation) */
 .b2b-word-curse {
-  color: #ff5ca8;
-  font-weight: 900;
-  font-size: 1.07em;
-  letter-spacing: 0.025em;
-  -webkit-text-stroke: 0.95px #ffd700;
+  color: #1d4ed8;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  -webkit-text-stroke: 0.7px #000000;
   paint-order: stroke fill;
   text-shadow:
-    -1px -1px 0 #d4af37,
-    1px -1px 0 #d4af37,
-    -1px 1px 0 #d4af37,
-    1px 1px 0 #d4af37,
-    0 2px 6px rgba(0, 0, 0, 0.65);
+    -0.7px -0.7px 0 #000000,
+    0.7px -0.7px 0 #000000,
+    -0.7px 0.7px 0 #000000,
+    0.7px 0.7px 0 #000000;
 }
 
 /* High-Contrast Multi-Color Palette on Deep Velvet Plum Frosted Glass */
@@ -1017,6 +1018,100 @@
   animation: b2bReactSad 1.4s ease-in-out forwards;
 }
 
+/* ============================================================================
+   TV-Series Cutscene Actor Staging Motions (Natural Walk-Ins, Seated, Turns)
+   ============================================================================ */
+@keyframes tvActorWalkInLeft {
+  0% { opacity: 0; translate: -46px 6px; }
+  45% { opacity: 1; translate: -12px -2px; }
+  75% { opacity: 1; translate: -3px 1px; }
+  100% { opacity: 1; translate: 0 0; }
+}
+
+@keyframes tvActorWalkInRight {
+  0% { opacity: 0; translate: 46px 6px; }
+  45% { opacity: 1; translate: 12px -2px; }
+  75% { opacity: 1; translate: 3px 1px; }
+  100% { opacity: 1; translate: 0 0; }
+}
+
+@keyframes tvActorStepForward {
+  0% { translate: 0 8px; filter: brightness(0.95); }
+  55% { translate: 0 -4px; filter: brightness(1.03); }
+  100% { translate: 0 -2px; filter: brightness(1); }
+}
+
+@keyframes tvActorSkateIn {
+  0% { opacity: 0; translate: -64px 2px; rotate: -2.4deg; }
+  65% { opacity: 1; translate: 5px -1px; rotate: 0.9deg; }
+  100% { opacity: 1; translate: 0 0; rotate: 0deg; }
+}
+
+@keyframes tvActorElevatorStep {
+  0% { opacity: 0.25; translate: 0 14px; scale: 0.94; }
+  70% { opacity: 1; translate: 0 -2px; scale: 1.01; }
+  100% { opacity: 1; translate: 0 0; scale: 1; }
+}
+
+@keyframes tvActorSeatedSettle {
+  0% { translate: 0 5px; }
+  50% { translate: 0 1px; }
+  100% { translate: 0 3px; }
+}
+
+@keyframes tvActorTurnSuspicious {
+  0% { rotate: 0deg; translate: 0 0; }
+  30% { rotate: -2.2deg; translate: -4px 0; }
+  70% { rotate: 1.8deg; translate: 3px -1px; }
+  100% { rotate: 0.6deg; translate: 1px 0; }
+}
+
+@keyframes tvActorRooftopPresence {
+  0%, 100% { translate: 0 0; rotate: 0deg; }
+  50% { translate: 2px -2px; rotate: 0.55deg; }
+}
+
+@keyframes tvActorCloseupFocus {
+  0% { translate: 0 6px; scale: 0.985; }
+  100% { translate: 0 -2px; scale: 1.03; }
+}
+
+.tv-actor-walk-left {
+  animation: tvActorWalkInLeft 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tv-actor-walk-right {
+  animation: tvActorWalkInRight 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tv-actor-step-forward {
+  animation: tvActorStepForward 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tv-actor-skate-in {
+  animation: tvActorSkateIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tv-actor-elevator-step {
+  animation: tvActorElevatorStep 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tv-actor-seated {
+  animation: tvActorSeatedSettle 2.8s ease-in-out infinite alternate;
+}
+
+.tv-actor-turn-suspicious {
+  animation: tvActorTurnSuspicious 1.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tv-actor-rooftop-sway {
+  animation: tvActorRooftopPresence 4.6s ease-in-out infinite;
+}
+
+.tv-actor-closeup {
+  animation: tvActorCloseupFocus 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .b2b-type-char,
   .tv-cam-wide-establish,
@@ -1027,6 +1122,15 @@
   .tv-flashbulb-layer,
   .tv-split-left,
   .tv-split-right,
+  .tv-actor-walk-left,
+  .tv-actor-walk-right,
+  .tv-actor-step-forward,
+  .tv-actor-skate-in,
+  .tv-actor-elevator-step,
+  .tv-actor-seated,
+  .tv-actor-turn-suspicious,
+  .tv-actor-rooftop-sway,
+  .tv-actor-closeup,
   .b2b-call-stat-badge,
   .b2b-video-speaker-glow,
   .b2b-char-breathe,

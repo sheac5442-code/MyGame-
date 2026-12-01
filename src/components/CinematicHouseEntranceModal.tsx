@@ -26,6 +26,7 @@ import {
 } from '../services/audioAndVoice';
 import { getEffectivePortrait } from '../services/customPortraitStorage';
 import { DEFAULT_BACKGROUND_IMAGE, handleLocalImageError } from '../services/localAssetLoader';
+import { soundEngine } from '../services/soundEngine';
 import {
   CharacterId,
   CharacterRelationshipState,
@@ -236,25 +237,26 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
     audioEngine.unlockAudio();
     audioEngine.clearLineLock();
 
-    // Step 1: Limo Arrival at Front Gates
-    audioEngine.playSfx('door_open', 0.9);
-    audioEngine.playDramaStinger();
+    // Step 1: Limo Arrival at Front Gates (no door visibly opening yet)
 
-    // After 1.5s, transition to walking up front steps with heels
+    // After 1.5s, transition to walking up front steps on concrete driveway
     addTimer(() => {
       setStep('walking_doors');
-      audioEngine.playSfx('heels_walk', 1.0);
+      soundEngine.playFootsteps('concrete', 0.9);
       setWalkingProgress(45);
     }, 1500);
 
-    // After 3.0s, front double doors swing open into Grand Foyer
+    // After 3.0s, front double doors swing open into Grand Foyer marble tile
     addTimer(() => {
       setStep('foyer_reveal');
       setWalkingProgress(100);
-      audioEngine.playSfx('door_open', 1.1);
-      audioEngine.playSfx('camera_shutter', 0.9);
-      audioEngine.playSfx('bell_ding', 0.8);
+      soundEngine.playDoorOpen(0.95);
     }, 3000);
+
+    // Subtle tile footsteps as she steps inside the foyer
+    addTimer(() => {
+      soundEngine.playFootsteps('tile', 0.8);
+    }, 3450);
 
     // After 4.2s, the new girl steps into center frame and introduces herself out loud!
     addTimer(() => {

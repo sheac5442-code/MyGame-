@@ -27,6 +27,7 @@ import {
 import { getEffectivePortrait } from '../services/customPortraitStorage';
 import { enforceMildProfanityFilter } from '../utils/dialogueContentFilter';
 import { CastPortraitImg } from './CastPortraitImg';
+import { CurseStyledText } from './AnimatedDialogueText';
 
 interface SocialShadeFeedProps {
   posts: SocialPost[];
@@ -512,7 +513,7 @@ export const SocialShadeFeed: React.FC<SocialShadeFeedProps> = ({
               {/* Caption & Actions */}
               <div className="p-4 space-y-3">
                 <p className="text-sm sm:text-base text-slate-100 leading-relaxed">
-                  {post.caption}
+                  <CurseStyledText text={post.caption} />
                 </p>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
@@ -567,7 +568,9 @@ export const SocialShadeFeed: React.FC<SocialShadeFeedProps> = ({
                       />
                       <div className="min-w-0 flex-1 text-xs">
                         <span className="font-bold text-white mr-1.5">{c.authorName}</span>
-                        <span className="text-slate-300">{c.text}</span>
+                        <span className="text-slate-300">
+                          <CurseStyledText text={c.text} />
+                        </span>
                       </div>
                     </div>
                   ))}
