@@ -352,7 +352,7 @@ export function resolveActiveSceneWardrobe(ctx: WardrobeContextInput): ResolvedW
  */
 export function useStyledCharacterPortrait(
   ctx: WardrobeContextInput & { fallbackSrc?: string }
-): { portraitSrc: string; wardrobe: ResolvedWardrobeLook } {
+): { portraitSrc: string; rawPortraitUrl: string; wardrobe: ResolvedWardrobeLook } {
   const member = lookupCharacterMeta(ctx.characterId);
   const rawPortraitUrl =
     ctx.fallbackSrc ||
@@ -419,5 +419,5 @@ export function useStyledCharacterPortrait(
     };
   }, [ctx.characterId, rawPortraitUrl, wardrobe.visualSpec]);
 
-  return { portraitSrc: styledUrl || rawPortraitUrl, wardrobe };
+  return { portraitSrc: styledUrl || rawPortraitUrl, rawPortraitUrl, wardrobe };
 }

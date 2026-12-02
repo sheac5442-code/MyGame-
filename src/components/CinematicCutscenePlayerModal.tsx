@@ -1154,16 +1154,6 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
                           : 'w-[54vw] sm:w-[32vw] md:w-[280px] lg:w-[320px] h-[min(94%,52dvh)] sm:h-[min(95%,56dvh)] max-h-[510px]'
                     }`}
                   >
-                    {/* Realistic Floor Contact Shadow Anchored Directly Beneath Shoes */}
-                    <div
-                      aria-hidden="true"
-                      className="absolute bottom-[0.4%] left-1/2 -translate-x-1/2 w-[58%] h-[16px] rounded-full pointer-events-none"
-                      style={{
-                        background:
-                          'radial-gradient(ellipse at center, rgba(4,3,9,0.74) 0%, rgba(4,3,9,0.34) 52%, transparent 78%)',
-                        filter: 'blur(3px)',
-                      }}
-                    />
                     <AnimatedCastCharacter
                       characterId={meta.rigCharacterId}
                       rigIdOverride={meta.rigCharacterId}

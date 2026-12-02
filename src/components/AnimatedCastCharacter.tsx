@@ -1425,7 +1425,7 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
             compactPreview
               ? 'w-full h-full max-w-full max-h-full object-contain object-bottom'
               : 'h-full w-auto max-w-none shrink-0'
-          } block pointer-events-none drop-shadow-[0_0_8px_rgba(0,0,0,0.34)]`}
+          } block pointer-events-none`}
         />
       </div>
     </div>

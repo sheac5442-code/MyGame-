@@ -5,6 +5,8 @@ import {
   resolveIllustrated2DSpriteUrl,
 } from '../data/illustratedCharacterSprites';
 
+import { purgeAllSpriteCaches } from './characterRigEngine';
+
 /**
  * Custom Portrait Storage & Management System
  * Stores player selfies and custom character portraits in local storage.
@@ -13,7 +15,7 @@ import {
 
 const STORAGE_KEY = 'bgm_custom_portraits_db';
 const ART_STYLE_VERSION_KEY = 'bgm_art_style_version';
-const CURRENT_ART_STYLE_VERSION = '3d_semirealistic_unified_v6';
+const CURRENT_ART_STYLE_VERSION = '3d_semirealistic_unified_v8';
 
 export function purgeLegacyPortraitCaches(): void {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
@@ -44,6 +46,7 @@ export function purgeLegacyPortraitCaches(): void {
       localStorage.setItem('bgm_chat_avatar', sanitized);
     }
 
+    purgeAllSpriteCaches(true);
     localStorage.setItem(ART_STYLE_VERSION_KEY, CURRENT_ART_STYLE_VERSION);
   } catch (err) {
     console.warn('Failed to purge legacy portrait caches', err);

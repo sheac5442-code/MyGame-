@@ -423,9 +423,16 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
       }
     }
 
+    const uniqueRes = storyContinuityEngine.ensureUniqueBeat(
+      { ...beat, text: rawText },
+      episode?.code || 'S01E01',
+      relationships,
+      continuityDb
+    );
+
     return {
-      text: rawText,
-      hasContinuity,
+      text: uniqueRes.beat.text,
+      hasContinuity: hasContinuity || uniqueRes.wasRewritten,
     };
   };
 

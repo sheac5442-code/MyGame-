@@ -3,7 +3,10 @@ import {
   ILLUSTRATED_2D_SPRITES,
   Illustrated2DCharacterId,
 } from '../data/illustratedCharacterSprites';
-import { getCharacterHeadshotUrl } from '../services/characterRigEngine';
+import {
+  getCharacterHeadshotUrl,
+  getTransparentCharacterCutoutUrl,
+} from '../services/characterRigEngine';
 import { normalizeLocalImagePath } from '../services/localAssetLoader';
 import { useStyledCharacterPortrait } from '../services/wardrobeEngine';
 import { CharacterId, DialogueBeat, EpisodeData, VenueId } from '../types/game';
@@ -22,6 +25,10 @@ interface CastPortraitImgProps {
   fallbackSrc?: string;
   /** When true, crops a clean centered headshot directly from the character's sprite artwork for circular avatars. */
   headshot?: boolean;
+  /** When true, renders a defringed transparent-background PNG cutout (zero white/gray studio box) for video call tiles. */
+  transparentCutout?: boolean;
+  /** Framing for transparentCutout mode ('bust' for FaceTime tiles, 'full' for full-body). Defaults to 'bust'. */
+  cutoutCropMode?: 'bust' | 'full';
 }
 
 function normalizeCastPortraitId(id: string): string {
@@ -47,9 +54,11 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
   equippedOutfitId,
   fallbackSrc,
   headshot = false,
+  transparentCutout = false,
+  cutoutCropMode = 'bust',
 }) => {
   const normalizedId = normalizeCastPortraitId(String(characterId));
-  const { portraitSrc } = useStyledCharacterPortrait({
+  const { portraitSrc, rawPortraitUrl, wardrobe } = useStyledCharacterPortrait({
     characterId: normalizedId as CharacterId,
     seasonNumber,
     episode,
@@ -66,10 +75,14 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
     ILLUSTRATED_2D_SPRITES.carmen;
 
   const primarySrc = normalizeLocalImagePath(portraitSrc || fallbackSrc || canonicalFallback);
+  const rawCutoutSource = normalizeLocalImagePath(
+    rawPortraitUrl || fallbackSrc || canonicalFallback
+  );
   const normalizedFallback = fallbackSrc ? normalizeLocalImagePath(fallbackSrc) : canonicalFallback;
 
   const [fallbackTier, setFallbackTier] = useState<0 | 1 | 2>(0);
   const [headshotSrc, setHeadshotSrc] = useState<string | null>(null);
+  const [cutoutSrc, setCutoutSrc] = useState<string | null>(null);
 
   useEffect(() => {
     setFallbackTier(0);
@@ -86,7 +99,50 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
         : ILLUSTRATED_2D_SPRITES.carmen;
 
   useEffect(() => {
-    if (!headshot) {
+    if (!transparentCutout) {
+      setCutoutSrc(null);
+      return;
+    }
+    let cancelled = false;
+    const sourceForCutout =
+      fallbackTier === 0
+        ? rawCutoutSource || canonicalFallback
+        : fallbackTier === 1
+          ? normalizedFallback
+          : ILLUSTRATED_2D_SPRITES.carmen;
+    const activeWardrobeSpec =
+      wardrobe.visualSpec.recolorStrength > 0.01 ? wardrobe.visualSpec : null;
+
+    getTransparentCharacterCutoutUrl(
+      normalizedId as CharacterId,
+      sourceForCutout,
+      activeWardrobeSpec,
+      cutoutCropMode
+    )
+      .then((pngUrl) => {
+        if (!cancelled && pngUrl) {
+          setCutoutSrc(pngUrl);
+        }
+      })
+      .catch(() => {
+        // Keep transparent placeholder until fallback resolves cleanly
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    transparentCutout,
+    cutoutCropMode,
+    normalizedId,
+    rawCutoutSource,
+    normalizedFallback,
+    canonicalFallback,
+    fallbackTier,
+    wardrobe.visualSpec,
+  ]);
+
+  useEffect(() => {
+    if (!headshot || transparentCutout) {
       setHeadshotSrc(null);
       return;
     }
@@ -104,9 +160,15 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [headshot, normalizedId, baseSrc, canonicalFallback]);
+  }, [headshot, transparentCutout, normalizedId, baseSrc, canonicalFallback]);
 
-  const resolvedSrc = (headshot && headshotSrc) || baseSrc || canonicalFallback;
+  if (transparentCutout && !cutoutSrc) {
+    return <div aria-label={alt} className={`${className} opacity-0 pointer-events-none`} />;
+  }
+
+  const resolvedSrc = transparentCutout
+    ? cutoutSrc || canonicalFallback
+    : (headshot && headshotSrc) || baseSrc || canonicalFallback;
   const isExternalHttp =
     resolvedSrc.startsWith('http://') || resolvedSrc.startsWith('https://');
 
@@ -122,11 +184,14 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
         if (headshotSrc) {
           setHeadshotSrc(null);
         }
+        if (cutoutSrc) {
+          setCutoutSrc(null);
+        }
         setFallbackTier((prev) => (prev < 2 ? ((prev + 1) as 0 | 1 | 2) : prev));
       }}
       className={`${className} text-transparent select-none`}
       style={
-        headshot
+        headshot && !transparentCutout
           ? { objectFit: 'cover', objectPosition: 'top center' }
           : undefined
       }

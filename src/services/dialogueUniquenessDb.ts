@@ -125,12 +125,128 @@ function computeJaccardSimilarity(a: Set<string>, b: Set<string>): number {
   return union === 0 ? 0 : intersection / union;
 }
 
+const USED_DIALOGUE_REGISTRY_STORAGE_KEY = 'b2b_used_dialogue_registry_v1';
+const MAX_PERSISTED_DIALOGUE_RECORDS = 2200;
+const MAX_PERSISTED_SCENARIO_IDS = 1200;
+
+interface PersistedDialogueRegistryPayload {
+  records: DialogueUniquenessRecord[];
+  usedScenarioIds: string[];
+  resolvedBySlotKey?: Record<string, string>;
+}
+
 class DialogueUniquenessDatabase {
   private records: DialogueUniquenessRecord[] = [];
   private byExactNormalized = new Map<string, DialogueUniquenessRecord>();
   private byStructuralSkeleton = new Map<string, DialogueUniquenessRecord>();
   private tokenSetsByConversationId = new Map<string, Set<string>>();
   private usedScenarioIds = new Set<string>();
+  private resolvedBySlotKey = new Map<string, string>();
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() {
+    this.hydrateFromStorage();
+  }
+
+  private hydrateFromStorage(): void {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      const raw = window.localStorage.getItem(USED_DIALOGUE_REGISTRY_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<PersistedDialogueRegistryPayload>;
+      if (Array.isArray(parsed.usedScenarioIds)) {
+        parsed.usedScenarioIds.forEach((id) => {
+          if (typeof id === 'string' && id.trim()) {
+            this.usedScenarioIds.add(id);
+          }
+        });
+      }
+      if (parsed.resolvedBySlotKey && typeof parsed.resolvedBySlotKey === 'object') {
+        Object.entries(parsed.resolvedBySlotKey).forEach(([slot, text]) => {
+          if (typeof slot === 'string' && typeof text === 'string' && text.trim()) {
+            this.resolvedBySlotKey.set(slot, text);
+          }
+        });
+      }
+      if (Array.isArray(parsed.records)) {
+        parsed.records.slice(-MAX_PERSISTED_DIALOGUE_RECORDS).forEach((rec) => {
+          if (!rec || typeof rec.text !== 'string') return;
+          const normalizedText =
+            rec.normalizedText || normalizeDialogueForComparison(rec.text);
+          const structuralSkeleton =
+            rec.structuralSkeleton || buildDialogueStructuralSkeleton(rec.text);
+          const hydrated: DialogueUniquenessRecord = {
+            conversationId:
+              rec.conversationId || `hydrated_${this.records.length}_${Date.now()}`,
+            text: rec.text,
+            normalizedText,
+            structuralSkeleton,
+            characterId: rec.characterId || 'unknown',
+            episodeCode: rec.episodeCode || 'LIVE',
+            sceneLabel: rec.sceneLabel || 'scene',
+            communicationType: rec.communicationType || 'main_episode',
+            situation: rec.situation || 'general',
+            recordedAt: typeof rec.recordedAt === 'number' ? rec.recordedAt : Date.now(),
+          };
+          this.records.push(hydrated);
+          if (normalizedText && !this.byExactNormalized.has(normalizedText)) {
+            this.byExactNormalized.set(normalizedText, hydrated);
+          }
+          if (structuralSkeleton && !this.byStructuralSkeleton.has(structuralSkeleton)) {
+            this.byStructuralSkeleton.set(structuralSkeleton, hydrated);
+          }
+          this.tokenSetsByConversationId.set(
+            hydrated.conversationId,
+            extractSignificantTokenSet(structuralSkeleton)
+          );
+        });
+      }
+    } catch {
+      // Ignore malformed storage entries
+    }
+  }
+
+  private schedulePersist(): void {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (this.saveTimer !== null) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.persistNow();
+    }, 120);
+  }
+
+  public persistNow(): void {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      const recentRecords = this.records.slice(-MAX_PERSISTED_DIALOGUE_RECORDS);
+      const recentScenarios = Array.from(this.usedScenarioIds).slice(
+        -MAX_PERSISTED_SCENARIO_IDS
+      );
+      const slotEntries = Array.from(this.resolvedBySlotKey.entries()).slice(-900);
+      const payload: PersistedDialogueRegistryPayload = {
+        records: recentRecords,
+        usedScenarioIds: recentScenarios,
+        resolvedBySlotKey: Object.fromEntries(slotEntries),
+      };
+      window.localStorage.setItem(USED_DIALOGUE_REGISTRY_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore quota errors in restricted storage environments
+    }
+  }
+
+  public getResolvedForSlot(slotKey: string): string | undefined {
+    return slotKey ? this.resolvedBySlotKey.get(slotKey) : undefined;
+  }
+
+  public setResolvedForSlot(slotKey: string, text: string): void {
+    if (!slotKey || !text) return;
+    this.resolvedBySlotKey.set(slotKey, text);
+    if (this.resolvedBySlotKey.size > 1400) {
+      const oldestKey = this.resolvedBySlotKey.keys().next().value;
+      if (oldestKey) this.resolvedBySlotKey.delete(oldestKey);
+    }
+    this.schedulePersist();
+  }
 
   public checkOriginality(
     text: string,
@@ -141,8 +257,8 @@ class DialogueUniquenessDatabase {
   ): OriginalityCheckResult {
     const normalized = normalizeDialogueForComparison(text);
     const skeleton = buildDialogueStructuralSkeleton(text);
-    const threshold = options?.nearDuplicateThreshold ?? 0.78;
-    const minWords = options?.ignoreShortUnderWords ?? 6;
+    const threshold = options?.nearDuplicateThreshold ?? 0.72;
+    const minWords = options?.ignoreShortUnderWords ?? 5;
 
     const exactMatch = this.byExactNormalized.get(normalized);
     if (exactMatch) {
@@ -170,7 +286,7 @@ class DialogueUniquenessDatabase {
       if (candidateTokens.size >= 4) {
         let highestSim = 0;
         let closest: DialogueUniquenessRecord | undefined;
-        // Compare against recent and same-length-band records for fast O(N) checks
+        // Compare against recent records for fast O(N) checks
         const total = this.records.length;
         const startIdx = Math.max(0, total - 2500);
         for (let i = startIdx; i < total; i++) {
@@ -180,7 +296,7 @@ class DialogueUniquenessDatabase {
           const sizeRatio =
             Math.min(candidateTokens.size, existingTokens.size) /
             Math.max(candidateTokens.size, existingTokens.size);
-          if (sizeRatio < 0.55) continue;
+          if (sizeRatio < 0.5) continue;
           const sim = computeJaccardSimilarity(candidateTokens, existingTokens);
           if (sim > highestSim) {
             highestSim = sim;
@@ -222,8 +338,11 @@ class DialogueUniquenessDatabase {
   }): DialogueUniquenessRecord {
     const normalizedText = normalizeDialogueForComparison(entry.text);
     const structuralSkeleton = buildDialogueStructuralSkeleton(entry.text);
+    const uniqueConvId = this.tokenSetsByConversationId.has(entry.conversationId)
+      ? `${entry.conversationId}_${this.records.length}`
+      : entry.conversationId;
     const record: DialogueUniquenessRecord = {
-      conversationId: entry.conversationId,
+      conversationId: uniqueConvId,
       text: entry.text,
       normalizedText,
       structuralSkeleton,
@@ -236,6 +355,9 @@ class DialogueUniquenessDatabase {
     };
 
     this.records.push(record);
+    if (this.records.length > MAX_PERSISTED_DIALOGUE_RECORDS + 300) {
+      this.records = this.records.slice(-MAX_PERSISTED_DIALOGUE_RECORDS);
+    }
     if (normalizedText && !this.byExactNormalized.has(normalizedText)) {
       this.byExactNormalized.set(normalizedText, record);
     }
@@ -246,11 +368,13 @@ class DialogueUniquenessDatabase {
       record.conversationId,
       extractSignificantTokenSet(structuralSkeleton)
     );
+    this.schedulePersist();
     return record;
   }
 
   public markScenarioUsed(scenarioId: string): void {
     this.usedScenarioIds.add(scenarioId);
+    this.schedulePersist();
   }
 
   public isScenarioUsed(scenarioId: string): boolean {
@@ -308,3 +432,4 @@ class DialogueUniquenessDatabase {
 }
 
 export const dialogueUniquenessDb = new DialogueUniquenessDatabase();
+export const usedDialogueRegistry = dialogueUniquenessDb;

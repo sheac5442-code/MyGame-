@@ -5,6 +5,24 @@ import {
 } from './mouthCalibrationStore';
 import { normalizeLocalImagePath } from './localAssetLoader';
 
+/**
+ * Pipeline version stamp appended to all character rig & portrait cache keys so updates to
+ * transparent cutout matting, floor-shadow stripping, and shoe-sole defringing automatically
+ * regenerate cached sprites across Generation 1, Generation 2, Generation 3, and Generation 4.
+ */
+export const CHARACTER_RIG_PIPELINE_VERSION = 'v8_clean_alpha_defringe';
+const SPRITE_CACHE_VERSION_STORAGE_KEY = 'b2b_sprite_cache_version';
+
+/**
+ * Canonical prompt specification for generating character sprites across all generations (G1–G4).
+ * Enforces a flat, shadowless studio backdrop and crisp footwear contours for zero-halo alpha matting.
+ */
+export const CHARACTER_SPRITE_GENERATION_PROMPT_RULES =
+  'Full-body standing character portrait facing forward, centered with full headroom and complete shoes visible. ' +
+  'Render on a completely flat, solid, uniform studio background with ZERO cast floor shadows, ZERO drop shadows, ' +
+  'ZERO ambient occlusion puddles, ZERO floor horizon lines, ZERO concrete textures, and ZERO ground reflections. ' +
+  'Keep crisp, clean, high-contrast edges around shoe soles, heels, ankles, laces, and hair for transparent PNG cutout matting.';
+
 const dynamicRigAliases = new Map<string, string>();
 
 // Canonical rig aliases for legacy IDs, replacement variants, and non-cast speakers
@@ -1541,6 +1559,83 @@ const CHARACTER_PRIORS: Record<string, CharacterCalibrationPrior> = {
 const rigCache = new Map<string, Promise<RiggedCharacterAsset>>();
 const styledPortraitCache = new Map<string, Promise<string>>();
 const headshotPortraitCache = new Map<string, Promise<string>>();
+const transparentCutoutCache = new Map<string, Promise<string>>();
+
+let spriteCachePurgeExecuted = false;
+
+/**
+ * Clears and invalidates all in-memory, localStorage, CacheStorage, and IndexedDB sprite caches
+ * whenever CHARACTER_RIG_PIPELINE_VERSION changes (or when forced), without touching user saves
+ * or custom camera uploads.
+ */
+export function purgeAllSpriteCaches(force = false): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const storedVersion = window.localStorage?.getItem(SPRITE_CACHE_VERSION_STORAGE_KEY);
+    if (!force && (spriteCachePurgeExecuted || storedVersion === CHARACTER_RIG_PIPELINE_VERSION)) {
+      spriteCachePurgeExecuted = true;
+      return;
+    }
+    spriteCachePurgeExecuted = true;
+
+    rigCache.clear();
+    styledPortraitCache.clear();
+    headshotPortraitCache.clear();
+    transparentCutoutCache.clear();
+
+    if (window.localStorage) {
+      const staleKeyPatterns = [
+        'b2b_sprite_',
+        'bgm_sprite_',
+        'b2b_cutout_',
+        'bgm_portrait_cache_',
+        'b2b_rig_cache_',
+      ];
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (!k) continue;
+        const lower = k.toLowerCase();
+        if (staleKeyPatterns.some((prefix) => lower.startsWith(prefix))) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+      window.localStorage.setItem(
+        SPRITE_CACHE_VERSION_STORAGE_KEY,
+        CHARACTER_RIG_PIPELINE_VERSION
+      );
+    }
+
+    if (typeof window.caches !== 'undefined' && typeof window.caches.keys === 'function') {
+      window.caches
+        .keys()
+        .then((names) => {
+          names.forEach((name) => {
+            if (/sprite|portrait|character|cutout/i.test(name)) {
+              window.caches.delete(name).catch(() => {});
+            }
+          });
+        })
+        .catch(() => {});
+    }
+
+    if (typeof window.indexedDB !== 'undefined' && typeof window.indexedDB.deleteDatabase === 'function') {
+      const legacySpriteDbs = ['b2b_sprite_cache', 'bgm_sprite_cache', 'character_sprite_cache'];
+      legacySpriteDbs.forEach((dbName) => {
+        try {
+          window.indexedDB.deleteDatabase(dbName);
+        } catch {
+          // ignore unavailable IDB
+        }
+      });
+    }
+  } catch {
+    // ignore storage access issues in restricted iframes
+  }
+}
+
+purgeAllSpriteCaches(false);
 
 function createCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -1655,7 +1750,7 @@ export function getCharacterHeadshotUrl(
   if (!normalizedUrl || normalizedUrl.startsWith('data:image/svg')) {
     return Promise.resolve(normalizedUrl);
   }
-  const cacheKey = `${String(characterId || '').toLowerCase()}::${normalizedUrl}`;
+  const cacheKey = `${CHARACTER_RIG_PIPELINE_VERSION}::${String(characterId || '').toLowerCase()}::${normalizedUrl}`;
   const existing = headshotPortraitCache.get(cacheKey);
   if (existing) {
     return existing;
@@ -1742,7 +1837,7 @@ export function getStyledCharacterPortraitUrl(
   if (!wardrobeSpec || !imageUrl || imageUrl.startsWith('data:image/svg')) {
     return Promise.resolve(imageUrl);
   }
-  const cacheKey = `${characterId}::${imageUrl}::${wardrobeSpec.cacheKey}`;
+  const cacheKey = `${CHARACTER_RIG_PIPELINE_VERSION}::${characterId}::${imageUrl}::${wardrobeSpec.cacheKey}`;
   const existing = styledPortraitCache.get(cacheKey);
   if (existing) {
     return existing;
@@ -1822,6 +1917,86 @@ export function getStyledCharacterPortraitUrl(
 }
 
 /**
+ * Generates & caches a crisp transparent-background PNG character cutout (zero white/gray studio box)
+ * directly from the defringed rigged character canvas, for use inside Group Video / FaceTime and Dual Call tiles.
+ */
+export function getTransparentCharacterCutoutUrl(
+  characterId: CharacterId,
+  imageUrl: string,
+  wardrobeSpec?: WardrobeVisualSpec | null,
+  cropMode: 'bust' | 'full' = 'bust'
+): Promise<string> {
+  const normalizedUrl = normalizeLocalImagePath(imageUrl);
+  if (!normalizedUrl || normalizedUrl.startsWith('data:image/svg')) {
+    return Promise.resolve(normalizedUrl);
+  }
+  const styleKey = wardrobeSpec?.cacheKey || 'default';
+  const cacheKey = `${CHARACTER_RIG_PIPELINE_VERSION}::${cropMode}::${String(characterId || '').toLowerCase()}::${normalizedUrl}::${styleKey}`;
+  const existing = transparentCutoutCache.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+  if (transparentCutoutCache.size >= 64) {
+    const oldest = transparentCutoutCache.keys().next().value;
+    if (oldest) transparentCutoutCache.delete(oldest);
+  }
+
+  const task = (async () => {
+    const rig = await getRiggedCharacterAsset(characterId, normalizedUrl, null, wardrobeSpec || null);
+    if (
+      !rig ||
+      rig.width <= 0 ||
+      rig.height <= 0 ||
+      rig.bodyCoreCanvas.width <= 0 ||
+      rig.bodyCoreCanvas.height <= 0 ||
+      rig.headCanvas.width <= 0 ||
+      rig.headCanvas.height <= 0
+    ) {
+      return normalizedUrl;
+    }
+
+    const srcH =
+      cropMode === 'bust'
+        ? Math.min(
+            rig.height,
+            Math.max(48, Math.round(Math.max(rig.joints.hipY * 1.04, rig.joints.neckY * 2.45)))
+          )
+        : rig.height;
+    const outW = cropMode === 'bust' ? 320 : Math.min(512, Math.max(220, rig.width));
+    const outH = cropMode === 'bust' ? 380 : Math.round((outW / Math.max(1, rig.width)) * srcH);
+
+    const c = createCanvas(outW, outH);
+    const pctx = c.getContext('2d');
+    if (!pctx) return normalizedUrl;
+
+    pctx.clearRect(0, 0, outW, outH);
+    pctx.imageSmoothingEnabled = true;
+    pctx.imageSmoothingQuality = 'high';
+
+    const scale = Math.min((outW * 0.96) / Math.max(1, rig.width), (outH * 0.96) / Math.max(1, srcH));
+    const drawW = rig.width * scale;
+    const drawH = srcH * scale;
+    const rawDx = outW * 0.5 - rig.face.centerX * scale;
+    const dx = Math.max(outW - drawW - 4, Math.min(4, rawDx));
+    const dy = outH - drawH;
+
+    pctx.drawImage(rig.bodyCoreCanvas, 0, 0, rig.width, srcH, dx, dy, drawW, drawH);
+    pctx.drawImage(rig.headCanvas, 0, 0, rig.width, srcH, dx, dy, drawW, drawH);
+
+    const url = c.toDataURL('image/png');
+    c.width = 0;
+    c.height = 0;
+    return url;
+  })().catch(() => {
+    transparentCutoutCache.delete(cacheKey);
+    return normalizedUrl;
+  });
+
+  transparentCutoutCache.set(cacheKey, task);
+  return task;
+}
+
+/**
  * Extracts a clean, grounded 2D illustrated Episode-style character asset from its studio sprite,
  * removes exterior studio backdrop + enclosed arm/leg backdrop gaps with row-adaptive matting
  * and spill decontamination, applies Seasonal & Scene Wardrobe Styling, and splits into articulated layers.
@@ -1834,7 +2009,7 @@ export function getRiggedCharacterAsset(
 ): Promise<RiggedCharacterAsset> {
   const normalizedUrl = normalizeLocalImagePath(imageUrl);
   const styleKey = wardrobeSpec?.cacheKey || outfitTintHex || 'default';
-  const cacheKey = `${characterId}::${normalizedUrl}::${styleKey}`;
+  const cacheKey = `${CHARACTER_RIG_PIPELINE_VERSION}::${characterId}::${normalizedUrl}::${styleKey}`;
   const existing = rigCache.get(cacheKey);
   if (existing) {
     // Refresh LRU order
@@ -1886,17 +2061,33 @@ export function getRiggedCharacterAsset(
 export function clearCharacterRigCache(characterId?: string): void {
   if (!characterId) {
     rigCache.clear();
+    styledPortraitCache.clear();
+    headshotPortraitCache.clear();
+    transparentCutoutCache.clear();
     return;
   }
   const norm = normalizeMouthCalibrationKey(characterId);
+  const pruneMap = (map: Map<string, unknown>) => {
+    for (const key of Array.from(map.keys())) {
+      const parts = key.split('::');
+      const keyChar = normalizeMouthCalibrationKey(parts[1] || parts[0] || '');
+      if (keyChar === norm || key.toLowerCase().includes(norm)) {
+        map.delete(key);
+      }
+    }
+  };
   let removed = 0;
   for (const key of Array.from(rigCache.keys())) {
-    const keyChar = normalizeMouthCalibrationKey(key.split('::')[0]);
+    const parts = key.split('::');
+    const keyChar = normalizeMouthCalibrationKey(parts[1] || parts[0] || '');
     if (keyChar === norm || key.toLowerCase().includes(norm)) {
       rigCache.delete(key);
       removed++;
     }
   }
+  pruneMap(styledPortraitCache);
+  pruneMap(headshotPortraitCache);
+  pruneMap(transparentCutoutCache);
   if (removed === 0) {
     rigCache.clear();
   }
@@ -2511,6 +2702,24 @@ async function buildRiggedAsset(
   const upperWallSpan =
     Math.max(upperWallR, upperWallG, upperWallB) - Math.min(upperWallR, upperWallG, upperWallB);
 
+  let floorSumR = 0;
+  let floorSumG = 0;
+  let floorSumB = 0;
+  let floorCnt = 0;
+  const floorSampleMinY = Math.floor(origH * 0.86);
+  const floorSampleMaxY = Math.min(origH - 1, Math.floor(origH * 0.97));
+  for (let y = floorSampleMinY; y <= floorSampleMaxY; y++) {
+    floorSumR += rowBgR[y];
+    floorSumG += rowBgG[y];
+    floorSumB += rowBgB[y];
+    floorCnt++;
+  }
+  const floorRefR = floorCnt > 0 ? floorSumR / floorCnt : upperWallR;
+  const floorRefG = floorCnt > 0 ? floorSumG / floorCnt : upperWallG;
+  const floorRefB = floorCnt > 0 ? floorSumB / floorCnt : upperWallB;
+  const floorRefLum = (floorRefR + floorRefG + floorRefB) / 3;
+  const hasDarkerConcreteFloor = floorRefLum < upperWallLum - 10;
+
   // Detect uniform studio backdrops directly from the border pixels too (works even on base64-inlined JPEGs)
   const hasUniformStudioBorder =
     !isNativeTransparentPng &&
@@ -2583,6 +2792,54 @@ async function buildRiggedAsset(
     return false;
   };
 
+  // Local 4-neighbor RGB gradient magnitude (guards shadow sweeps from jumping across crisp shoe/heel contours)
+  const getLocalGrad = (x: number, y: number): number => {
+    const cIdx = (y * origW + x) * 4;
+    const cr = data[cIdx];
+    const cg = data[cIdx + 1];
+    const cb = data[cIdx + 2];
+    let maxStep = 0;
+    if (x > 0) {
+      const n = cIdx - 4;
+      const d = Math.abs(cr - data[n]) + Math.abs(cg - data[n + 1]) + Math.abs(cb - data[n + 2]);
+      if (d > maxStep) maxStep = d;
+    }
+    if (x < origW - 1) {
+      const n = cIdx + 4;
+      const d = Math.abs(cr - data[n]) + Math.abs(cg - data[n + 1]) + Math.abs(cb - data[n + 2]);
+      if (d > maxStep) maxStep = d;
+    }
+    if (y > 0) {
+      const n = cIdx - origW * 4;
+      const d = Math.abs(cr - data[n]) + Math.abs(cg - data[n + 1]) + Math.abs(cb - data[n + 2]);
+      if (d > maxStep) maxStep = d;
+    }
+    if (y < origH - 1) {
+      const n = cIdx + origW * 4;
+      const d = Math.abs(cr - data[n]) + Math.abs(cg - data[n + 1]) + Math.abs(cb - data[n + 2]);
+      if (d > maxStep) maxStep = d;
+    }
+    return maxStep;
+  };
+
+  // Cool blue-gray ambient cast shadows on studio sweeps strictly follow r < g < b (never matching
+  // purple/lavender sneakers where g < r & g < b, warm/red/gold shoes where r > b, or dark boots).
+  const isCoolStudioShadowHue = (
+    r: number,
+    g: number,
+    b: number,
+    br: number,
+    bg: number,
+    bb: number,
+    y: number
+  ): boolean => {
+    if (y <= origH * 0.72) return false;
+    const expectedBlueBias = Math.max(upperWallB - upperWallR, bb - br);
+    if (expectedBlueBias < 8) return false;
+    const lum = (r + g + b) / 3;
+    return lum >= 98 && b >= g + 4 && g >= r + 3 && b - r <= 54;
+  };
+
   // Ironclad foreground protection: dark/black clothing & hair, warm skin, cream/ivory/warm fabrics,
   // and neutral-white/silver garments can NEVER be treated as transparent background!
   const isProtectedForeground = (
@@ -2594,23 +2851,25 @@ async function buildRiggedAsset(
     bb: number,
     minDistBg: number,
     x: number,
-    y: number
+    y: number,
+    allowFloorShadowLum = false
   ): boolean => {
     const lum = (r + g + b) / 3;
-    // 1. Hard dark/black garment, hair, boot & outline protection
-    if (lum < 100) return true;
+    // 1. Hard dark/black garment, hair, boot & outline protection (relaxed slightly for smooth cast floor shadows)
+    const minProtectedLum = allowFloorShadowLum && y > origH * 0.72 ? 72 : 100;
+    if (lum < minProtectedLum) return true;
     // 2. Hard warm skin protection
     if (isSkinLikePixel(r, g, b, y, x)) return true;
     // 3. Hard warm/cream/ivory/beige fabric protection (e.g. Chanel's cream blazer & cream pants)
     if (r > b + 4 && minDistBg > 16) return true;
     // 4. Hard neutral-white / silver-grey garment protection on cool blue-grey backdrops (e.g. Maya's white fur coat)
     const expectedBlueBias = Math.max(upperWallB - upperWallR, bb - br);
-    if (expectedBlueBias >= 8 && y < origH * 0.80) {
+    if (expectedBlueBias >= 8 && y < origH * 0.74) {
       const minRequiredBlue = Math.max(4, expectedBlueBias * 0.54);
       if (b - r < minRequiredBlue && minDistBg > 16) {
         return true;
       }
-    } else if (expectedBlueBias >= 6) {
+    } else if (expectedBlueBias >= 6 && y < origH * 0.74) {
       const rowBgLum = (br + bg + bb) / 3;
       if (
         lum >= Math.min(204, rowBgLum + 5) &&
@@ -2622,16 +2881,30 @@ async function buildRiggedAsset(
     }
     // 5. Lower-body footwear & sock protection (y > 72%):
     // Protects distinct pastel/lavender/colored sneakers (e.g. Priya's lavender sneakers, Zena's purple kicks)
-    // and crisp bright white rubber soles/socks against neutral studio floors.
+    // and crisp bright white boots/soles/socks while allowing cool blue-gray studio shadows & concrete floors to clear.
     if (y > origH * 0.72) {
       const rowBgLum = (br + bg + bb) / 3;
       const bgSpan = Math.max(upperWallSpan, Math.max(br, bg, bb) - Math.min(br, bg, bb));
       const pxSpan = Math.max(r, g, b) - Math.min(r, g, b);
-      if (pxSpan >= Math.max(13, bgSpan + 8) && minDistBg > 14) {
+      const isCoolShadow = isCoolStudioShadowHue(r, g, b, br, bg, bb, y);
+      if (!isCoolShadow && pxSpan >= Math.max(13, bgSpan + 8) && minDistBg > 14) {
         return true;
       }
-      if (lum >= rowBgLum + 12 && minDistBg >= 24) {
-        return true;
+      const onConcreteFloorRow =
+        hasDarkerConcreteFloor && rowBgLum < (upperWallLum + floorRefLum) * 0.5;
+      if (onConcreteFloorRow) {
+        // Protect crisp white/ivory boots & sneakers (e.g. Kory's white boots) on darker concrete floor rows
+        if (lum >= Math.max(206, rowBgLum + 24) && b - r <= 5 && minDistBg >= 24) {
+          return true;
+        }
+      } else {
+        const brightThreshold =
+          expectedBlueBias >= 8 ? Math.max(rowBgLum + 12, upperWallLum + 6) : rowBgLum + 12;
+        const maxBlueForWhiteShoe =
+          expectedBlueBias >= 8 ? Math.min(5, Math.max(3, expectedBlueBias - 6)) : 14;
+        if (lum >= brightThreshold && b - r <= maxBlueForWhiteShoe && minDistBg >= 24) {
+          return true;
+        }
       }
     }
     return false;
@@ -2653,8 +2926,13 @@ async function buildRiggedAsset(
     const distTopCenter = useStudioEdgeFlood
       ? Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB)
       : distWall;
-    const minDistBg = Math.min(distRow, distWall, distTopCenter);
+    const distFloor =
+      y > origH * 0.74
+        ? Math.abs(r - floorRefR) + Math.abs(g - floorRefG) + Math.abs(b - floorRefB)
+        : distRow;
+    const minDistBg = Math.min(distRow, distWall, distTopCenter, distFloor);
     const chromaDiff = Math.abs(r - g - (br - bg)) + Math.abs(g - b - (bg - bb));
+    const isCoolShadow = isCoolStudioShadowHue(r, g, b, br, bg, bb, y);
 
     // Never key out neon/magenta backgrounds via studio rules unless outer border itself is magenta
     const isNeonColorBg = (bb > bg + 18 && br > bg + 8) || (br > bg + 28 && bb > bg + 14);
@@ -2664,19 +2942,22 @@ async function buildRiggedAsset(
       }
     }
 
-    if (isProtectedForeground(r, g, b, br, bg, bb, minDistBg, x, y)) {
+    const allowFloorShadowCheck = y > origH * 0.74 && fromIdx !== undefined;
+    if (isProtectedForeground(r, g, b, br, bg, bb, minDistBg, x, y, allowFloorShadowCheck)) {
       return false;
     }
 
     const bgSpan = Math.max(upperWallSpan, Math.max(br, bg, bb) - Math.min(br, bg, bb));
     const isCoolBackdropHue = b >= g - 2 && g >= r - 2 && b >= r + 3;
     const maxChromaSpan =
-      y > origH * 0.70
-        ? Math.min(isCoolBackdropHue ? 42 : 24, Math.max(12, bgSpan + 8))
-        : isCoolBackdropHue
-          ? 42
-          : 24;
-    const maxChromaDiff = y > origH * 0.70 ? 15 : 24;
+      isCoolShadow
+        ? 54
+        : y > origH * 0.70
+          ? Math.min(isCoolBackdropHue ? 42 : 24, Math.max(15, bgSpan + 9))
+          : isCoolBackdropHue
+            ? 42
+            : 24;
+    const maxChromaDiff = isCoolShadow ? 38 : y > origH * 0.70 ? 18 : 24;
     if (chromaSpan > maxChromaSpan || chromaDiff > maxChromaDiff) return false;
     if (r > b + 4) return false;
 
@@ -2687,13 +2968,18 @@ async function buildRiggedAsset(
           Math.abs(b - data[fromIdx * 4 + 2])
         : 0;
 
-    // 1. Direct tight match to outer border / studio wall / top-center backdrop
+    // 1. Direct tight match to outer border / studio wall / concrete floor / top-center backdrop
     const rowBgLum = (br + bg + bb) / 3;
+    const onConcreteFloorRow =
+      hasDarkerConcreteFloor && rowBgLum < (upperWallLum + floorRefLum) * 0.5;
+    const floorCapLum = onConcreteFloorRow
+      ? Math.min(Math.max(198, rowBgLum + 8), Math.max(rowBgLum, floorRefLum) + 20)
+      : Math.max(rowBgLum, upperWallLum) + 10;
     const directMinLum =
-      y < origH * 0.72 ? Math.max(106, rowBgLum - 28) : Math.max(106, rowBgLum - 22);
-    const directMaxLum = y > origH * 0.72 ? rowBgLum + 10 : 255;
-    const directMaxDist = y > origH * 0.72 ? 32 : 42;
-    const directMaxChroma = y > origH * 0.72 ? 12 : 20;
+      y < origH * 0.72 ? Math.max(106, rowBgLum - 28) : Math.max(96, Math.min(rowBgLum, floorRefLum) - 26);
+    const directMaxLum = y > origH * 0.72 ? floorCapLum : 255;
+    const directMaxDist = y > origH * 0.72 ? (onConcreteFloorRow ? 42 : 34) : 42;
+    const directMaxChroma = y > origH * 0.72 ? 14 : 20;
     if (
       lum >= directMinLum &&
       lum <= directMaxLum &&
@@ -2704,14 +2990,14 @@ async function buildRiggedAsset(
     }
 
     // 2. Smooth border-connected studio gradient/vignette continuation (edge-stopping in lower shoe/sock zone)
-    const maxContDist = y > origH * 0.72 ? 68 : 70;
-    const maxStep = y > origH * 0.72 ? 8 : 10;
-    const maxContLum = y > origH * 0.72 ? rowBgLum + 9 : 252;
-    const maxContChroma = y > origH * 0.72 ? 12 : 20;
+    const maxContDist = y > origH * 0.72 ? 78 : 70;
+    const maxStep = y > origH * 0.72 ? 10 : 10;
+    const maxContLum = y > origH * 0.72 ? floorCapLum : 252;
+    const maxContChroma = y > origH * 0.72 ? 14 : 20;
     if (
       fromIdx !== undefined &&
       stepFromParent <= maxStep &&
-      lum >= 108 &&
+      lum >= 102 &&
       lum <= maxContLum &&
       minDistBg <= maxContDist &&
       chromaDiff <= maxContChroma
@@ -2719,20 +3005,55 @@ async function buildRiggedAsset(
       return true;
     }
 
-    // 3. Soft studio floor cast shadow & concrete floor sweep beside/below shoes
-    // Strictly requires smooth low-gradient steps darker than or matching the studio floor
-    // so sharp sock cuffs, white rubber soles, lavender sneakers, and skateboards are NEVER clipped!
-    if (
-      y > origH * 0.76 &&
-      fromIdx !== undefined &&
-      stepFromParent <= 8 &&
-      lum >= 92 &&
-      lum <= rowBgLum + 4 &&
-      chromaSpan <= Math.max(12, bgSpan + 7) &&
-      chromaDiff <= 12 &&
-      distRow <= 86
-    ) {
-      return true;
+    // 3. Soft studio floor cast shadow, cool blue-gray ambient shadow puddles & concrete floor sweep
+    // Strictly requires smooth low-gradient steps so sharp sock cuffs, white rubber soles, boots,
+    // lavender/purple sneakers, stiletto heels, and props are NEVER clipped!
+    if (y > origH * 0.74 && fromIdx !== undefined) {
+      const localGrad = getLocalGrad(x, y);
+
+      // 3A. Cool blue-gray ambient studio cast shadow puddles (e.g. Dezi, Letta, Zari)
+      if (
+        isCoolShadow &&
+        stepFromParent <= 18 &&
+        localGrad <= 28 &&
+        lum >= 98 &&
+        lum <= floorCapLum &&
+        Math.min(distRow, distWall, distFloor) <= 215
+      ) {
+        return true;
+      }
+
+      // 3B. Neutral gray cast shadows & mottled studio concrete floor / ground reflections
+      // (e.g. Brielle's cast shadow, Cayla/Miles/Kory/Monae/Devon concrete studio floors)
+      if (
+        chromaSpan <= Math.max(15, bgSpan + 9) &&
+        chromaDiff <= 18 &&
+        r <= b + 4
+      ) {
+        const floorDist = Math.min(distRow, distFloor);
+        const neutralFloorMaxLum = onConcreteFloorRow
+          ? Math.min(198, Math.max(rowBgLum, floorRefLum) + 22)
+          : rowBgLum + 6;
+        if (
+          stepFromParent <= 14 &&
+          localGrad <= 24 &&
+          lum >= 76 &&
+          lum <= neutralFloorMaxLum &&
+          floorDist <= 225
+        ) {
+          return true;
+        }
+        if (
+          hasDarkerConcreteFloor &&
+          stepFromParent <= 22 &&
+          localGrad <= 34 &&
+          lum >= 82 &&
+          lum <= neutralFloorMaxLum &&
+          floorDist <= 310
+        ) {
+          return true;
+        }
+      }
     }
 
     return false;
@@ -2876,19 +3197,34 @@ async function buildRiggedAsset(
         const bg = rowBgG[y];
         const bb = rowBgB[y];
         const lum = (r + g + b) / 3;
-        const minLum = y > origH * 0.64 ? 148 : 160;
-        if (lum < minLum || lum > 246) return false;
+        const isLowerFloorPocket = y > origH * 0.76;
+        const minLum =
+          isLowerFloorPocket && hasDarkerConcreteFloor
+            ? 105
+            : y > origH * 0.64
+              ? 138
+              : 160;
+        const maxLum = isLowerFloorPocket && hasDarkerConcreteFloor ? 202 : 246;
+        if (lum < minLum || lum > maxLum) return false;
         const distRow = Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb);
         const distWall = Math.abs(r - upperWallR) + Math.abs(g - upperWallG) + Math.abs(b - upperWallB);
         const distTop = Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB);
-        const minDist = Math.min(distRow, distWall, distTop);
+        const distFloor = isLowerFloorPocket
+          ? Math.abs(r - floorRefR) + Math.abs(g - floorRefG) + Math.abs(b - floorRefB)
+          : distRow;
+        const minDist = Math.min(distRow, distWall, distTop, distFloor);
         if (isProtectedForeground(r, g, b, br, bg, bb, minDist, x, y)) return false;
         const chromaDiff = Math.abs(r - g - (br - bg)) + Math.abs(g - b - (bg - bb));
         const expectedBlueBias = Math.max(upperWallB - upperWallR, bb - br);
-        if (expectedBlueBias >= 5 && b < r + Math.max(3, expectedBlueBias * 0.48)) return false;
+        if (expectedBlueBias >= 5 && b < r + Math.max(3, expectedBlueBias * 0.5)) return false;
         if (r > b + 2) return false;
-        const maxD = y > origH * 0.64 ? 36 : 26;
-        return chromaDiff <= 14 && minDist <= maxD;
+        const maxD =
+          isLowerFloorPocket && hasDarkerConcreteFloor
+            ? 46
+            : y > origH * 0.64
+              ? 36
+              : 26;
+        return chromaDiff <= 15 && minDist <= maxD;
       };
 
       const compBuf: number[] = [];
@@ -2900,12 +3236,20 @@ async function buildRiggedAsset(
           let head = 0;
           let sumDist = 0;
           let minDist = Infinity;
+          let maxCompY = y;
           visitedHole[startIdx] = 1;
           compBuf.push(startIdx);
           while (head < compBuf.length) {
             const cur = compBuf[head++];
             const cy = (cur / origW) | 0;
+            if (cy > maxCompY) maxCompY = cy;
             const ci = cur * 4;
+            const dFloor =
+              cy > origH * 0.76
+                ? Math.abs(data[ci] - floorRefR) +
+                  Math.abs(data[ci + 1] - floorRefG) +
+                  Math.abs(data[ci + 2] - floorRefB)
+                : Infinity;
             const d = Math.min(
               Math.abs(data[ci] - rowBgR[cy]) +
                 Math.abs(data[ci + 1] - rowBgG[cy]) +
@@ -2915,7 +3259,8 @@ async function buildRiggedAsset(
                 Math.abs(data[ci + 2] - upperWallB),
               Math.abs(data[ci] - topCenterR) +
                 Math.abs(data[ci + 1] - topCenterG) +
-                Math.abs(data[ci + 2] - topCenterB)
+                Math.abs(data[ci + 2] - topCenterB),
+              dFloor
             );
             sumDist += d;
             if (d < minDist) minDist = d;
@@ -2930,7 +3275,12 @@ async function buildRiggedAsset(
               }
             }
           }
-          if (compBuf.length >= 24 && sumDist / compBuf.length <= 22 && minDist <= 10) {
+          const avgDist = sumDist / compBuf.length;
+          const isLowerPocket = maxCompY > origH * 0.76;
+          const qualifies = isLowerPocket
+            ? compBuf.length >= 110 && avgDist <= 32 && minDist <= 16
+            : compBuf.length >= 24 && avgDist <= 22 && minDist <= 10;
+          if (qualifies) {
             for (let k = 0; k < compBuf.length; k++) {
               bgMask[compBuf[k]] = 1;
             }
@@ -3027,18 +3377,26 @@ async function buildRiggedAsset(
       }
     }
 
-    // 3b. Strict 2-pass morphological exterior edge erode (1px-2px trim) to eliminate white speckles,
-    // halo dust, and stray grey/purple background fragments stuck around shoes, boots, pant cuffs, and hair.
-    // Strictly protects interior dark/black garments, warm skin, white socks, and pastel/colored footwear.
-    for (let erodePass = 0; erodePass < 2; erodePass++) {
+    // 3b. Strict 3-pass morphological exterior edge erode + Shoe-Sole Matte Choker:
+    // Eliminates white speckles, floor-shadow halo dust, and stray gray/blue background fringes stuck
+    // around shoe soles, heels, laces, boots, pant cuffs, and hair while strictly protecting dark/black
+    // garments, thin stiletto heels, warm skin, white socks/boots, and pastel/colored footwear.
+    for (let erodePass = 0; erodePass < 3; erodePass++) {
       const toPeel: number[] = [];
-      for (let y = 1; y < origH - 1; y++) {
+      const passStartY = erodePass === 2 ? Math.max(2, Math.floor(origH * 0.78)) : 1;
+      for (let y = passStartY; y < origH - 1; y++) {
         const br = rowBgR[y];
         const bg = rowBgG[y];
         const bb = rowBgB[y];
         const rowBgLum = (br + bg + bb) / 3;
         const rowBgSpan = Math.max(upperWallSpan, Math.max(br, bg, bb) - Math.min(br, bg, bb));
         const inLowerShoeZone = y > origH * 0.68;
+        const inSoleChokerZone = y > origH * 0.78;
+        const onConcreteFloorRow =
+          hasDarkerConcreteFloor && rowBgLum < (upperWallLum + floorRefLum) * 0.5;
+        const floorCapLum = onConcreteFloorRow
+          ? Math.min(Math.max(198, rowBgLum + 8), Math.max(rowBgLum, floorRefLum) + 20)
+          : Math.max(rowBgLum, upperWallLum) + 8;
         for (let x = 1; x < origW - 1; x++) {
           const pIdx = y * origW + x;
           if (bgMask[pIdx] === 1) continue;
@@ -3061,32 +3419,45 @@ async function buildRiggedAsset(
           const b = data[i + 2];
           const lum = (r + g + b) / 3;
           const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
+          const distFloor = inLowerShoeZone
+            ? Math.abs(r - floorRefR) + Math.abs(g - floorRefG) + Math.abs(b - floorRefB)
+            : Infinity;
           const minD = Math.min(
             Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb),
             Math.abs(r - upperWallR) + Math.abs(g - upperWallG) + Math.abs(b - upperWallB),
-            Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB)
+            Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB),
+            distFloor
           );
           const chromaDiff = Math.abs(r - g - (br - bg)) + Math.abs(g - b - (bg - bb));
           const isSkin = isSkinLikePixel(r, g, b, y, x);
-          const isProt = isProtectedForeground(r, g, b, br, bg, bb, minD, x, y);
-          const maxLowerErodeSpan = Math.max(12, rowBgSpan + 6);
+          const isCoolShadow = isCoolStudioShadowHue(r, g, b, br, bg, bb, y);
+          const isProt = isProtectedForeground(r, g, b, br, bg, bb, minD, x, y, inSoleChokerZone);
+          const maxLowerErodeSpan = Math.max(14, rowBgSpan + 8);
+
+          // Protect thin vertical stiletto heels / ankle straps (<= 3px wide) from being severed
+          const bridgesThinStiletto =
+            inSoleChokerZone &&
+            x >= 3 &&
+            x < origW - 3 &&
+            (bgMask[pIdx - 1] === 1 || bgMask[pIdx - 2] === 1 || bgMask[pIdx - 3] === 1) &&
+            (bgMask[pIdx + 1] === 1 || bgMask[pIdx + 2] === 1 || bgMask[pIdx + 3] === 1);
 
           if (erodePass === 0) {
             // Pass 1: Peel 1px of neutral studio fringe around silhouette (never peeling protected shoes/socks!)
-            if (!isProt && minD < 54 && chromaDiff <= 18 && r <= b + 5) {
+            if (!isProt && !bridgesThinStiletto && minD < 54 && chromaDiff <= 18 && r <= b + 5) {
               toPeel.push(pIdx);
               continue;
             }
-            // Lower shoe, boot & pant cuff halo trim (strictly neutral grey floor haze; never peels colored/white sneakers)
+            // Lower shoe, boot & pant cuff halo trim (neutral gray floor haze + cool blue-gray shadow edge)
             if (
               inLowerShoeZone &&
               !isSkin &&
               !isProt &&
-              lum >= 92 &&
-              lum <= rowBgLum + 6 &&
-              chromaSpan <= maxLowerErodeSpan &&
-              chromaDiff <= 14 &&
-              (minD < 64 || (bg8 >= 5 && minD < 86))
+              !bridgesThinStiletto &&
+              lum >= 82 &&
+              lum <= floorCapLum &&
+              ((chromaSpan <= maxLowerErodeSpan && chromaDiff <= 16 && (minD < 74 || (bg8 >= 5 && minD < 110))) ||
+                (isCoolShadow && minD < 145))
             ) {
               toPeel.push(pIdx);
               continue;
@@ -3095,18 +3466,28 @@ async function buildRiggedAsset(
             if (
               !isSkin &&
               !isProt &&
+              !bridgesThinStiletto &&
               bg4 >= 3 &&
-              lum >= 96 &&
-              lum <= rowBgLum + 8 &&
-              chromaSpan <= maxLowerErodeSpan &&
-              minD < 96
+              lum >= 88 &&
+              lum <= floorCapLum + 4 &&
+              (chromaSpan <= maxLowerErodeSpan || isCoolShadow) &&
+              minD < 115
             ) {
               toPeel.push(pIdx);
               continue;
             }
-          } else {
-            // Pass 2: Trim protruding 1px neutral halo spikes without chewing footwear or socks
-            if (!isSkin && !isProt && bg8 >= 6 && lum >= 92 && lum <= rowBgLum + 6 && chromaSpan <= maxLowerErodeSpan && minD < 82) {
+          } else if (erodePass === 1) {
+            // Pass 2: Trim protruding 1px neutral/cool halo spikes without chewing footwear or socks
+            if (
+              !isSkin &&
+              !isProt &&
+              !bridgesThinStiletto &&
+              bg8 >= 6 &&
+              lum >= 82 &&
+              lum <= floorCapLum &&
+              (chromaSpan <= maxLowerErodeSpan || isCoolShadow) &&
+              minD < 110
+            ) {
               toPeel.push(pIdx);
               continue;
             }
@@ -3114,17 +3495,48 @@ async function buildRiggedAsset(
               inLowerShoeZone &&
               !isSkin &&
               !isProt &&
-              lum >= 96 &&
-              lum <= rowBgLum + 4 &&
-              chromaSpan <= maxLowerErodeSpan &&
-              chromaDiff <= 12 &&
-              bg8 >= 5 &&
-              minD < 68
+              !bridgesThinStiletto &&
+              lum >= 84 &&
+              lum <= floorCapLum &&
+              ((chromaSpan <= maxLowerErodeSpan && chromaDiff <= 14 && bg8 >= 5 && minD < 82) ||
+                (isCoolShadow && bg8 >= 4 && minD < 135))
             ) {
               toPeel.push(pIdx);
               continue;
             }
-            if (!isProt && bg8 >= 5 && minD < 44 && chromaDiff <= 16) {
+            if (!isProt && !bridgesThinStiletto && bg8 >= 5 && minD < 46 && chromaDiff <= 16) {
+              toPeel.push(pIdx);
+            }
+          } else {
+            // Pass 3 (Shoe-Sole Matte Choker, strictly y > 78%):
+            // Strips lingering 1px white/gray/blue-gray contact-shadow halos directly under & beside
+            // shoe soles, heels, and laces while preserving crisp dark soles, white boots, and thin stilettos.
+            if (isSkin || bridgesThinStiletto) continue;
+            const hasBgBelow = bgMask[pIdx + origW] === 1;
+            const aboveIdx = (pIdx - origW) * 4;
+            const aboveLum = (data[aboveIdx] + data[aboveIdx + 1] + data[aboveIdx + 2]) / 3;
+            const hasDarkSoleAbove = bgMask[pIdx - origW] === 0 && aboveLum < lum - 26;
+
+            if (
+              !isProt &&
+              lum >= 78 &&
+              lum <= floorCapLum + 8 &&
+              ((chromaSpan <= maxLowerErodeSpan && minD < 78 && (hasBgBelow || bg8 >= 4)) ||
+                (isCoolShadow && minD < 135))
+            ) {
+              toPeel.push(pIdx);
+              continue;
+            }
+            // Bright white/light-gray anti-aliased fringe sitting directly beneath a dark shoe sole
+            if (
+              hasBgBelow &&
+              hasDarkSoleAbove &&
+              chromaSpan <= 18 &&
+              r <= b + 5 &&
+              lum >= 132 &&
+              lum <= Math.max(floorCapLum + 24, 232) &&
+              minD < 135
+            ) {
               toPeel.push(pIdx);
             }
           }
@@ -3136,12 +3548,12 @@ async function buildRiggedAsset(
     }
 
     // 3c. Global connected-component speck/dust pruner:
-    // Eliminates ALL detached white speckles, floor fragments, and stray purple/grey cutout islands
+    // Eliminates ALL detached white speckles, floor shadow fragments, and stray gray/blue cutout islands
     // around shoes, boots, pant cuffs, and hair while preserving 100% of the main character body!
     {
       const visComp = new Uint8Array(totalPx);
       const compQueue = new Int32Array(totalPx);
-      const components: { pixels: number[]; maxY: number }[] = [];
+      const components: { pixels: number[]; maxY: number; touchesOuterSide: boolean }[] = [];
       let largestLen = 0;
       const lowerZoneY = Math.floor(origH * 0.68);
 
@@ -3152,11 +3564,13 @@ async function buildRiggedAsset(
         visComp[s] = 1;
         compQueue[qt++] = s;
         let compMaxY = (s / origW) | 0;
+        let touchesOuterSide = false;
         while (qh < qt) {
           const c = compQueue[qh++];
           const cx = c % origW;
           const cy = (c / origW) | 0;
           if (cy > compMaxY) compMaxY = cy;
+          if (cx === 0 || cx === origW - 1) touchesOuterSide = true;
           if (cx > 0 && bgMask[c - 1] === 0 && visComp[c - 1] === 0) {
             visComp[c - 1] = 1;
             compQueue[qt++] = c - 1;
@@ -3176,16 +3590,37 @@ async function buildRiggedAsset(
         }
         if (qt > largestLen) largestLen = qt;
         const pixels = Array.from(compQueue.subarray(0, qt));
-        components.push({ pixels, maxY: compMaxY });
+        components.push({ pixels, maxY: compMaxY, touchesOuterSide });
       }
 
       if (largestLen > 500) {
         for (const comp of components) {
           const sz = comp.pixels.length;
           if (sz === largestLen) continue;
-          const isLowerSpeck = comp.maxY >= lowerZoneY && sz < 220;
+          const isLowerSpeck = comp.maxY >= lowerZoneY && sz < 280;
           const isGeneralSpeck = sz < 64;
-          if (isLowerSpeck || isGeneralSpeck) {
+          let isDetachedFloorIsland = false;
+          if (
+            !isLowerSpeck &&
+            ((comp.maxY >= lowerZoneY && sz < 1200) || (comp.touchesOuterSide && sz < 2400))
+          ) {
+            let sumLum = 0;
+            let sumSpan = 0;
+            for (let k = 0; k < sz; k++) {
+              const ci = comp.pixels[k] * 4;
+              const cr = data[ci];
+              const cg = data[ci + 1];
+              const cb = data[ci + 2];
+              sumLum += (cr + cg + cb) / 3;
+              sumSpan += Math.max(cr, cg, cb) - Math.min(cr, cg, cb);
+            }
+            const avgLum = sumLum / sz;
+            const avgSpan = sumSpan / sz;
+            if (avgLum >= 82 && avgSpan <= 28) {
+              isDetachedFloorIsland = true;
+            }
+          }
+          if (isLowerSpeck || isGeneralSpeck || isDetachedFloorIsland) {
             for (let k = 0; k < sz; k++) {
               bgMask[comp.pixels[k]] = 1;
             }
@@ -3531,7 +3966,7 @@ async function buildRiggedAsset(
   let minY = origH;
   let maxX = 0;
   let maxY = 0;
-  const alphaFloor = isNativeTransparentPng ? 16 : 48;
+  const alphaFloor = isNativeTransparentPng ? 18 : 56;
 
   for (let y = 0; y < origH; y++) {
     const br = rowBgR[y];
@@ -3551,12 +3986,27 @@ async function buildRiggedAsset(
 
       if (isNativeTransparentPng) {
         const a = data[i + 3];
-        if (a < 24) {
+        if (a < 28) {
           data[i] = 0;
           data[i + 1] = 0;
           data[i + 2] = 0;
           data[i + 3] = 0;
           continue;
+        }
+        // Defringe semi-transparent white/off-white anti-aliased edge pixels on native PNGs too
+        if (a < 225) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const lum = (r + g + b) / 3;
+          const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
+          if (lum >= 188 && chromaSpan <= 24 && a < 165) {
+            data[i] = 0;
+            data[i + 1] = 0;
+            data[i + 2] = 0;
+            data[i + 3] = 0;
+            continue;
+          }
         }
       } else if (isBoundary[pIdx] === 1 && origRgb) {
         let bgNeighbors = 0;
@@ -3573,17 +4023,45 @@ async function buildRiggedAsset(
         const g = origRgb[i + 1];
         const b = origRgb[i + 2];
         const lum = (r + g + b) / 3;
+        const inShoeDefringeZone = y > origH * 0.74;
+        const distFloor = inShoeDefringeZone
+          ? Math.abs(r - floorRefR) + Math.abs(g - floorRefG) + Math.abs(b - floorRefB)
+          : Infinity;
         const minD = Math.min(
           Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb),
           Math.abs(r - upperWallR) + Math.abs(g - upperWallG) + Math.abs(b - upperWallB),
-          Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB)
+          Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB),
+          distFloor
         );
-        const isProt = isProtectedForeground(r, g, b, br, bg, bb, minD, x, y);
+        const isProt = isProtectedForeground(r, g, b, br, bg, bb, minD, x, y, inShoeDefringeZone);
         const isEarringRim = earringRimMask[pIdx] === 1;
+        const isSkinPx = isSkinLikePixel(r, g, b, y, x);
         const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
+        const isCoolShadow = isCoolStudioShadowHue(r, g, b, br, bg, bb, y);
+        const hasBgBelow = y < origH - 1 && bgMask[pIdx + origW] === 1;
+        const bridgesThinStiletto =
+          inShoeDefringeZone &&
+          x >= 3 &&
+          x < origW - 3 &&
+          (bgMask[pIdx - 1] === 1 || bgMask[pIdx - 2] === 1 || bgMask[pIdx - 3] === 1) &&
+          (bgMask[pIdx + 1] === 1 || bgMask[pIdx + 2] === 1 || bgMask[pIdx + 3] === 1);
+
         if (
-          (!isProt && !isEarringRim && minD < 42) ||
-          (!isEarringRim && bgNeighbors >= 10 && !isSkinLikePixel(r, g, b, y, x))
+          (!isProt &&
+            !isEarringRim &&
+            !bridgesThinStiletto &&
+            (minD < (inShoeDefringeZone ? 66 : 48) || (isCoolShadow && minD < 130))) ||
+          (!isEarringRim && !bridgesThinStiletto && bgNeighbors >= 10 && !isSkinPx) ||
+          (inShoeDefringeZone &&
+            !isEarringRim &&
+            !bridgesThinStiletto &&
+            !isSkinPx &&
+            hasBgBelow &&
+            !isProt &&
+            chromaSpan <= 24 &&
+            r <= b + 6 &&
+            lum >= 82 &&
+            minD < 98)
         ) {
           data[i] = 0;
           data[i + 1] = 0;
@@ -3592,30 +4070,77 @@ async function buildRiggedAsset(
           continue;
         }
 
-        const tDist = Math.min(1, Math.max(0, (minD - 30) / 62));
+        const tDist = Math.min(1, Math.max(0, (minD - (inShoeDefringeZone ? 44 : 32)) / 62));
         const smoothDist = tDist * tDist * (3 - 2 * tDist);
         const neighborFactor = Math.max(0.24, 1 - bgNeighbors * 0.075);
-        const fgAlpha = isEarringRim
+        let fgAlpha = isEarringRim
           ? Math.min(1, Math.max(0.72, neighborFactor))
           : isProt
             ? Math.min(1, Math.max(0.45, neighborFactor))
             : Math.min(1, Math.max(0.16, smoothDist * neighborFactor));
 
-        // Extend clean interior foreground RGB into the anti-aliased edge pixel (eliminates all white/grey/purple edge halos!)
+        // Extend clean interior foreground RGB into the anti-aliased edge pixel and strip 1px white/off-white
+        // studio fringe around shoe soles, heels, laces, hair, and clothing edges (never touches white garments
+        // because genuine white fabric has high intLum so lum > intLum + 20 is false).
         const interior = sampleInteriorFgColor(x, y, 2) || sampleInteriorFgColor(x, y, 3);
         if (interior) {
           const intLum = (interior[0] + interior[1] + interior[2]) / 3;
-          const looksBrightHalo = lum > intLum + 6 && (minD < 145 || chromaSpan <= 28);
+          const looksBrightHalo = lum > intLum + 5 && (minD < 160 || chromaSpan <= 30);
+
+          // Universal white / off-white outer fringe stripper (shoes, heels, laces, hair & dark clothing edges)
+          if (
+            !isEarringRim &&
+            !isSkinPx &&
+            !bridgesThinStiletto &&
+            chromaSpan <= 24 &&
+            r <= b + 6 &&
+            lum >= 152 &&
+            lum > intLum + 20 &&
+            minD < 165
+          ) {
+            if (inShoeDefringeZone || hasBgBelow || bgNeighbors >= 4 || lum > intLum + 36) {
+              data[i] = 0;
+              data[i + 1] = 0;
+              data[i + 2] = 0;
+              data[i + 3] = 0;
+              continue;
+            }
+            fgAlpha *= 0.45;
+          }
+
+          // Aggressive shoe-sole matte choker for mid-gray & light-gray contact rims around soles & laces
+          if (
+            inShoeDefringeZone &&
+            !isEarringRim &&
+            !isSkinPx &&
+            !bridgesThinStiletto &&
+            chromaSpan <= 24 &&
+            r <= b + 6 &&
+            lum > intLum + 18 &&
+            minD < 155
+          ) {
+            if (hasBgBelow || bgNeighbors >= 4) {
+              data[i] = 0;
+              data[i + 1] = 0;
+              data[i + 2] = 0;
+              data[i + 3] = 0;
+              continue;
+            }
+            fgAlpha *= 0.45;
+          }
+
           const blendW = looksBrightHalo
-            ? 0.94
-            : Math.min(0.95, Math.max(1 - fgAlpha * 0.85, 0.55));
+            ? inShoeDefringeZone
+              ? 0.99
+              : 0.96
+            : Math.min(0.96, Math.max(1 - fgAlpha * 0.85, 0.58));
           data[i] = Math.round(r + (interior[0] - r) * blendW);
           data[i + 1] = Math.round(g + (interior[1] - g) * blendW);
           data[i + 2] = Math.round(b + (interior[2] - b) * blendW);
         }
         data[i + 3] = Math.round(fgAlpha * 255);
       } else {
-        // 2nd-ring JPEG halo decontamination strictly via interior neighbor color blending (no RGB subtraction!)
+        // 2nd-ring 1–2px JPEG white-fringe stripper & interior foreground color decontamination
         if (origRgb) {
           const touchesBoundary =
             (x > 0 && isBoundary[pIdx - 1] === 1) ||
@@ -3628,19 +4153,43 @@ async function buildRiggedAsset(
             const b = origRgb[i + 2];
             const lum = (r + g + b) / 3;
             const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
+            const inShoeDefringeZone = y > origH * 0.74;
+            const distFloor = inShoeDefringeZone
+              ? Math.abs(r - floorRefR) + Math.abs(g - floorRefG) + Math.abs(b - floorRefB)
+              : Infinity;
             const minD = Math.min(
               Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb),
               Math.abs(r - upperWallR) + Math.abs(g - upperWallG) + Math.abs(b - upperWallB),
-              Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB)
+              Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB),
+              distFloor
             );
-            if ((minD < 110 || chromaSpan <= 28) && !isSkinLikePixel(r, g, b, y, x)) {
-              const interior = sampleInteriorFgColor(x, y, 2);
+            const isEarringRim = earringRimMask[pIdx] === 1;
+            const isSkinPx = isSkinLikePixel(r, g, b, y, x);
+            if ((minD < (inShoeDefringeZone ? 160 : 125) || chromaSpan <= 28) && !isSkinPx && !isEarringRim) {
+              const interior = sampleInteriorFgColor(x, y, 2) || sampleInteriorFgColor(x, y, 3);
               if (interior) {
                 const intLum = (interior[0] + interior[1] + interior[2]) / 3;
-                if (lum > intLum + 10) {
-                  data[i] = Math.round(r + (interior[0] - r) * 0.72);
-                  data[i + 1] = Math.round(g + (interior[1] - g) * 0.72);
-                  data[i + 2] = Math.round(b + (interior[2] - b) * 0.72);
+                // 2nd-pixel white fringe erosion directly around dark shoe soles, heels, and laces
+                if (
+                  inShoeDefringeZone &&
+                  chromaSpan <= 22 &&
+                  r <= b + 6 &&
+                  lum >= 162 &&
+                  lum > intLum + 28 &&
+                  minD < 145
+                ) {
+                  data[i] = 0;
+                  data[i + 1] = 0;
+                  data[i + 2] = 0;
+                  data[i + 3] = 0;
+                  continue;
+                }
+                const haloDelta = inShoeDefringeZone ? 6 : 8;
+                if (lum > intLum + haloDelta) {
+                  const blend2 = inShoeDefringeZone ? 0.92 : 0.84;
+                  data[i] = Math.round(r + (interior[0] - r) * blend2);
+                  data[i + 1] = Math.round(g + (interior[1] - g) * blend2);
+                  data[i + 2] = Math.round(b + (interior[2] - b) * blend2);
                 }
               }
             }
@@ -3721,14 +4270,17 @@ async function buildRiggedAsset(
         const b = data[p + 2];
         const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
         const distBg = Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb);
+        const distFloor =
+          Math.abs(r - floorRefR) + Math.abs(g - floorRefG) + Math.abs(b - floorRefB);
         const lum = (r + g + b) / 3;
         const rowBgLum = (br + bg + bb) / 3;
         const isFaintFloorShadow =
-          y > origH * 0.88 &&
-          chromaSpan <= 10 &&
-          lum >= 95 &&
-          lum < rowBgLum - 4 &&
-          distBg < 68;
+          y > origH * 0.86 &&
+          chromaSpan <= 24 &&
+          r <= b + 4 &&
+          lum >= 82 &&
+          lum < Math.max(rowBgLum, upperWallLum) + 4 &&
+          Math.min(distBg, distFloor) < 110;
         if (!isFaintFloorShadow) {
           rowSoleCounts[y]++;
         }

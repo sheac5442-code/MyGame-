@@ -19,6 +19,29 @@ import {
   PRIVATE_DM_SCENARIOS,
 } from '../data/textAndFeedScenarios';
 import { dialogueUniquenessDb } from './dialogueUniquenessDb';
+import { storyContinuityEngine } from './storyContinuityEngine';
+
+function ensureUniqueLine(params: {
+  slotKey: string;
+  speakerId: CharacterId;
+  text: string;
+  episodeCode: string;
+  communicationType:
+    | 'phone_call'
+    | 'dual_call'
+    | 'group_call'
+    | 'voicemail'
+    | 'group_chat'
+    | 'private_dm'
+    | 'social_post';
+  sceneLabel: string;
+  situation: string;
+  targetName?: string;
+  topic?: string;
+  emotion?: EmotionState;
+}): string {
+  return storyContinuityEngine.ensureUniqueDialogueLine(params).text;
+}
 
 function pickUniqueScenario<T extends { id: string }>(
   pool: T[],
@@ -37,8 +60,8 @@ function pickUniqueScenario<T extends { id: string }>(
       return candidate;
     }
   }
-  // If every scenario in this pool has been seen once in a very long playthrough, rotate cleanly by seed
-  return pool[start];
+  // Rotate cleanly past exhausted pool; every individual line is still strictly deduplicated via usedDialogueRegistry
+  return pool[(start + Math.floor(Date.now() / 1000)) % pool.length];
 }
 
 export type MansionTeaTab = 'feed' | 'texts' | 'calls';
@@ -790,11 +813,22 @@ export function buildVoicemailFromCall(
 
   const fallbackTranscript =
     call.voicemailTranscript ||
-    (call.mode === 'group_video_call'
-      ? `Hey—we just tried to pull you onto an emergency group FaceTime about "${call.topic}". Since you didn't pick up, we had to lock the next move without you. Call us back before the next scene starts!`
-      : call.mode === 'dual_call'
-        ? `You missed a full split-screen blowout! ${resolveCastMember(call.topCharacterId).name} and ${resolveCastMember(call.bottomCharacterId).name} went OFF on video—and somebody dropped major receipts about ${call.episodeCode}.`
-        : `Hey, it's ${resolveCastMember(callerId).name}. Tried catching you live about "${call.topic}"—I had insider tea and a quick opportunity for us, so hit me back as soon as you hear this.`);
+    ensureUniqueLine({
+      slotKey: `vm_fallback_${call.id}_${callerId}`,
+      speakerId: callerId,
+      text:
+        call.mode === 'group_video_call'
+          ? `Hey—we just tried to pull you onto an emergency group FaceTime about "${call.topic}". Since you didn't pick up, we had to lock the next move without you. Call us back before the next scene starts!`
+          : call.mode === 'dual_call'
+            ? `You missed a full split-screen blowout! ${resolveCastMember(call.topCharacterId).name} and ${resolveCastMember(call.bottomCharacterId).name} went OFF on video—and somebody dropped major receipts about ${call.episodeCode}.`
+            : `Hey, it's ${resolveCastMember(callerId).name}. Tried catching you live about "${call.topic}"—I had insider tea and a quick opportunity for us, so hit me back as soon as you hear this.`,
+      episodeCode: call.episodeCode,
+      communicationType: 'voicemail',
+      sceneLabel: call.id,
+      situation: call.topic,
+      targetName: callerName,
+      topic: call.topic,
+    });
 
   return {
     id: `mt_vm_${call.id}_${Date.now()}`,
@@ -844,18 +878,46 @@ export function createPlayerCallEvent(params: {
     cashPerk,
   });
 
-  dialogueUniquenessDb.registerDialogue({
+  const callId = `mt_pcall_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const uniqueOpeningLine = ensureUniqueLine({
+    slotKey: `${callId}_open`,
+    speakerId: caller.id,
     text: built.openingLine,
-    characterId: caller.id,
     episodeCode: epCode,
-    sceneLabel: tpl.id,
     communicationType: 'phone_call',
+    sceneLabel: tpl.id,
     situation: tpl.situation,
-    conversationId: `${tpl.id}_${epCode}`,
+    targetName: rival.name,
+    topic: params.reasonTag || built.topic,
   });
+  const uniqueVoicemail = ensureUniqueLine({
+    slotKey: `${callId}_vm`,
+    speakerId: caller.id,
+    text: built.voicemailTranscript,
+    episodeCode: epCode,
+    communicationType: 'voicemail',
+    sceneLabel: tpl.id,
+    situation: tpl.situation,
+    targetName: rival.name,
+    topic: params.reasonTag || built.topic,
+  });
+  const uniqueChoices = built.choices.map((ch, idx) => ({
+    ...ch,
+    callerFollowUp: ensureUniqueLine({
+      slotKey: `${callId}_fu_${idx}`,
+      speakerId: caller.id,
+      text: ch.callerFollowUp,
+      episodeCode: epCode,
+      communicationType: 'phone_call',
+      sceneLabel: `${tpl.id}_${ch.id}`,
+      situation: tpl.situation,
+      targetName: rival.name,
+      topic: params.reasonTag || built.topic,
+    }),
+  }));
 
   return {
-    id: `mt_pcall_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: callId,
     mode: 'player_call',
     episodeCode: epCode,
     topic: params.reasonTag || built.topic,
@@ -882,12 +944,12 @@ export function createPlayerCallEvent(params: {
       memoryNote: `Sent ${caller.name}'s call to voicemail during ${epCode}`,
     },
     voicemailDurationLabel: tpl.voicemailDuration,
-    voicemailTranscript: built.voicemailTranscript,
+    voicemailTranscript: uniqueVoicemail,
     callerId: caller.id,
     callerName: caller.name,
     callerSubtitle: `${caller.moniker} · ${tpl.subtitleTag}`,
-    openingLine: built.openingLine,
-    playerCallChoices: built.choices,
+    openingLine: uniqueOpeningLine,
+    playerCallChoices: uniqueChoices,
   };
 }
 
@@ -923,18 +985,112 @@ export function createDualCallEvent(params: {
     cashPerk: 4000,
   });
 
-  dialogueUniquenessDb.registerDialogue({
-    text: built.exchanges[0],
-    characterId: top.id,
+  const callId = `mt_dcall_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const uniqueDualExchanges: DualCallExchange[] = [
+    {
+      id: 'dc_ex_1',
+      speaker: 'top',
+      characterId: top.id,
+      text: ensureUniqueLine({
+        slotKey: `${callId}_ex1`,
+        speakerId: top.id,
+        text: built.exchanges[0],
+        episodeCode: epCode,
+        communicationType: 'dual_call',
+        sceneLabel: `${tpl.id}_ex1`,
+        situation: tpl.situation,
+        targetName: bottom.name,
+        topic: built.topic,
+      }),
+    },
+    {
+      id: 'dc_ex_2',
+      speaker: 'bottom',
+      characterId: bottom.id,
+      text: ensureUniqueLine({
+        slotKey: `${callId}_ex2`,
+        speakerId: bottom.id,
+        text: built.exchanges[1],
+        episodeCode: epCode,
+        communicationType: 'dual_call',
+        sceneLabel: `${tpl.id}_ex2`,
+        situation: tpl.situation,
+        targetName: top.name,
+        topic: built.topic,
+      }),
+    },
+    {
+      id: 'dc_ex_3',
+      speaker: 'top',
+      characterId: top.id,
+      text: ensureUniqueLine({
+        slotKey: `${callId}_ex3`,
+        speakerId: top.id,
+        text: built.exchanges[2],
+        episodeCode: epCode,
+        communicationType: 'dual_call',
+        sceneLabel: `${tpl.id}_ex3`,
+        situation: tpl.situation,
+        targetName: bottom.name,
+        topic: built.topic,
+      }),
+    },
+    {
+      id: 'dc_ex_4',
+      speaker: 'bottom',
+      characterId: bottom.id,
+      text: ensureUniqueLine({
+        slotKey: `${callId}_ex4`,
+        speakerId: bottom.id,
+        text: built.exchanges[3],
+        episodeCode: epCode,
+        communicationType: 'dual_call',
+        sceneLabel: `${tpl.id}_ex4`,
+        situation: tpl.situation,
+        targetName: top.name,
+        topic: built.topic,
+      }),
+    },
+  ];
+  const uniqueDualVoicemail = ensureUniqueLine({
+    slotKey: `${callId}_vm`,
+    speakerId: top.id,
+    text: built.voicemailTranscript,
     episodeCode: epCode,
+    communicationType: 'voicemail',
     sceneLabel: tpl.id,
-    communicationType: 'dual_call',
     situation: tpl.situation,
-    conversationId: `${tpl.id}_${epCode}`,
+    targetName: bottom.name,
+    topic: built.topic,
   });
+  const uniqueDualChoices = built.choices.map((ch, idx) => ({
+    ...ch,
+    topReaction: ensureUniqueLine({
+      slotKey: `${callId}_top_r_${idx}`,
+      speakerId: top.id,
+      text: ch.topReaction,
+      episodeCode: epCode,
+      communicationType: 'dual_call',
+      sceneLabel: `${tpl.id}_top_${ch.id}`,
+      situation: tpl.situation,
+      targetName: bottom.name,
+      topic: built.topic,
+    }),
+    bottomReaction: ensureUniqueLine({
+      slotKey: `${callId}_bot_r_${idx}`,
+      speakerId: bottom.id,
+      text: ch.bottomReaction,
+      episodeCode: epCode,
+      communicationType: 'dual_call',
+      sceneLabel: `${tpl.id}_bot_${ch.id}`,
+      situation: tpl.situation,
+      targetName: top.name,
+      topic: built.topic,
+    }),
+  }));
 
   return {
-    id: `mt_dcall_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: callId,
     mode: 'dual_call',
     episodeCode: epCode,
     topic: built.topic,
@@ -957,17 +1113,12 @@ export function createDualCallEvent(params: {
       memoryNote: `Declined ${top.name} vs. ${bottom.name}'s Dual Call (${epCode})`,
     },
     voicemailDurationLabel: tpl.voicemailDuration,
-    voicemailTranscript: built.voicemailTranscript,
+    voicemailTranscript: uniqueDualVoicemail,
     topCharacterId: top.id,
     bottomCharacterId: bottom.id,
     venueSnapshotUrl: venueUrl,
-    exchanges: [
-      { id: 'dc_ex_1', speaker: 'top', characterId: top.id, text: built.exchanges[0] },
-      { id: 'dc_ex_2', speaker: 'bottom', characterId: bottom.id, text: built.exchanges[1] },
-      { id: 'dc_ex_3', speaker: 'top', characterId: top.id, text: built.exchanges[2] },
-      { id: 'dc_ex_4', speaker: 'bottom', characterId: bottom.id, text: built.exchanges[3] },
-    ],
-    interruptChoices: built.choices,
+    exchanges: uniqueDualExchanges,
+    interruptChoices: uniqueDualChoices,
   };
 }
 
@@ -1058,27 +1209,98 @@ export function createGroupVideoCallEvent(params: {
   const groupCallTag = tpl.tag;
   const slotToId = [p1.id, p2.id, p3.id, p4.id] as const;
 
+  const callId = `mt_gvid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const slotNames = [p1.name, p2.name, p3.name, p4.name] as const;
+
   const groupExchanges: GroupVideoExchange[] = [
-    { id: 'gv_ex_1', speakerId: p1.id, emotion: built.emotions[0], text: built.exchanges[0] },
-    { id: 'gv_ex_2', speakerId: p2.id, emotion: built.emotions[1], text: built.exchanges[1] },
-    { id: 'gv_ex_3', speakerId: p3.id, emotion: built.emotions[2], text: built.exchanges[2] },
+    {
+      id: 'gv_ex_1',
+      speakerId: p1.id,
+      emotion: built.emotions[0],
+      text: ensureUniqueLine({
+        slotKey: `${callId}_ex1`,
+        speakerId: p1.id,
+        text: built.exchanges[0],
+        episodeCode: epCode,
+        communicationType: 'group_call',
+        sceneLabel: `${tpl.id}_ex1`,
+        situation: tpl.situation,
+        targetName: p2.name,
+        topic: built.topic,
+        emotion: built.emotions[0],
+      }),
+    },
+    {
+      id: 'gv_ex_2',
+      speakerId: p2.id,
+      emotion: built.emotions[1],
+      text: ensureUniqueLine({
+        slotKey: `${callId}_ex2`,
+        speakerId: p2.id,
+        text: built.exchanges[1],
+        episodeCode: epCode,
+        communicationType: 'group_call',
+        sceneLabel: `${tpl.id}_ex2`,
+        situation: tpl.situation,
+        targetName: p1.name,
+        topic: built.topic,
+        emotion: built.emotions[1],
+      }),
+    },
+    {
+      id: 'gv_ex_3',
+      speakerId: p3.id,
+      emotion: built.emotions[2],
+      text: ensureUniqueLine({
+        slotKey: `${callId}_ex3`,
+        speakerId: p3.id,
+        text: built.exchanges[2],
+        episodeCode: epCode,
+        communicationType: 'group_call',
+        sceneLabel: `${tpl.id}_ex3`,
+        situation: tpl.situation,
+        targetName: p2.name,
+        topic: built.topic,
+        emotion: built.emotions[2],
+      }),
+    },
     ...(layout === '2x2'
-      ? [{ id: 'gv_ex_4', speakerId: p4.id, emotion: built.emotions[3], text: built.exchanges[3] }]
+      ? [
+          {
+            id: 'gv_ex_4',
+            speakerId: p4.id,
+            emotion: built.emotions[3],
+            text: ensureUniqueLine({
+              slotKey: `${callId}_ex4`,
+              speakerId: p4.id,
+              text: built.exchanges[3],
+              episodeCode: epCode,
+              communicationType: 'group_call',
+              sceneLabel: `${tpl.id}_ex4`,
+              situation: tpl.situation,
+              targetName: p1.name,
+              topic: built.topic,
+              emotion: built.emotions[3],
+            }),
+          },
+        ]
       : []),
   ];
 
-  dialogueUniquenessDb.registerDialogue({
-    text: built.exchanges[0],
-    characterId: p1.id,
+  const uniqueGroupVoicemail = ensureUniqueLine({
+    slotKey: `${callId}_vm`,
+    speakerId: p1.id,
+    text: built.voicemailTranscript,
     episodeCode: epCode,
+    communicationType: 'voicemail',
     sceneLabel: tpl.id,
-    communicationType: 'group_call',
     situation: tpl.situation,
-    conversationId: `${tpl.id}_${epCode}`,
+    targetName: p2.name,
+    topic: built.topic,
   });
 
   return {
-    id: `mt_gvid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: callId,
     mode: 'group_video_call',
     episodeCode: epCode,
     topic: built.topic,
@@ -1110,8 +1332,8 @@ export function createGroupVideoCallEvent(params: {
       memoryNote: `Sent emergency Group FaceTime to voicemail during ${epCode}`,
     },
     voicemailDurationLabel: tpl.voicemailDuration,
-    voicemailTranscript: built.voicemailTranscript,
-    groupChoices: built.choices.map((ch) => ({
+    voicemailTranscript: uniqueGroupVoicemail,
+    groupChoices: built.choices.map((ch, chIdx) => ({
       id: ch.id,
       label: ch.label,
       tone: ch.tone,
@@ -1119,11 +1341,26 @@ export function createGroupVideoCallEvent(params: {
       reactions: ch.reactions
         .filter((r) => layout === '2x2' || r.slot < 3)
         .slice(0, 2)
-        .map((r) => ({
-          speakerId: slotToId[r.slot],
-          emotion: r.emotion,
-          text: r.text,
-        })),
+        .map((r, rIdx) => {
+          const spkId = slotToId[r.slot];
+          const otherTarget = slotNames[(r.slot + 1) % (layout === '2x2' ? 4 : 3)];
+          return {
+            speakerId: spkId,
+            emotion: r.emotion,
+            text: ensureUniqueLine({
+              slotKey: `${callId}_ch${chIdx}_r${rIdx}_${spkId}`,
+              speakerId: spkId,
+              text: r.text,
+              episodeCode: epCode,
+              communicationType: 'group_call',
+              sceneLabel: `${tpl.id}_${ch.id}_r${rIdx}`,
+              situation: tpl.situation,
+              targetName: otherTarget,
+              topic: built.topic,
+              emotion: r.emotion,
+            }),
+          };
+        }),
       characterChanges:
         ch.tone === 'alliance'
           ? [
@@ -1155,15 +1392,26 @@ export function buildExposedTeaPostFromDualCall(call: MansionTeaCallEvent): Mans
   const top = resolveCastMember(call.topCharacterId);
   const bottom = resolveCastMember(call.bottomCharacterId);
 
+  const exposedId = `mt_exposed_${Date.now()}`;
   return {
-    id: `mt_exposed_${Date.now()}`,
+    id: exposedId,
     authorId: top.id,
     authorName: 'Mansion Tea Alerts ☕',
     authorHandle: '@MansionTeaOfficial',
     timestampLabel: 'JUST DROPPED',
     episodeCode: call.episodeCode,
     category: 'exposed_tea',
-    text: `🚨 LEAKED DUAL CALL AUDIO: ${top.name} & ${bottom.name} just went ALL THE WAY OFF on split-screen FaceTime—and somebody recorded every second! “Pull up to your suite!” 😱🔥 #BaddiesToBoardrooms #Receipts`,
+    text: ensureUniqueLine({
+      slotKey: `${exposedId}_body`,
+      speakerId: top.id,
+      text: `🚨 LEAKED DUAL CALL AUDIO: ${top.name} & ${bottom.name} just went ALL THE WAY OFF on split-screen FaceTime—and somebody recorded every second! “Pull up to your suite!” 😱🔥 #BaddiesToBoardrooms #Receipts`,
+      episodeCode: call.episodeCode,
+      communicationType: 'social_post',
+      sceneLabel: 'exposed_dual_call',
+      situation: call.topic,
+      targetName: bottom.name,
+      topic: call.topic,
+    }),
     snapshotUrl: call.venueSnapshotUrl,
     snapshotCaption: `EXPOSED DUAL CALL CLIP · ${top.name.toUpperCase()} VS ${bottom.name.toUpperCase()}`,
     likes: 9420,
@@ -1175,14 +1423,34 @@ export function buildExposedTeaPostFromDualCall(call: MansionTeaCallEvent): Mans
         id: `mt_exp_c1_${Date.now()}`,
         authorId: top.id,
         authorName: top.name,
-        text: 'WHO LEAKED THIS?! Take it down RIGHT NOW!! 🤬',
+        text: ensureUniqueLine({
+          slotKey: `${exposedId}_c1`,
+          speakerId: top.id,
+          text: 'WHO LEAKED THIS?! Take it down RIGHT NOW!! 🤬',
+          episodeCode: call.episodeCode,
+          communicationType: 'social_post',
+          sceneLabel: 'exposed_dual_c1',
+          situation: call.topic,
+          targetName: bottom.name,
+          topic: call.topic,
+        }),
         timestampLabel: 'Just now',
       },
       {
         id: `mt_exp_c2_${Date.now()}`,
         authorId: bottom.id,
         authorName: bottom.name,
-        text: 'Oh somebody in this mansion is playing dirty… I’m finding out who recorded that call!',
+        text: ensureUniqueLine({
+          slotKey: `${exposedId}_c2`,
+          speakerId: bottom.id,
+          text: 'Oh somebody in this mansion is playing dirty… I’m finding out who recorded that call!',
+          episodeCode: call.episodeCode,
+          communicationType: 'social_post',
+          sceneLabel: 'exposed_dual_c2',
+          situation: call.topic,
+          targetName: top.name,
+          topic: call.topic,
+        }),
         timestampLabel: 'Just now',
       },
     ],
@@ -1192,7 +1460,17 @@ export function buildExposedTeaPostFromDualCall(call: MansionTeaCallEvent): Mans
         tone: 'supportive',
         label: 'Play Innocent',
         replyText: 'OMG who would record a private call?! Couldn’t be me 😇☕',
-        characterReaction: 'Girl please, you were literally smiling when our phones rang!',
+        characterReaction: ensureUniqueLine({
+          slotKey: `${exposedId}_qr_sup`,
+          speakerId: top.id,
+          text: 'Girl please, you were literally smiling when our phones rang!',
+          episodeCode: call.episodeCode,
+          communicationType: 'social_post',
+          sceneLabel: 'exposed_qr_sup',
+          situation: call.topic,
+          targetName: bottom.name,
+          topic: call.topic,
+        }),
         friendshipDelta: 2,
         rivalryDelta: 4,
         cloutDelta: 8,
@@ -1203,7 +1481,17 @@ export function buildExposedTeaPostFromDualCall(call: MansionTeaCallEvent): Mans
         tone: 'shady',
         label: 'Own It',
         replyText: 'Don’t say it on FaceTime if you don’t want it on the feed. You’re welcome for the ratings 💅',
-        characterReaction: 'THE AUDACITY!! You just started a full-blown mansion war!',
+        characterReaction: ensureUniqueLine({
+          slotKey: `${exposedId}_qr_shady`,
+          speakerId: top.id,
+          text: 'THE AUDACITY!! You just started a full-blown mansion war!',
+          episodeCode: call.episodeCode,
+          communicationType: 'social_post',
+          sceneLabel: 'exposed_qr_shady',
+          situation: call.topic,
+          targetName: bottom.name,
+          topic: call.topic,
+        }),
         friendshipDelta: -5,
         rivalryDelta: 10,
         cloutDelta: 14,
@@ -1214,7 +1502,17 @@ export function buildExposedTeaPostFromDualCall(call: MansionTeaCallEvent): Mans
         tone: 'stir_pot',
         label: 'Tease Part 2',
         replyText: 'Wait till y’all hear the second half of the recording 👀🔥',
-        characterReaction: 'THERE’S A PART TWO?! Everybody get to the foyer NOW!',
+        characterReaction: ensureUniqueLine({
+          slotKey: `${exposedId}_qr_stir`,
+          speakerId: bottom.id,
+          text: 'THERE’S A PART TWO?! Everybody get to the foyer NOW!',
+          episodeCode: call.episodeCode,
+          communicationType: 'social_post',
+          sceneLabel: 'exposed_qr_stir',
+          situation: call.topic,
+          targetName: top.name,
+          topic: call.topic,
+        }),
         friendshipDelta: -2,
         rivalryDelta: 7,
         cloutDelta: 12,
@@ -1283,7 +1581,28 @@ export function triggerMansionTeaForEpisodeEvent(params: {
     `feed_s${stageIndex}`
   );
   const builtFeed = feedTpl.build(textCtx);
-  const postText = builtFeed.text;
+  const postText = ensureUniqueLine({
+    slotKey: `feed_post_${eventKey}_${postAuthor.id}`,
+    speakerId: postAuthor.id,
+    text: builtFeed.text,
+    episodeCode: episode.code,
+    communicationType: 'social_post',
+    sceneLabel: feedTpl.id,
+    situation: episode.title,
+    targetName: reactor.name,
+    topic: episode.title,
+  });
+  const firstCommentText = ensureUniqueLine({
+    slotKey: `feed_comment_${eventKey}_${reactor.id}`,
+    speakerId: reactor.id,
+    text: builtFeed.firstComment,
+    episodeCode: episode.code,
+    communicationType: 'social_post',
+    sceneLabel: `${feedTpl.id}_c1`,
+    situation: episode.title,
+    targetName: postAuthor.name,
+    topic: episode.title,
+  });
 
   const newPost: MansionTeaPost = {
     id: `mt_post_${eventKey}_${now}`,
@@ -1305,7 +1624,7 @@ export function triggerMansionTeaForEpisodeEvent(params: {
         id: `mt_c_${eventKey}_1`,
         authorId: reactor.id,
         authorName: reactor.name,
-        text: builtFeed.firstComment,
+        text: firstCommentText,
         timestampLabel: 'Just now',
       },
     ],
@@ -1315,7 +1634,17 @@ export function triggerMansionTeaForEpisodeEvent(params: {
         tone: 'supportive',
         label: 'Supportive',
         replyText: builtFeed.replies.supportive.replyText,
-        characterReaction: builtFeed.replies.supportive.reaction,
+        characterReaction: ensureUniqueLine({
+          slotKey: `feed_qr_sup_${eventKey}_${postAuthor.id}`,
+          speakerId: postAuthor.id,
+          text: builtFeed.replies.supportive.reaction,
+          episodeCode: episode.code,
+          communicationType: 'social_post',
+          sceneLabel: `${feedTpl.id}_qr_sup`,
+          situation: episode.title,
+          targetName: reactor.name,
+          topic: episode.title,
+        }),
         friendshipDelta: 8,
         rivalryDelta: -4,
         cloutDelta: 4,
@@ -1326,7 +1655,17 @@ export function triggerMansionTeaForEpisodeEvent(params: {
         tone: 'shady',
         label: 'Shady',
         replyText: builtFeed.replies.shady.replyText,
-        characterReaction: builtFeed.replies.shady.reaction,
+        characterReaction: ensureUniqueLine({
+          slotKey: `feed_qr_shady_${eventKey}_${postAuthor.id}`,
+          speakerId: postAuthor.id,
+          text: builtFeed.replies.shady.reaction,
+          episodeCode: episode.code,
+          communicationType: 'social_post',
+          sceneLabel: `${feedTpl.id}_qr_shady`,
+          situation: episode.title,
+          targetName: reactor.name,
+          topic: episode.title,
+        }),
         friendshipDelta: -6,
         rivalryDelta: 9,
         cloutDelta: 6,
@@ -1337,7 +1676,17 @@ export function triggerMansionTeaForEpisodeEvent(params: {
         tone: 'stir_pot',
         label: 'Stir the Pot',
         replyText: builtFeed.replies.stir.replyText,
-        characterReaction: builtFeed.replies.stir.reaction,
+        characterReaction: ensureUniqueLine({
+          slotKey: `feed_qr_stir_${eventKey}_${postAuthor.id}`,
+          speakerId: postAuthor.id,
+          text: builtFeed.replies.stir.reaction,
+          episodeCode: episode.code,
+          communicationType: 'social_post',
+          sceneLabel: `${feedTpl.id}_qr_stir`,
+          situation: episode.title,
+          targetName: reactor.name,
+          topic: episode.title,
+        }),
         friendshipDelta: 1,
         rivalryDelta: 6,
         cloutDelta: 9,
@@ -1361,14 +1710,16 @@ export function triggerMansionTeaForEpisodeEvent(params: {
     const builtGc = gcTpl.build(textCtx);
     const opener = resolveRole(builtGc.openingSender);
 
-    dialogueUniquenessDb.registerDialogue({
+    const uniqueGcOpening = ensureUniqueLine({
+      slotKey: `gc_${eventKey}_open_${opener.id}`,
+      speakerId: opener.id,
       text: builtGc.openingText,
-      characterId: opener.id,
       episodeCode: episode.code,
-      sceneLabel: gcTpl.id,
       communicationType: 'group_chat',
+      sceneLabel: gcTpl.id,
       situation: gcTpl.situation,
-      conversationId: `${gcTpl.id}_${episode.code}`,
+      targetName: rival.name,
+      topic: episode.title,
     });
 
     const newGroupThread: MansionTeaTextThread = {
@@ -1382,7 +1733,7 @@ export function triggerMansionTeaForEpisodeEvent(params: {
           id: `mt_g_${eventKey}_1`,
           senderId: opener.id,
           senderName: opener.name,
-          text: builtGc.openingText,
+          text: uniqueGcOpening,
           timestampLabel: 'Just now',
         },
       ],
@@ -1392,7 +1743,17 @@ export function triggerMansionTeaForEpisodeEvent(params: {
           id: `mt_g_${eventKey}_${idx + 2}`,
           senderId: sender.id,
           senderName: sender.name,
-          text: m.text,
+          text: ensureUniqueLine({
+            slotKey: `gc_${eventKey}_q${idx}_${sender.id}`,
+            speakerId: sender.id,
+            text: m.text,
+            episodeCode: episode.code,
+            communicationType: 'group_chat',
+            sceneLabel: `${gcTpl.id}_q${idx}`,
+            situation: gcTpl.situation,
+            targetName: opener.name,
+            topic: episode.title,
+          }),
           timestampLabel: 'Just now',
         };
       }),
@@ -1402,10 +1763,23 @@ export function triggerMansionTeaForEpisodeEvent(params: {
         tone: rc.tone,
         text: rc.text,
         nextSceneImpactLabel: rc.nextSceneImpactLabel,
-        followUpMessages: rc.followUpMessages.map((fm) => ({
-          senderId: resolveRole(fm.sender).id,
-          text: fm.text,
-        })),
+        followUpMessages: rc.followUpMessages.map((fm, fIdx) => {
+          const fmSender = resolveRole(fm.sender);
+          return {
+            senderId: fmSender.id,
+            text: ensureUniqueLine({
+              slotKey: `gc_${eventKey}_${rc.id}_f${fIdx}_${fmSender.id}`,
+              speakerId: fmSender.id,
+              text: fm.text,
+              episodeCode: episode.code,
+              communicationType: 'group_chat',
+              sceneLabel: `${gcTpl.id}_${rc.id}_f${fIdx}`,
+              situation: gcTpl.situation,
+              targetName: lead.name,
+              topic: episode.title,
+            }),
+          };
+        }),
         targetCharacterId: resolveRole(rc.target).id,
         friendshipDelta: rc.friendshipDelta,
         rivalryDelta: rc.rivalryDelta,
@@ -1434,14 +1808,27 @@ export function triggerMansionTeaForEpisodeEvent(params: {
     const dmTpl = pickUniqueScenario(PRIVATE_DM_SCENARIOS, episode.id * 9 + 2, 'private_dm');
     const builtDm = dmTpl.build(textCtx);
 
-    dialogueUniquenessDb.registerDialogue({
-      text: builtDm.followUpIncoming,
-      characterId: rival.id,
+    const uniqueDmOpen = ensureUniqueLine({
+      slotKey: `dm_${eventKey}_open_${rival.id}`,
+      speakerId: rival.id,
+      text: builtDm.openingText,
       episodeCode: episode.code,
-      sceneLabel: dmTpl.id,
       communicationType: 'private_dm',
+      sceneLabel: `${dmTpl.id}_open`,
       situation: dmTpl.situation,
-      conversationId: `${dmTpl.id}_${episode.code}`,
+      targetName: lead.name,
+      topic: episode.title,
+    });
+    const uniqueDmFollowUp = ensureUniqueLine({
+      slotKey: `dm_${eventKey}_inc_${rival.id}`,
+      speakerId: rival.id,
+      text: builtDm.followUpIncoming,
+      episodeCode: episode.code,
+      communicationType: 'private_dm',
+      sceneLabel: `${dmTpl.id}_inc`,
+      situation: dmTpl.situation,
+      targetName: lead.name,
+      topic: episode.title,
     });
 
     const newDmThread: MansionTeaTextThread = {
@@ -1455,7 +1842,7 @@ export function triggerMansionTeaForEpisodeEvent(params: {
           id: `mt_dm_${eventKey}_1`,
           senderId: rival.id,
           senderName: rival.name,
-          text: builtDm.openingText,
+          text: uniqueDmOpen,
           timestampLabel: 'Just now',
         },
       ],
@@ -1464,7 +1851,7 @@ export function triggerMansionTeaForEpisodeEvent(params: {
           id: `mt_dm_${eventKey}_2`,
           senderId: rival.id,
           senderName: rival.name,
-          text: builtDm.followUpIncoming,
+          text: uniqueDmFollowUp,
           timestampLabel: 'Just now',
         },
       ],
@@ -1474,7 +1861,22 @@ export function triggerMansionTeaForEpisodeEvent(params: {
         tone: rc.tone,
         text: rc.text,
         nextSceneImpactLabel: rc.nextSceneImpactLabel,
-        followUpMessages: [{ senderId: rival.id, text: rc.followUpReply }],
+        followUpMessages: [
+          {
+            senderId: rival.id,
+            text: ensureUniqueLine({
+              slotKey: `dm_${eventKey}_${rc.id}_fu_${rival.id}`,
+              speakerId: rival.id,
+              text: rc.followUpReply,
+              episodeCode: episode.code,
+              communicationType: 'private_dm',
+              sceneLabel: `${dmTpl.id}_${rc.id}`,
+              situation: dmTpl.situation,
+              targetName: lead.name,
+              topic: episode.title,
+            }),
+          },
+        ],
         targetCharacterId: rival.id,
         friendshipDelta: rc.friendshipDelta,
         rivalryDelta: rc.rivalryDelta,

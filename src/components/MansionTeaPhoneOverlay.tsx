@@ -2705,33 +2705,31 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                   return (
                     <div
                       key={slot}
-                      className={`relative rounded-2xl overflow-hidden border-2 transition-all duration-300 flex items-end ${
+                      className={`relative rounded-2xl overflow-hidden border-2 transition-all duration-300 flex items-end bg-gradient-to-b from-[#1e1233] via-[#120a21] to-[#07040e] ${
                         isActiveSpeaker
                           ? slot === 'top'
-                            ? 'border-[#ec4899] shadow-[0_0_28px_rgba(236,72,153,0.45)] brightness-110'
-                            : 'border-amber-400 shadow-[0_0_28px_rgba(245,158,11,0.4)] brightness-110'
-                          : 'border-white/15 brightness-[0.72]'
+                            ? 'border-[#ec4899] shadow-[0_0_28px_rgba(236,72,153,0.45)]'
+                            : 'border-amber-400 shadow-[0_0_28px_rgba(245,158,11,0.4)]'
+                          : 'border-white/15 opacity-85'
                       }`}
                     >
-                      {activeCall.venueSnapshotUrl && (
-                        <img
-                          src={activeCall.venueSnapshotUrl}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          className="absolute inset-0 w-full h-full object-cover opacity-30 blur-[2px] scale-105"
-                        />
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/45" />
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_22%,rgba(168,85,247,0.2),transparent_68%)] pointer-events-none"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-transparent to-black/35 pointer-events-none" />
 
-                      {/* Character Frame Portrait */}
-                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      {/* Transparent PNG Character Cutout Over Cohesive Dark Studio Backdrop */}
+                      <div className="absolute inset-0 flex items-end justify-center pt-5 pointer-events-none">
                         <CastPortraitImg
                           characterId={charId}
                           alt={charName}
                           seasonNumber={activeSeason}
                           equippedOutfitId={relationships[charId]?.activeOutfitId}
-                          className={`h-full w-auto max-w-full object-contain object-top transition-transform duration-300 ${
-                            isActiveSpeaker ? 'scale-[1.04]' : 'scale-100'
+                          transparentCutout
+                          cutoutCropMode="bust"
+                          className={`h-full w-auto max-w-full object-contain object-bottom transition-transform duration-300 ${
+                            isActiveSpeaker ? 'scale-[1.03]' : 'scale-100'
                           }`}
                         />
                       </div>
@@ -2989,32 +2987,30 @@ export const MansionTeaPhoneOverlay: React.FC<MansionTeaPhoneOverlayProps> = ({
                         return (
                           <div
                             key={p.characterId}
-                            className={`relative rounded-2xl overflow-hidden border-2 transition-all duration-300 flex items-end bg-[#12091e] ${spanClass} ${
+                            className={`relative rounded-2xl overflow-hidden border-2 transition-all duration-300 flex items-end bg-gradient-to-b from-[#1e1233] via-[#130b22] to-[#080510] ${spanClass} ${
                               isActiveSpeaker
-                                ? 'b2b-video-speaker-glow border-amber-400 brightness-110 z-10'
-                                : 'border-white/15 brightness-[0.74]'
+                                ? 'b2b-video-speaker-glow border-amber-400 z-10'
+                                : 'border-white/15 opacity-85'
                             }`}
                           >
-                            {/* Participant Room Background (Reuses Existing VENUES Art) */}
-                            {p.roomBgUrl && (
-                              <img
-                                src={p.roomBgUrl}
-                                alt=""
-                                referrerPolicy="no-referrer"
-                                className="absolute inset-0 w-full h-full object-cover opacity-40 blur-[1.5px] scale-105"
-                              />
-                            )}
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/25 to-black/45" />
+                            {/* Cohesive Dark Studio Gradient Backdrop (Zero Solid White/Gray Boxes) */}
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_22%,rgba(168,85,247,0.18),transparent_68%)] pointer-events-none"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/35 pointer-events-none" />
 
-                            {/* Existing Character Sprite With Dynamic Expression Shift */}
-                            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                            {/* Transparent PNG Character Sprite Over Dark Studio Backdrop */}
+                            <div className="absolute inset-0 flex items-end justify-center pt-5 pointer-events-none">
                               <CastPortraitImg
                                 characterId={p.characterId}
                                 alt={p.name}
                                 seasonNumber={activeSeason}
                                 equippedOutfitId={relationships[p.characterId]?.activeOutfitId}
                                 isFightScene={activeEmotion === 'angry'}
-                                className={`h-full w-auto max-w-full object-contain object-top transition-all duration-300 ${
+                                transparentCutout
+                                cutoutCropMode="bust"
+                                className={`h-full w-auto max-w-full object-contain object-bottom transition-all duration-300 ${
                                   isActiveSpeaker ? exprMeta.portraitMotion : 'scale-100'
                                 }`}
                               />
