@@ -34,6 +34,13 @@ export const CORE_PRELOAD_IMAGES: readonly string[] = [
   '/images/backgrounds/env_confessional.webp',
   '/images/backgrounds/env_grand_foyer.webp',
   '/images/backgrounds/executive_boardroom_court_1794613794516.webp',
+  // Core Cutscene Environment Backdrops (0ms instant cutscene startup)
+  '/images/backgrounds/cutscene_env_boardroom_1795576174842.webp',
+  '/images/backgrounds/cutscene_env_city_sunrise_1795576171147.webp',
+  '/images/backgrounds/cutscene_env_office_lobby_1795576173965.webp',
+  '/images/backgrounds/cutscene_env_rooftop_night_1795576180327.webp',
+  '/images/backgrounds/cutscene_env_secret_document_1795576179761.webp',
+  '/images/backgrounds/cutscene_env_suv_curb_1795576172756.webp',
   // Core Cast Sprites
   '/images/characters/char_carmen.webp',
   '/images/characters/char_jayda.webp',

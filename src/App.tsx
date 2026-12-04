@@ -114,8 +114,10 @@ import {
 } from './utils/secureSaveStorage';
 import {
   buildRelationshipStateForNewGirl,
-  getSeasonNewGirlCandidates,
+  findSeasonNewGirlCandidateById,
+  recordSeasonNewGirlEntered,
   registerSeasonNewGirl,
+  resetUsedNewGirlsHistory,
   SeasonNewGirlCandidate,
 } from './data/seasonNewGirlsData';
 import {
@@ -388,7 +390,7 @@ interface HydratedGameSnapshot {
   hasExistingLocalSave: boolean;
 }
 
-const FREE_TRIAL_EPISODE_IDS: number[] = Array.from({ length: 24 }, (_, idx) => idx + 1);
+const FREE_TRIAL_EPISODE_IDS: number[] = Array.from({ length: 36 }, (_, idx) => idx + 1);
 
 function loadInitialGameSnapshot(): HydratedGameSnapshot {
   const defaultRelationships = buildInitialRelationships();
@@ -403,7 +405,7 @@ function loadInitialGameSnapshot(): HydratedGameSnapshot {
     popularityMeter: 0,
     influenceMeter: 0,
     purchasedEpisodes: [...FREE_TRIAL_EPISODE_IDS],
-    unlockedSeasons: [1, 2],
+    unlockedSeasons: [1, 2, 3],
     hasSeasonPass: false,
     hasCastingPass: false,
     hasFranchisePass: false,
@@ -561,6 +563,7 @@ function loadInitialGameSnapshot(): HydratedGameSnapshot {
     new Set([
       1,
       2,
+      3,
       ...(snapshot.hasFranchisePass || snapshot.hasVipPass ? ALL_SEASON_NUMBERS : []),
       ...mainUnlocked,
       ...cpUnlocked,
@@ -787,11 +790,11 @@ function loadInitialGameSnapshot(): HydratedGameSnapshot {
       Object.entries(src as Record<string, unknown>).forEach(([sNumRaw, candId]) => {
         if (typeof candId !== 'string' || !candId) return;
         const sNum = normalizeLegacySeason(Number(sNumRaw));
-        const cands = getSeasonNewGirlCandidates(sNum);
-        const found = cands.find((c) => c.id === candId);
+        const found = findSeasonNewGirlCandidateById(candId as CharacterId, sNum);
         if (found) {
           registerSeasonNewGirl(found);
         }
+        recordSeasonNewGirlEntered(sNum, candId as CharacterId);
         migratedNewGirls[sNum] = candId as CharacterId;
       });
     };
@@ -1458,12 +1461,11 @@ export default function App() {
     }
   }, [stripeEntitlements]);
 
-  // Production monetization gates active:
-  // First 2 Seasons (Seasons 1 & 2, Ep 1–24) Free, $9.99 Full Game Unlock (Seasons 3–25), and 25-season completion + $4.99 Behind The Scenes gate.
+  // Payment gate active: Seasons 1–3 free, Seasons 4–25 require Full Game Unlock
   const PRE_PUBLISH_FULL_ACCESS_UNLOCK = false;
 
-  // Seasons 1 & 2 (Episodes 1–24) are 100% Free; Seasons 3–25 (starting at Season 3, Episode 1 / Ep 25) require the $9.99 Full Game Unlock
-  const FREE_TRIAL_MAX_EPISODE_ID = 24;
+  // Seasons 1–3 (Episodes 1–36) are 100% Free; Seasons 4–25 (starting at Season 4, Episode 1 / Ep 37) require the $9.99 Full Game Unlock
+  const FREE_TRIAL_MAX_EPISODE_ID = 36;
 
   const hasFullGame = Boolean(
     PRE_PUBLISH_FULL_ACCESS_UNLOCK ||
@@ -2034,40 +2036,11 @@ export default function App() {
       return;
     }
 
-    if (status !== 'success' || !sessionId) return;
-    if (stripeEntitlements.claimedSessionIds.includes(sessionId)) {
+    if (status === 'success' && sessionId) {
+      // Legacy session query params are cleaned locally with zero network API calls;
+      // direct payment link unlocks are handled immediately offline via ?unlocked=full / ?unlocked=bts above.
       window.history.replaceState({}, '', window.location.pathname);
-      return;
     }
-
-    let active = true;
-    fetch(`/api/stripe/verify-session?session_id=${encodeURIComponent(sessionId)}`)
-      .then(async (res) => {
-        const data = await res.json().catch(() => null);
-        if (!active) return;
-        if (res.ok && data?.verified && data.product) {
-          applyVerifiedStripePurchase(sessionId, data.product);
-          window.history.replaceState({}, '', window.location.pathname);
-          return;
-        }
-        if (res.status === 400 || res.status === 404) {
-          setNetworkNotice(data?.error || 'Stripe checkout session could not be found.');
-          window.history.replaceState({}, '', window.location.pathname);
-          return;
-        }
-        setNetworkNotice(
-          data?.error || 'Could not verify Stripe receipt right now. Refresh to retry.'
-        );
-      })
-      .catch(() => {
-        if (active) {
-          setNetworkNotice('Could not verify Stripe receipt right now. Refresh to retry.');
-        }
-      });
-
-    return () => {
-      active = false;
-    };
   }, [applyVerifiedStripePurchase, stripeEntitlements.claimedSessionIds]);
 
   // Persisted Audio Preferences (Music & SFX)
@@ -3201,11 +3174,11 @@ export default function App() {
         }
         const nextEp = getEpisodeById(completedEpisode.id + 1);
 
-        // First 2 Seasons (Seasons 1 & 2, Episodes 1–24) are free; Seasons 3–25 require the $9.99 Full Game unlock
+        // First 3 Seasons (Seasons 1–3, Episodes 1–36) are free; Seasons 4–25 require the $9.99 Full Game unlock
         if (!checkEpisodeUnlockedLive(nextEp.id)) {
           audioEngine.stopSpeech();
           setNetworkNotice(
-            'First 2 Seasons (Seasons 1 & 2) are free! Unlock the Full Game ($9.99) to continue into Season 3 and all 25 seasons.'
+            'First 3 Seasons (Seasons 1–3) are free! Unlock the Full Game ($9.99) to continue into Season 4 and all 25 seasons.'
           );
           setShowStripeStore(true);
           return;
@@ -3317,7 +3290,7 @@ export default function App() {
         if (firstEpOfNextSeason && !checkEpisodeUnlockedLive(firstEpOfNextSeason.id)) {
           audioEngine.stopSpeech();
           setNetworkNotice(
-            'First 2 Seasons (Seasons 1 & 2) are free! Unlock the Full Game ($9.99) to access Seasons 3–25.'
+            'First 3 Seasons (Seasons 1–3) are free! Unlock the Full Game ($9.99) to access Seasons 4–25.'
           );
           setShowStripeStore(true);
           return;
@@ -4452,9 +4425,7 @@ export default function App() {
         curEp?.activeCharacters?.[0] ||
         CAST_IDS[Math.floor(Math.random() * CAST_IDS.length)]) as CharacterId;
 
-      const seasonCand = getSeasonNewGirlCandidates(entranceSeason).find(
-        (c) => c.id === entrantId
-      );
+      const seasonCand = findSeasonNewGirlCandidateById(entrantId, entranceSeason);
       if (seasonCand && !CAST_ROSTER[entrantId]) {
         registerSeasonNewGirl(seasonCand);
       }
@@ -4514,6 +4485,7 @@ export default function App() {
     (candidate: SeasonNewGirlCandidate) => {
       handleUnlockAudio();
       registerSeasonNewGirl(candidate);
+      recordSeasonNewGirlEntered(candidate.seasonNumber, candidate.id);
 
       const newGirlRel = buildRelationshipStateForNewGirl(candidate);
       const seasonNewGirlFit = getSeasonOutfitId(candidate.seasonNumber, candidate.id);
@@ -5308,13 +5280,14 @@ export default function App() {
     setSocialPosts(INITIAL_SOCIAL_POSTS);
     setUserConfessions([]);
     setDailyMissions(createDefaultDailyMissionsState());
-    setUnlockedSeasons(hasFullGame ? [...ALL_SEASON_NUMBERS] : [1, 2]);
+    setUnlockedSeasons(hasFullGame ? [...ALL_SEASON_NUMBERS] : [1, 2, 3]);
     setPurchasedEpisodes(hasFullGame ? getFreeEpisodeIds() : [...FREE_TRIAL_EPISODE_IDS]);
     seasonCastingLedgerRef.current = {};
     setSeasonCastingLedger({});
     setSeasonReplacements({});
     seasonNewGirlChoicesRef.current = {};
     setSeasonNewGirlChoices({});
+    resetUsedNewGirlsHistory();
     lockedNewGirlSeasonsRef.current = {};
     setLockedNewGirlSeasons({});
     seasonNewGirlEntrancePlayedRef.current = {};
@@ -5511,7 +5484,7 @@ export default function App() {
       if (seasonEps[0] && !checkEpisodeUnlockedLive(seasonEps[0].id)) {
         audioEngine.stopSpeech();
         setNetworkNotice(
-          'First 2 Seasons (Seasons 1 & 2) are free! Unlock the Full Game ($9.99) to access Seasons 3–25.'
+          'First 3 Seasons (Seasons 1–3) are free! Unlock the Full Game ($9.99) to access Seasons 4–25.'
         );
         setShowStripeStore(true);
         return;
@@ -5591,7 +5564,7 @@ export default function App() {
       if (!checkEpisodeUnlockedLive(ep.id)) {
         audioEngine.stopSpeech();
         setNetworkNotice(
-          'First 2 Seasons (Seasons 1 & 2) are free! Unlock the Full Game ($9.99) to play Seasons 3–25.'
+          'First 3 Seasons (Seasons 1–3) are free! Unlock the Full Game ($9.99) to play Seasons 4–25.'
         );
         setShowStripeStore(true);
         return;
@@ -6818,6 +6791,18 @@ export default function App() {
         <SeasonNewGirlEntranceModal
           seasonNumber={activeNewGirlModalSeason}
           selectedGirlId={seasonNewGirlChoices[activeNewGirlModalSeason]}
+          pastCastIds={Array.from(
+            new Set<CharacterId>([
+              ...Object.entries(seasonNewGirlChoices)
+                .filter(([sKey]) => Number(sKey) !== activeNewGirlModalSeason)
+                .map(([, id]) => id)
+                .filter(Boolean),
+              ...Object.entries(seasonCastingLedger)
+                .filter(([sKey]) => Number(sKey) !== activeNewGirlModalSeason)
+                .flatMap(([, rec]) => rec?.selectedCastIds || [])
+                .filter(Boolean),
+            ])
+          )}
           onSelectGirl={handleSelectSeasonNewGirl}
           onClose={() => {
             dismissedNewGirlPromptSeasonsRef.current.add(activeNewGirlModalSeason);

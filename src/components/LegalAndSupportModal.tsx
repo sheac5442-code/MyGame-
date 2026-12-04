@@ -234,7 +234,7 @@ export const LegalAndSupportModal: React.FC<LegalAndSupportModalProps> = ({
                   2. Secure Stripe Payments
                 </h3>
                 <p>
-                  First 2 Seasons (Seasons 1 &amp; 2) are free to play. The optional one-time Full Game unlock
+                  First 3 Seasons (Seasons 1–3) are free to play. The optional one-time Full Game unlock
                   is processed securely by <strong className="text-white">Stripe</strong>; we never
                   see, process, or store your credit card numbers or banking details on our servers.
                 </p>

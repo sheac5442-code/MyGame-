@@ -10,7 +10,7 @@ import { normalizeLocalImagePath } from './localAssetLoader';
  * transparent cutout matting, floor-shadow stripping, and shoe-sole defringing automatically
  * regenerate cached sprites across Generation 1, Generation 2, Generation 3, and Generation 4.
  */
-export const CHARACTER_RIG_PIPELINE_VERSION = 'v8_clean_alpha_defringe';
+export const CHARACTER_RIG_PIPELINE_VERSION = 'v9_zero_white_fringe_clean';
 const SPRITE_CACHE_VERSION_STORAGE_KEY = 'b2b_sprite_cache_version';
 
 /**
@@ -1676,55 +1676,17 @@ function loadImageDirect(src: string, useCors: boolean): Promise<HTMLImageElemen
   });
 }
 
-async function loadImageViaBlob(src: string): Promise<HTMLImageElement> {
-  if (typeof fetch === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL) {
-    throw new Error(`Blob fetch unavailable for: ${src}`);
-  }
-  const fetchBlob = async (cacheMode: RequestCache): Promise<Blob> => {
-    const res = await fetch(src, { cache: cacheMode });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} fetching character sprite: ${src}`);
-    }
-    const blob = await res.blob();
-    if (!blob || blob.size === 0) {
-      throw new Error(`Empty blob received for character sprite: ${src}`);
-    }
-    return blob;
-  };
-
-  let blob: Blob;
-  try {
-    blob = await fetchBlob('default');
-  } catch {
-    blob = await fetchBlob('reload');
-  }
-
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    return await loadImageDirect(objectUrl, false);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
 async function loadImage(src: string): Promise<HTMLImageElement> {
   const normalized = normalizeLocalImagePath(src);
   const crossOrigin = isCrossOriginUrl(normalized);
 
-  // For same-origin sprites (/images/characters/*.webp, data:, blob:), omit crossOrigin so we never
-  // hit CORS-cache poisoning when the sprite was already preloaded or rendered by a standard <img>.
+  // Load local bundled character sprites directly via HTMLImageElement with zero fetch() API calls.
   try {
     return await loadImageDirect(normalized, crossOrigin);
   } catch {
-    // Fallback 1: Fetch bytes into a same-origin Blob URL (immune to CORS cache mismatches & proxy headers)
     if (!normalized.startsWith('data:') && !normalized.startsWith('blob:')) {
-      try {
-        return await loadImageViaBlob(normalized);
-      } catch {
-        // Fallback 2: Cache-busted direct load without CORS header
-        const sep = normalized.includes('?') ? '&' : '?';
-        return await loadImageDirect(`${normalized}${sep}r=1`, false);
-      }
+      const sep = normalized.includes('?') ? '&' : '?';
+      return await loadImageDirect(`${normalized}${sep}r=1`, false);
     }
     throw new Error(`Failed to decode character sprite: ${normalized}`);
   }
@@ -1761,30 +1723,18 @@ export function getCharacterHeadshotUrl(
   }
 
   const task = (async () => {
-    const img = await loadImage(normalizedUrl);
-    const origW = img.naturalWidth || img.width;
-    const origH = img.naturalHeight || img.height;
-    if (origW <= 0 || origH <= 0) return normalizedUrl;
-
-    // If the source is already square/landscape (e.g. an already-cropped bust/headshot), keep clean center-top square crop
-    const isFullBodySprite = origH > origW * 1.25;
-    const normId = String(characterId || '').toLowerCase();
-    const mappedId =
-      normId === 'nylah'
-        ? 'amara'
-        : normId === 'shea' || normId === 'tyshea'
-          ? 'monique'
-          : normId === 'roxanne'
-            ? 'roxie'
-            : normId === 'india'
-              ? 'tiana'
-              : normId === 'sienna'
-                ? 'diamond'
-                : normId;
-    const facePrior = CHARACTER_PRIORS[mappedId];
-    const unifiedMouth = UNIFIED_3D_MOUTH_MAP[mappedId];
-    const faceCenterFracX = unifiedMouth?.x ?? facePrior?.origFaceCenterX ?? 0.5;
-    const faceMouthFracY = unifiedMouth?.y ?? facePrior?.origMouthY ?? 0.165;
+    const rig = await getRiggedCharacterAsset(characterId, normalizedUrl, null, null);
+    if (
+      !rig ||
+      rig.width <= 0 ||
+      rig.height <= 0 ||
+      rig.bodyCoreCanvas.width <= 0 ||
+      rig.bodyCoreCanvas.height <= 0 ||
+      rig.headCanvas.width <= 0 ||
+      rig.headCanvas.height <= 0
+    ) {
+      return normalizedUrl;
+    }
 
     const outSize = 224;
     const c = createCanvas(outSize, outSize);
@@ -1795,21 +1745,34 @@ export function getCharacterHeadshotUrl(
       return normalizedUrl;
     }
 
+    ctx.clearRect(0, 0, outSize, outSize);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    if (isFullBodySprite) {
-      const cropSize = Math.min(origW, Math.round(origW * 0.46));
-      const rawSx = Math.round(origW * faceCenterFracX - cropSize * 0.5);
-      const sx = Math.max(0, Math.min(origW - cropSize, rawSx));
-      const rawSy = Math.round(origH * faceMouthFracY - cropSize * 0.58);
-      const sy = Math.max(0, Math.min(origH - cropSize, rawSy));
-      ctx.drawImage(img, sx, sy, cropSize, cropSize, 0, 0, outSize, outSize);
-    } else {
-      const cropSize = Math.min(origW, origH);
-      const sx = Math.max(0, Math.round((origW - cropSize) * 0.5));
-      ctx.drawImage(img, sx, 0, cropSize, cropSize, 0, 0, outSize, outSize);
-    }
+    // Crop cleanly from the defringed transparent rig around head & upper shoulders with generous headroom
+    const bustBottomY = Math.min(
+      rig.height,
+      Math.max(
+        rig.joints.neckY * 1.95,
+        Math.max(rig.joints.leftShoulderY, rig.joints.rightShoulderY) * 1.45,
+        rig.height * 0.36
+      )
+    );
+    const cropH = Math.max(48, Math.min(rig.height, Math.round(bustBottomY)));
+    const cropW = Math.max(48, Math.min(rig.width, Math.round(cropH * 1.04)));
+    const rawSx = Math.round(rig.face.centerX - cropW * 0.5);
+    const sx = Math.max(0, Math.min(rig.width - cropW, rawSx));
+
+    const padTop = Math.round(outSize * 0.04);
+    const availH = outSize - padTop;
+    const scale = Math.min(outSize / cropW, availH / cropH);
+    const drawW = cropW * scale;
+    const drawH = cropH * scale;
+    const dx = (outSize - drawW) * 0.5;
+    const dy = padTop;
+
+    ctx.drawImage(rig.bodyCoreCanvas, sx, 0, cropW, cropH, dx, dy, drawW, drawH);
+    ctx.drawImage(rig.headCanvas, sx, 0, cropW, cropH, dx, dy, drawW, drawH);
 
     const dataUrl = c.toDataURL('image/png');
     c.width = 0;
@@ -2615,21 +2578,9 @@ async function buildRiggedAsset(
   try {
     imgData = ctx.getImageData(0, 0, origW, origH);
   } catch (err) {
-    // If canvas was tainted by an unexpected cross-origin redirect, reload as a clean same-origin Blob
-    try {
-      const blobImg = await loadImageViaBlob(imageUrl);
-      const retryCanvas = createCanvas(origW, origH);
-      const retryCtx = retryCanvas.getContext('2d', { willReadFrequently: true });
-      if (!retryCtx) throw err;
-      retryCtx.drawImage(blobImg, 0, 0, origW, origH);
-      imgData = retryCtx.getImageData(0, 0, origW, origH);
-      retryCanvas.width = 0;
-      retryCanvas.height = 0;
-    } catch {
-      workCanvas.width = 0;
-      workCanvas.height = 0;
-      throw err;
-    }
+    workCanvas.width = 0;
+    workCanvas.height = 0;
+    throw err;
   }
   const data = imgData.data;
   const totalPx = origW * origH;
@@ -3176,15 +3127,19 @@ async function buildRiggedAsset(
       }
     }
 
-    // 3. Ultra-strict enclosed studio-wall pocket check ONLY for closed arm-on-hip & between-ankle loops
-    // (never touches dark clothing, skin, cream/ivory fabrics, white garments, or saturated outfits!)
+    // 3. Enclosed studio-wall & white cutout pocket removal (between ankles/heels, under arms/waistlines, skateboard wheels)
+    // Protects face/eyes/teeth, skin, colored outfits, and white socks (restored via step 3a below).
     if (useStudioEdgeFlood) {
       const visitedHole = new Uint8Array(totalPx);
       const minPocketY = Math.floor(origH * 0.22);
-      const maxPocketY = Math.floor(origH * 0.985);
+      const maxPocketY = Math.floor(origH * 0.992);
       const headSafeMinX = (prior.origFaceCenterX - 0.14) * origW;
       const headSafeMaxX = (prior.origFaceCenterX + 0.14) * origW;
       const headSafeMaxY = (prior.origNeckY + 0.045) * origH;
+
+      const isBrightStudioBackdrop =
+        (upperWallR + upperWallG + upperWallB) / 3 >= 225 ||
+        (topCenterR + topCenterG + topCenterB) / 3 >= 225;
 
       const isStrictStudioPocket = (pIdx: number, x: number, y: number): boolean => {
         if (bgMask[pIdx] === 1) return false;
@@ -3197,15 +3152,8 @@ async function buildRiggedAsset(
         const bg = rowBgG[y];
         const bb = rowBgB[y];
         const lum = (r + g + b) / 3;
-        const isLowerFloorPocket = y > origH * 0.76;
-        const minLum =
-          isLowerFloorPocket && hasDarkerConcreteFloor
-            ? 105
-            : y > origH * 0.64
-              ? 138
-              : 160;
-        const maxLum = isLowerFloorPocket && hasDarkerConcreteFloor ? 202 : 246;
-        if (lum < minLum || lum > maxLum) return false;
+        const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
+        const isLowerFloorPocket = y > origH * 0.72;
         const distRow = Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb);
         const distWall = Math.abs(r - upperWallR) + Math.abs(g - upperWallG) + Math.abs(b - upperWallB);
         const distTop = Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB);
@@ -3213,18 +3161,40 @@ async function buildRiggedAsset(
           ? Math.abs(r - floorRefR) + Math.abs(g - floorRefG) + Math.abs(b - floorRefB)
           : distRow;
         const minDist = Math.min(distRow, distWall, distTop, distFloor);
+
+        // High-confidence white studio cutout spots (e.g. trapped between Ty's ankles/red heels,
+        // under arms/waistlines, or inside Zena's skateboard wheel gaps)
+        const isPureStudioWhiteCutout =
+          isBrightStudioBackdrop &&
+          r >= 232 &&
+          g >= 230 &&
+          b >= 226 &&
+          chromaSpan <= 18 &&
+          minDist <= 58;
+        if (isPureStudioWhiteCutout) {
+          return true;
+        }
+
+        const minLum =
+          isLowerFloorPocket && hasDarkerConcreteFloor
+            ? 105
+            : y > origH * 0.64
+              ? 138
+              : 160;
+        const maxLum = isLowerFloorPocket && hasDarkerConcreteFloor ? 215 : 255;
+        if (lum < minLum || lum > maxLum) return false;
         if (isProtectedForeground(r, g, b, br, bg, bb, minDist, x, y)) return false;
         const chromaDiff = Math.abs(r - g - (br - bg)) + Math.abs(g - b - (bg - bb));
         const expectedBlueBias = Math.max(upperWallB - upperWallR, bb - br);
         if (expectedBlueBias >= 5 && b < r + Math.max(3, expectedBlueBias * 0.5)) return false;
-        if (r > b + 2) return false;
+        if (r > b + (lum >= 228 ? 8 : 3)) return false;
         const maxD =
           isLowerFloorPocket && hasDarkerConcreteFloor
             ? 46
             : y > origH * 0.64
-              ? 36
-              : 26;
-        return chromaDiff <= 15 && minDist <= maxD;
+              ? 40
+              : 30;
+        return chromaDiff <= 18 && minDist <= maxD;
       };
 
       const compBuf: number[] = [];
@@ -3235,31 +3205,40 @@ async function buildRiggedAsset(
           compBuf.length = 0;
           let head = 0;
           let sumDist = 0;
+          let sumLum = 0;
           let minDist = Infinity;
           let maxCompY = y;
+          let minCompY = y;
+          let borderNonBgCount = 0;
+          let borderDarkOrSaturatedCount = 0;
           visitedHole[startIdx] = 1;
           compBuf.push(startIdx);
           while (head < compBuf.length) {
             const cur = compBuf[head++];
             const cy = (cur / origW) | 0;
             if (cy > maxCompY) maxCompY = cy;
+            if (cy < minCompY) minCompY = cy;
             const ci = cur * 4;
+            const cr = data[ci];
+            const cg = data[ci + 1];
+            const cb = data[ci + 2];
+            sumLum += (cr + cg + cb) / 3;
             const dFloor =
-              cy > origH * 0.76
-                ? Math.abs(data[ci] - floorRefR) +
-                  Math.abs(data[ci + 1] - floorRefG) +
-                  Math.abs(data[ci + 2] - floorRefB)
+              cy > origH * 0.72
+                ? Math.abs(cr - floorRefR) +
+                  Math.abs(cg - floorRefG) +
+                  Math.abs(cb - floorRefB)
                 : Infinity;
             const d = Math.min(
-              Math.abs(data[ci] - rowBgR[cy]) +
-                Math.abs(data[ci + 1] - rowBgG[cy]) +
-                Math.abs(data[ci + 2] - rowBgB[cy]),
-              Math.abs(data[ci] - upperWallR) +
-                Math.abs(data[ci + 1] - upperWallG) +
-                Math.abs(data[ci + 2] - upperWallB),
-              Math.abs(data[ci] - topCenterR) +
-                Math.abs(data[ci + 1] - topCenterG) +
-                Math.abs(data[ci + 2] - topCenterB),
+              Math.abs(cr - rowBgR[cy]) +
+                Math.abs(cg - rowBgG[cy]) +
+                Math.abs(cb - rowBgB[cy]),
+              Math.abs(cr - upperWallR) +
+                Math.abs(cg - upperWallG) +
+                Math.abs(cb - upperWallB),
+              Math.abs(cr - topCenterR) +
+                Math.abs(cg - topCenterG) +
+                Math.abs(cb - topCenterB),
               dFloor
             );
             sumDist += d;
@@ -3269,17 +3248,49 @@ async function buildRiggedAsset(
               const nx = nb % origW;
               const ny = (nb / origW) | 0;
               if (nx <= 1 || nx >= origW - 2 || ny < minPocketY || ny >= maxPocketY) continue;
-              if (!visitedHole[nb] && isStrictStudioPocket(nb, nx, ny)) {
-                visitedHole[nb] = 1;
-                compBuf.push(nb);
+              if (!visitedHole[nb]) {
+                if (isStrictStudioPocket(nb, nx, ny)) {
+                  visitedHole[nb] = 1;
+                  compBuf.push(nb);
+                } else if (bgMask[nb] === 0) {
+                  borderNonBgCount++;
+                  const nbi = nb * 4;
+                  const nr = data[nbi];
+                  const ng = data[nbi + 1];
+                  const nbB = data[nbi + 2];
+                  const nLum = (nr + ng + nbB) / 3;
+                  const nChroma = Math.max(nr, ng, nbB) - Math.min(nr, ng, nbB);
+                  if (nLum < 188 || nChroma >= 28) {
+                    borderDarkOrSaturatedCount++;
+                  }
+                }
               }
             }
           }
           const avgDist = sumDist / compBuf.length;
-          const isLowerPocket = maxCompY > origH * 0.76;
-          const qualifies = isLowerPocket
-            ? compBuf.length >= 110 && avgDist <= 32 && minDist <= 16
-            : compBuf.length >= 24 && avgDist <= 22 && minDist <= 10;
+          const avgLum = sumLum / compBuf.length;
+          const isLowerPocket = maxCompY > origH * 0.72;
+          const isArmWaistOrLower = minCompY > origH * 0.3;
+          const isSurroundedByForeground =
+            borderNonBgCount > 0 &&
+            borderDarkOrSaturatedCount / borderNonBgCount >= 0.42;
+
+          // Pure white studio spots trapped between ankles/heels, under arms, or inside skateboard wheels
+          const isSmallWhiteCutoutHole =
+            isBrightStudioBackdrop &&
+            isArmWaistOrLower &&
+            avgLum >= 234 &&
+            avgDist <= 42 &&
+            minDist <= 22 &&
+            compBuf.length >= 6 &&
+            compBuf.length <= Math.round(totalPx * 0.045) &&
+            isSurroundedByForeground;
+
+          const qualifies =
+            isSmallWhiteCutoutHole ||
+            (isLowerPocket
+              ? compBuf.length >= 42 && avgDist <= 34 && minDist <= 18
+              : compBuf.length >= 16 && avgDist <= 24 && minDist <= 12);
           if (qualifies) {
             for (let k = 0; k < compBuf.length; k++) {
               bgMask[compBuf[k]] = 1;
@@ -4243,6 +4254,191 @@ async function buildRiggedAsset(
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  // 4B. Global 2-Pass Near-White Edge Defringe & 1px Rim Color Decontamination Pass:
+  // Strips residual near-white/pale-gray anti-aliased fringe pixels (RGB > 240 or pale matte halos)
+  // touching transparent pixels along black pants/hips (Tiana), cuffs/ankles/heels (Ty),
+  // sneakers/skateboard wheels/hair/arms (Zena), shoes/ankles (Khalil), and all G1–G4 sprites
+  // so every character blends seamlessly onto dark Foyer, Confessional, Poet's Corner, and Avatar scenes.
+  {
+    const stripMask = new Uint8Array(totalPx);
+    const isOpaqueAt = (px: number, py: number): boolean => {
+      if (px < 0 || px >= origW || py < 0 || py >= origH) return false;
+      return data[(py * origW + px) * 4 + 3] >= alphaFloor;
+    };
+
+    for (let pass = 0; pass < 2; pass++) {
+      stripMask.fill(0);
+      for (let y = 0; y < origH; y++) {
+        const br = rowBgR[y];
+        const bg = rowBgG[y];
+        const bb = rowBgB[y];
+        for (let x = 0; x < origW; x++) {
+          const pIdx = y * origW + x;
+          const i = pIdx * 4;
+          if (data[i + 3] < alphaFloor) continue;
+
+          // Count transparent 8-neighbors to determine if this pixel sits on the alpha silhouette edge
+          let transparentNeighbors = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              if (!isOpaqueAt(x + dx, y + dy)) transparentNeighbors++;
+            }
+          }
+          if (transparentNeighbors === 0) continue;
+
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const lum = (r + g + b) / 3;
+          const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
+
+          // Zap isolated 1px stray bright fringe specks floating on the edge
+          if (transparentNeighbors >= 6 && lum >= 160 && chromaSpan <= 30) {
+            stripMask[pIdx] = 1;
+            continue;
+          }
+
+          // Sample darkest solid interior neighbor within radius 2
+          let darkIntLum = 255;
+          let foundInt = false;
+          for (let dy = -2; dy <= 2; dy++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = x + dx;
+              const ny = y + dy;
+              if (!isOpaqueAt(nx, ny)) continue;
+              // Prefer strictly interior pixels (not touching transparency)
+              const nIsInterior =
+                isOpaqueAt(nx - 1, ny) &&
+                isOpaqueAt(nx + 1, ny) &&
+                isOpaqueAt(nx, ny - 1) &&
+                isOpaqueAt(nx, ny + 1);
+              if (!nIsInterior && Math.abs(dx) + Math.abs(dy) > 1) continue;
+              const ni = (ny * origW + nx) * 4;
+              const nLum = (data[ni] + data[ni + 1] + data[ni + 2]) / 3;
+              if (nLum < darkIntLum) {
+                darkIntLum = nLum;
+                foundInt = true;
+              }
+            }
+          }
+
+          const distRowBg = Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb);
+          const distTopBg =
+            Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB);
+          const distBg = Math.min(distRowBg, distTopBg);
+
+          const isNearWhiteRgb = r >= 238 && g >= 238 && b >= 238 && chromaSpan <= 16;
+          const isHighWhiteFringe = lum >= 218 && chromaSpan <= 22;
+          const isPaleMatteHalo = lum >= 172 && chromaSpan <= 26;
+
+          const shouldStrip =
+            // Pure/near-white pixel touching transparency next to any darker/colored body/clothing/shoe/hair edge
+            (isNearWhiteRgb && ((foundInt && darkIntLum < 226) || (pass === 0 && distBg <= 36))) ||
+            // Bright neutral fringe touching darker foreground (e.g. cuffs, hair edges, sneakers, red heels)
+            (isHighWhiteFringe && foundInt && darkIntLum < lum - 24 && (pass === 0 || darkIntLum < 165)) ||
+            // Pale gray anti-aliased edge pixel hugging dark pants, black shoes, skateboard wheels, or dark hair
+            (isPaleMatteHalo && foundInt && darkIntLum < 122 && lum - darkIntLum >= 46);
+
+          if (shouldStrip) {
+            stripMask[pIdx] = 1;
+          }
+        }
+      }
+
+      for (let pIdx = 0; pIdx < totalPx; pIdx++) {
+        if (stripMask[pIdx] === 1) {
+          const i = pIdx * 4;
+          data[i] = 0;
+          data[i + 1] = 0;
+          data[i + 2] = 0;
+          data[i + 3] = 0;
+        }
+      }
+    }
+
+    // Pass 3: 1px Silhouette Rim RGB Color Decontamination (pulls residual pale/milky anti-aliased rim pixels
+    // toward the adjacent darker interior foreground color so zero white halo appears on dark backgrounds)
+    const rimAdjustR = new Uint8Array(totalPx);
+    const rimAdjustG = new Uint8Array(totalPx);
+    const rimAdjustB = new Uint8Array(totalPx);
+    const rimAdjustFlag = new Uint8Array(totalPx);
+
+    for (let y = 0; y < origH; y++) {
+      for (let x = 0; x < origW; x++) {
+        const pIdx = y * origW + x;
+        const i = pIdx * 4;
+        if (data[i + 3] < alphaFloor) continue;
+
+        const touchesTrans =
+          !isOpaqueAt(x - 1, y) ||
+          !isOpaqueAt(x + 1, y) ||
+          !isOpaqueAt(x, y - 1) ||
+          !isOpaqueAt(x, y + 1);
+        if (!touchesTrans) continue;
+
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const lum = (r + g + b) / 3;
+        const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
+        if (lum < 125 || chromaSpan > 42) continue;
+
+        let bestR = r;
+        let bestG = g;
+        let bestB = b;
+        let bestLum = lum;
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            const ny = y + dy;
+            if (!isOpaqueAt(nx, ny)) continue;
+            const ni = (ny * origW + nx) * 4;
+            const nLum = (data[ni] + data[ni + 1] + data[ni + 2]) / 3;
+            if (nLum < bestLum) {
+              bestLum = nLum;
+              bestR = data[ni];
+              bestG = data[ni + 1];
+              bestB = data[ni + 2];
+            }
+          }
+        }
+
+        if (lum - bestLum >= 16) {
+          const pull = lum - bestLum >= 50 ? 0.88 : 0.72;
+          rimAdjustR[pIdx] = Math.round(r + (bestR - r) * pull);
+          rimAdjustG[pIdx] = Math.round(g + (bestG - g) * pull);
+          rimAdjustB[pIdx] = Math.round(b + (bestB - b) * pull);
+          rimAdjustFlag[pIdx] = 1;
+        }
+      }
+    }
+
+    minX = origW;
+    maxX = 0;
+    minY = origH;
+    maxY = 0;
+    for (let y = 0; y < origH; y++) {
+      for (let x = 0; x < origW; x++) {
+        const pIdx = y * origW + x;
+        const i = pIdx * 4;
+        if (rimAdjustFlag[pIdx] === 1) {
+          data[i] = rimAdjustR[pIdx];
+          data[i + 1] = rimAdjustG[pIdx];
+          data[i + 2] = rimAdjustB[pIdx];
+        }
+        if (data[i + 3] >= alphaFloor) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
       }
     }
   }

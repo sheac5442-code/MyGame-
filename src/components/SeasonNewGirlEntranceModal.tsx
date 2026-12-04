@@ -29,6 +29,7 @@ interface SeasonNewGirlEntranceModalProps {
   seasonTitle?: string;
   candidates?: SeasonNewGirlCandidate[];
   selectedGirlId?: CharacterId;
+  pastCastIds?: CharacterId[];
   onSelectGirl: (candidate: SeasonNewGirlCandidate) => void;
   onClose?: () => void;
   isMandatory?: boolean;
@@ -39,14 +40,20 @@ export const SeasonNewGirlEntranceModal: React.FC<SeasonNewGirlEntranceModalProp
   seasonTitle,
   candidates: candidatesProp,
   selectedGirlId,
+  pastCastIds,
   onSelectGirl,
   onClose,
   isMandatory = false,
 }) => {
-  const candidates =
-    candidatesProp && candidatesProp.length > 0
-      ? candidatesProp
-      : getSeasonNewGirlCandidates(seasonNumber);
+  const pastCastKey = pastCastIds ? pastCastIds.join(',') : '';
+  const candidates = React.useMemo(
+    () =>
+      candidatesProp && candidatesProp.length > 0
+        ? candidatesProp
+        : getSeasonNewGirlCandidates(seasonNumber, pastCastIds, selectedGirlId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [candidatesProp, seasonNumber, pastCastKey, selectedGirlId]
+  );
 
   const displayTitle =
     seasonTitle ||

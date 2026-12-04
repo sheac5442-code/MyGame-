@@ -145,30 +145,3 @@ export function sanitizeCurrency(value: unknown, fallback = 0): number {
   if (!Number.isFinite(num)) return Math.max(0, Math.round(fallback));
   return Math.max(0, Math.round(num));
 }
-
-/**
- * Fetch wrapper with AbortController timeout so payment/AI/chat requests
- * can never hang a button in loading state forever.
- */
-export async function fetchWithTimeout(
-  url: string,
-  options: RequestInit = {},
-  timeoutMs = 12000
-): Promise<Response> {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      ...options,
-      signal: controller.signal,
-    });
-    return res;
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('Request timed out. Please check your connection and try again.');
-    }
-    throw err;
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
-}

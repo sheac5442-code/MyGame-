@@ -6,7 +6,7 @@ import {
   VOICE_PROFILES,
 } from './charactersAndVoices';
 import {
-  getSeasonNewGirlCandidates,
+  findSeasonNewGirlCandidateById,
   registerSeasonNewGirl,
   resolveCanonicalNewGirlId,
 } from './seasonNewGirlsData';
@@ -810,8 +810,9 @@ export function adaptEpisodeForCastingAndReplacements(
   const resolvedSelectedNewGirlId = resolveCanonicalNewGirlId(selectedNewGirlId);
   if (resolvedSelectedNewGirlId && !baseEpisode.isReunionEpisode) {
     if (!CAST_ROSTER[resolvedSelectedNewGirlId]) {
-      const cand = getSeasonNewGirlCandidates(baseEpisode.season).find(
-        (c) => c.id === resolvedSelectedNewGirlId
+      const cand = findSeasonNewGirlCandidateById(
+        resolvedSelectedNewGirlId,
+        baseEpisode.season
       );
       if (cand) {
         registerSeasonNewGirl(cand);

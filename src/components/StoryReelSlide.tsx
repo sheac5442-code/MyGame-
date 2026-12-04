@@ -2120,7 +2120,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                   {episode.title}
                 </h3>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  First 2 Seasons (Seasons 1 &amp; 2 · 24 episodes) are free to play. Unlock Seasons 3–25 (all 300 episodes), VIP badge &amp; all Designer Outfits with a single $9.99 one-time purchase.
+                  First 3 Seasons (Seasons 1–3 · 36 episodes) are free to play. Unlock Seasons 4–25 (all 300 episodes), VIP badge &amp; all Designer Outfits with a single $9.99 one-time purchase.
                 </p>
               </div>
 

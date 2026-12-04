@@ -98,8 +98,19 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
           : canonicalFallback
         : ILLUSTRATED_2D_SPRITES.carmen;
 
+  const wantsAutoDefringedCutout =
+    !transparentCutout &&
+    !headshot &&
+    !rawCutoutSource.startsWith('data:image/') &&
+    !rawCutoutSource.startsWith('blob:');
+  const effectiveCropMode: 'bust' | 'full' = transparentCutout
+    ? cutoutCropMode
+    : className.includes('object-contain')
+      ? 'full'
+      : 'bust';
+
   useEffect(() => {
-    if (!transparentCutout) {
+    if (!transparentCutout && !wantsAutoDefringedCutout) {
       setCutoutSrc(null);
       return;
     }
@@ -117,7 +128,7 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
       normalizedId as CharacterId,
       sourceForCutout,
       activeWardrobeSpec,
-      cutoutCropMode
+      effectiveCropMode
     )
       .then((pngUrl) => {
         if (!cancelled && pngUrl) {
@@ -125,14 +136,15 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
         }
       })
       .catch(() => {
-        // Keep transparent placeholder until fallback resolves cleanly
+        // Keep graceful fallback if cutout processing fails
       });
     return () => {
       cancelled = true;
     };
   }, [
     transparentCutout,
-    cutoutCropMode,
+    wantsAutoDefringedCutout,
+    effectiveCropMode,
     normalizedId,
     rawCutoutSource,
     normalizedFallback,
@@ -147,7 +159,10 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
       return;
     }
     let cancelled = false;
-    const sourceToCrop = baseSrc || canonicalFallback;
+    const sourceToCrop =
+      fallbackTier === 0
+        ? rawCutoutSource || baseSrc || canonicalFallback
+        : baseSrc || canonicalFallback;
     getCharacterHeadshotUrl(normalizedId as CharacterId, sourceToCrop)
       .then((croppedUrl) => {
         if (!cancelled && croppedUrl) {
@@ -160,7 +175,7 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [headshot, transparentCutout, normalizedId, baseSrc, canonicalFallback]);
+  }, [headshot, transparentCutout, normalizedId, rawCutoutSource, baseSrc, canonicalFallback, fallbackTier]);
 
   if (transparentCutout && !cutoutSrc) {
     return <div aria-label={alt} className={`${className} opacity-0 pointer-events-none`} />;
@@ -168,7 +183,9 @@ export const CastPortraitImg: React.FC<CastPortraitImgProps> = ({
 
   const resolvedSrc = transparentCutout
     ? cutoutSrc || canonicalFallback
-    : (headshot && headshotSrc) || baseSrc || canonicalFallback;
+    : headshot
+      ? headshotSrc || baseSrc || canonicalFallback
+      : cutoutSrc || baseSrc || canonicalFallback;
   const isExternalHttp =
     resolvedSrc.startsWith('http://') || resolvedSrc.startsWith('https://');
 

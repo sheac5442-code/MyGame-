@@ -303,7 +303,7 @@ export const GameHomeMenuModal: React.FC<GameHomeMenuModalProps> = ({
           {
             id: 'vip_store',
             label: isVip ? 'Full Game Unlocked' : 'Unlock Full Game ($9.99)',
-            sublabel: 'First 2 Seasons Free · Unlock Seasons 3–25 & All 300 Episodes via Stripe',
+            sublabel: 'First 3 Seasons Free · Unlock Seasons 4–25 & All 300 Episodes via Stripe',
             icon: <CreditCard className="w-4 h-4 text-amber-300" />,
             action: () => {
               onOpenVipStore();

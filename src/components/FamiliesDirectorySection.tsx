@@ -102,36 +102,12 @@ const FamilyPortraitImg: React.FC<FamilyPortraitImgProps> = ({
   const handleError = () => {
     if (retryStep === 0) {
       setRetryStep(1);
-      const cleanPath = primarySrc.split('?')[0];
-      const reloadUrl = `${cleanPath}?v=fam_reload_${Date.now()}`;
-      if (typeof fetch !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
-        fetch(reloadUrl, { cache: 'reload' })
-          .then((res) => (res.ok ? res.blob() : Promise.reject(new Error('HTTP error'))))
-          .then((blob) => {
-            if (!mountedRef.current) return;
-            const isValidImageBlob =
-              blob && blob.size > 0 && !blob.type.toLowerCase().startsWith('text/');
-            if (isValidImageBlob) {
-              setResolvedSrc(URL.createObjectURL(blob));
-            } else if (swapFallback) {
-              setRetryStep(2);
-              setResolvedSrc(swapFallback);
-            }
-          })
-          .catch(() => {
-            if (!mountedRef.current) return;
-            if (swapFallback) {
-              setRetryStep(2);
-              setResolvedSrc(swapFallback);
-            } else {
-              setResolvedSrc(reloadUrl);
-            }
-          });
-      } else if (swapFallback) {
+      if (swapFallback && resolvedSrc !== swapFallback) {
         setRetryStep(2);
         setResolvedSrc(swapFallback);
       } else {
-        setResolvedSrc(reloadUrl);
+        const cleanPath = primarySrc.split('?')[0];
+        setResolvedSrc(`${cleanPath}?v=fam_reload_${Date.now()}`);
       }
       return;
     }

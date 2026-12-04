@@ -456,7 +456,7 @@ export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
                 <span>{isVip ? 'Full Access Active' : 'Show Controls'}</span>
                 <span className="text-emerald-400 font-bold flex items-center gap-1">
                   <Crown className="w-3.5 h-3.5 text-amber-300" />{' '}
-                  {isVip ? 'Full Game Active' : 'First 2 Seasons Free'}
+                  {isVip ? 'Full Game Active' : 'First 3 Seasons Free'}
                 </span>
               </div>
 

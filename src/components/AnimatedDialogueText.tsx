@@ -520,39 +520,39 @@ export function tokenizeStyledDialogue(text: string): StyledDialogueToken[] {
 }
 
 // ============================================================================
-// Human Typewriter Hook (~55-65ms/char + natural punctuation micro-pauses)
+// Pure Local Typewriter Cadence (20-25ms/char + light natural punctuation breath)
 // ============================================================================
 export function computeNextHumanCharDelayMs(text: string, justTypedIndex: number): number {
   const ch = text[justTypedIndex] || '';
   const nextCh = text[justTypedIndex + 1] || '';
 
-  // Base organic human cadence between 55ms and 65ms per character
-  const organicJitter = ((justTypedIndex * 17 + ch.charCodeAt(0) * 7) % 11) - 5; // -5..+5
-  const baseMs = 60 + organicJitter; // 55ms..65ms
+  // Pure local smooth cadence strictly between 20ms and 25ms per character
+  const organicJitter = ((justTypedIndex * 17 + ch.charCodeAt(0) * 7) % 6); // 0..5
+  const baseMs = 20 + organicJitter; // 20ms..25ms
 
-  // Zero pause right after the very first character so every line flows immediately on scene load
+  // Zero stall after the first character so every line flows immediately from char 1
   if (justTypedIndex <= 0) {
     return baseMs;
   }
 
-  // Sentence-ending punctuation pause (~400ms), avoiding triple-stutter inside "..." or "?!"
+  // Brief natural breath on sentence-ending punctuation without ever stalling
   if (ch === '.' || ch === '!' || ch === '?' || ch === '…') {
     const nextIsTerminalPunct =
       nextCh === '.' || nextCh === '!' || nextCh === '?' || nextCh === '…';
     if (!nextIsTerminalPunct) {
-      return 400;
+      return 110;
     }
-    return 65;
+    return 24;
   }
 
-  // Clause punctuation pause (~220ms)
+  // Light clause breath on commas/dashes
   if (ch === ',' || ch === ';' || ch === ':' || ch === '—' || ch === '–') {
-    return 220;
+    return 60;
   }
 
-  // Slight natural breath on spaces
+  // Smooth spacing cadence
   if (ch === ' ') {
-    return Math.max(55, baseMs - 2);
+    return 20;
   }
 
   return baseMs;
@@ -636,7 +636,7 @@ export function useHumanTypewriter({
     wasInstantCompleted: !active,
   }));
 
-  const rafRef = useRef<number | null>(null);
+  const timerRef = useRef<number | null>(null);
   const fullLenRef = useRef<number>(text.length);
   const lineKeyRef = useRef<string>(lineKey);
   const activeOwnerIdRef = useRef<string>('');
@@ -649,9 +649,9 @@ export function useHumanTypewriter({
   playTicksRef.current = playTicks;
 
   const clearScheduler = useCallback(() => {
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
     }
   }, []);
 
@@ -705,7 +705,7 @@ export function useHumanTypewriter({
       return undefined;
     }
 
-    // Start immediately on character 1 with zero delay or audio dependency
+    // Start immediately on character 1 with zero delay, zero network wait, and zero audio blocking
     let currentCount = 1;
     let lastTickChar = 0;
     setState({
@@ -729,85 +729,89 @@ export function useHumanTypewriter({
       return undefined;
     }
 
-    // Immediate steady rAF clock decoupled from audio/TTS initialization:
-    // Character 2 starts flowing right away with zero freeze after character 1.
-    let lastFrameTs = performance.now();
+    // Pure local 20-25ms per-character timer (completely decoupled from audio, TTS, network, and rAF stalls):
+    // Character 2 starts flowing immediately 20-25ms after character 1 and never freezes mid-line.
+    let lastStepTs = performance.now();
     let accumMs = 0;
     let nextDelayMs = computeNextHumanCharDelayMs(text, 0);
     let cancelled = false;
 
-    const stepFrame = (now: number) => {
+    const tick = () => {
       if (cancelled) return;
-      // Clamp per-frame delta so heavy background frames never stall or dump huge bursts
-      const dt = Math.max(0, Math.min(now - lastFrameTs, 90));
-      lastFrameTs = now;
+      const now = performance.now();
+      // Wall-clock elapsed time guarantees smooth uninterrupted progress even during heavy scene frames
+      const dt = Math.max(nextDelayMs, now - lastStepTs);
+      lastStepTs = now;
       accumMs += dt;
 
-      if (accumMs >= nextDelayMs) {
-        let advanced = 0;
-        while (accumMs >= nextDelayMs && currentCount < fullLen && advanced < 2) {
-          accumMs -= nextDelayMs;
-          currentCount += 1;
-          advanced += 1;
+      let advanced = 0;
+      while (accumMs >= nextDelayMs && currentCount < fullLen && advanced < 8) {
+        accumMs -= nextDelayMs;
+        currentCount += 1;
+        advanced += 1;
 
-          const ch = text[currentCount - 1] || '';
-          if (playTicksRef.current && currentCount - lastTickChar >= 3 && currentCount < fullLen) {
-            if (ch && ch !== ' ') {
-              try {
-                soundEngine.playTypewriterTick(speakerIdRef.current);
-              } catch {
-                // Never allow audio errors to interrupt text flow
-              }
-              lastTickChar = currentCount;
+        const ch = text[currentCount - 1] || '';
+        if (playTicksRef.current && currentCount - lastTickChar >= 3 && currentCount < fullLen) {
+          if (ch && ch !== ' ') {
+            try {
+              soundEngine.playTypewriterTick(speakerIdRef.current);
+            } catch {
+              // Never allow audio errors to interrupt text flow
             }
-          }
-
-          if (currentCount < fullLen) {
-            nextDelayMs = computeNextHumanCharDelayMs(text, currentCount - 1);
-            const isPunctPause = nextDelayMs >= 120 || /[,.!?;:…—–]/.test(ch);
-            emitTypewriterLipSync({
-              speakerId: speakerIdRef.current,
-              isTyping: true,
-              isPausedAtPunctuation: isPunctPause,
-              currentChar: ch,
-              currentText: text,
-              identityKey: myIdentity,
-              updatedAtMs: now,
-            });
+            lastTickChar = currentCount;
           }
         }
 
-        const nextCountSnapshot = currentCount;
-        setState((prev) => {
-          if (prev.key === lineKey && prev.wasInstantCompleted && prev.typedChars >= fullLen) {
-            return prev;
-          }
-          return {
-            key: lineKey,
-            typedChars: nextCountSnapshot,
-            wasInstantCompleted: false,
-          };
-        });
-
-        if (currentCount >= fullLen) {
-          rafRef.current = null;
+        if (currentCount < fullLen) {
+          nextDelayMs = computeNextHumanCharDelayMs(text, currentCount - 1);
+          const isPunctPause = nextDelayMs >= 60 || /[,.!?;:…—–]/.test(ch);
           emitTypewriterLipSync({
-            speakerId: null,
-            isTyping: false,
-            isPausedAtPunctuation: false,
-            currentChar: '',
+            speakerId: speakerIdRef.current,
+            isTyping: true,
+            isPausedAtPunctuation: isPunctPause,
+            currentChar: ch,
             currentText: text,
             identityKey: myIdentity,
             updatedAtMs: now,
           });
-          return;
         }
       }
 
-      rafRef.current = window.requestAnimationFrame(stepFrame);
+      if (accumMs > nextDelayMs) {
+        accumMs = 0;
+      }
+
+      const nextCountSnapshot = currentCount;
+      setState((prev) => {
+        if (prev.key === lineKey && prev.wasInstantCompleted && prev.typedChars >= fullLen) {
+          return prev;
+        }
+        return {
+          key: lineKey,
+          typedChars: nextCountSnapshot,
+          wasInstantCompleted: false,
+        };
+      });
+
+      if (currentCount >= fullLen) {
+        timerRef.current = null;
+        emitTypewriterLipSync({
+          speakerId: null,
+          isTyping: false,
+          isPausedAtPunctuation: false,
+          currentChar: '',
+          currentText: text,
+          identityKey: myIdentity,
+          updatedAtMs: now,
+        });
+        return;
+      }
+
+      const waitMs = Math.max(16, Math.round(nextDelayMs - accumMs));
+      timerRef.current = window.setTimeout(tick, waitMs);
     };
 
-    rafRef.current = window.requestAnimationFrame(stepFrame);
+    timerRef.current = window.setTimeout(tick, nextDelayMs);
 
     return () => {
       cancelled = true;

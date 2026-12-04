@@ -16,7 +16,92 @@ import { ILLUSTRATED_2D_SPRITES } from '../data/illustratedCharacterSprites';
 import { audioEngine } from '../services/audioAndVoice';
 import { sanitizeCharacterPortraitUrl } from '../services/customPortraitStorage';
 import { enforceMildProfanityFilter } from '../utils/dialogueContentFilter';
-import { fetchWithTimeout } from '../utils/qaFailsafes';
+
+const LOCAL_COMMUNITY_CHAT_STORAGE_KEY = 'b2b_local_community_chat_v1';
+
+const LOCAL_COMMUNITY_SEED_MESSAGES: ChatMessage[] = [
+  {
+    id: 'msg_seed_1',
+    channel: 'general-mansion',
+    userId: 'usr_tyshea_fan',
+    username: 'TysheaSupremacy',
+    userAvatar: '2d://monique',
+    userBadge: '👑 Executive Producer VIP',
+    text: 'Tyshea stepping in as Executive Producer in Season 1 Episode 1 changed EVERYTHING! Nobody checks Tyshea on her own set!',
+    createdAt: Date.now() - 3600000 * 4,
+    reactions: { '👑': 14, '🔥': 22 },
+  },
+  {
+    id: 'msg_seed_2',
+    channel: 'general-mansion',
+    userId: 'usr_carmen_stan',
+    username: 'CarmenATL_Boss',
+    userAvatar: '2d://carmen',
+    userBadge: '💅 Bad Girl Veteran',
+    text: 'Carmen telling everybody to check the receipts before checking her name was the coldest moment in TV history! 💯',
+    createdAt: Date.now() - 3600000 * 3,
+    reactions: { '🔥': 19, '💅': 12 },
+  },
+  {
+    id: 'msg_seed_3',
+    channel: 'elimination-watch',
+    userId: 'usr_reality_scout',
+    username: 'RealityScout_TV',
+    userAvatar: '2d://saige',
+    userBadge: '💣 Strategy Master',
+    text: 'The rule is crystal clear now: ELIMINATIONS ONLY HAPPEN AT THE END OF EPISODE 12. Episode 11 is strictly storyline!',
+    createdAt: Date.now() - 3600000 * 2,
+    reactions: { '💣': 25, '🔥': 15 },
+  },
+  {
+    id: 'msg_seed_4',
+    channel: 'alliances-beef',
+    userId: 'usr_bronx_heat',
+    username: 'BronxNightmare',
+    userAvatar: '2d://keisha',
+    userBadge: '🔥 Chaos Coordinator',
+    text: 'When Carmen and Jayda collided in the foyer, the whole mansion shook! Did y’all take Choice A or Choice B?!',
+    createdAt: Date.now() - 3600000 * 1,
+    reactions: { '💀': 18, '🔥': 11 },
+  },
+  {
+    id: 'msg_seed_5',
+    channel: 'episode-reactions',
+    userId: 'usr_houston_heir',
+    username: 'HoustonOilEmpire',
+    userAvatar: '2d://raven',
+    userBadge: '💎 Mogul Insider',
+    text: 'Raven entering Gen 2 with the Houston oil money is going to disrupt every alliance on the floor! Watch out!',
+    createdAt: Date.now() - 1800000,
+    reactions: { '💎': 16, '🔥': 20 },
+  },
+];
+
+function readLocalCommunityMessages(): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_COMMUNITY_CHAT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed as ChatMessage[];
+      }
+    }
+  } catch {
+    // fallback to bundled seed messages
+  }
+  return LOCAL_COMMUNITY_SEED_MESSAGES;
+}
+
+function writeLocalCommunityMessages(allMessages: ChatMessage[]): void {
+  try {
+    localStorage.setItem(
+      LOCAL_COMMUNITY_CHAT_STORAGE_KEY,
+      JSON.stringify(allMessages.slice(-400))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 interface ChatMessage {
   id: string;
@@ -137,57 +222,26 @@ export const PlayerCommunityChatModal: React.FC<PlayerCommunityChatModalProps> =
   const [isEditingProfile, setIsEditingProfile] = useState<boolean>(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Fetch channels & online stats
+  // Persist local player profile strictly offline (zero API calls)
   useEffect(() => {
-    const fetchChannels = async () => {
-      try {
-        const res = await fetch('/api/chat/channels');
-        if (res.ok) {
-          const data = await res.json();
-          if (data.channels) setChannels(data.channels);
-          if (data.onlineCount) setOnlineCount(data.onlineCount);
-        }
-      } catch {
-        // ignore
-      }
-    };
-    fetchChannels();
-  }, []);
-
-  // Sync profile to backend
-  useEffect(() => {
-    const syncProfile = async () => {
-      try {
-        await fetch('/api/chat/account', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId, username, userAvatar, userBadge }),
-        });
-        localStorage.setItem('bgm_chat_username', username);
-        localStorage.setItem('bgm_chat_badge', userBadge);
-        localStorage.setItem('bgm_chat_avatar', userAvatar);
-      } catch {}
-    };
-    syncProfile();
+    try {
+      localStorage.setItem('bgm_chat_username', username);
+      localStorage.setItem('bgm_chat_badge', userBadge);
+      localStorage.setItem('bgm_chat_avatar', userAvatar);
+    } catch {
+      // ignore storage quota errors
+    }
   }, [userId, username, userAvatar, userBadge]);
 
-  // Fetch messages for active channel
-  const loadMessages = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/chat/messages?channel=${encodeURIComponent(activeChannel)}&limit=60`);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.messages)) {
-          setMessages(data.messages);
-        }
-      }
-    } catch {}
+  // Load messages for active channel strictly from local bundled/saved storage
+  const loadMessages = useCallback(() => {
+    const all = readLocalCommunityMessages();
+    const filtered = all.filter((m) => m.channel === activeChannel).slice(-60);
+    setMessages(filtered);
   }, [activeChannel]);
 
   useEffect(() => {
     loadMessages();
-    const interval = window.setInterval(loadMessages, 3500);
-    return () => window.clearInterval(interval);
   }, [loadMessages]);
 
   // Scroll to bottom when messages change
@@ -195,9 +249,9 @@ export const PlayerCommunityChatModal: React.FC<PlayerCommunityChatModalProps> =
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  const handleSendMessage = async (e?: React.FormEvent) => {
+  const handleSendMessage = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const trimmed = enforceMildProfanityFilter(inputText.trim());
+    const trimmed = enforceMildProfanityFilter(inputText.trim()).slice(0, 480);
     if (!trimmed || isSending || sendLockRef.current) return;
 
     sendLockRef.current = true;
@@ -206,57 +260,43 @@ export const PlayerCommunityChatModal: React.FC<PlayerCommunityChatModalProps> =
     setInputText('');
     try {
       audioEngine.playCashChime();
-      const res = await fetchWithTimeout(
-        '/api/chat/send',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            channel: activeChannel,
-            userId,
-            username,
-            userAvatar,
-            userBadge,
-            text: trimmed,
-          }),
-        },
-        10000
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (data.message) {
-          setMessages((prev) => [...prev, data.message]);
-        }
-      } else {
-        setInputText(trimmed);
-        setChatError('Message could not be sent right now. Please try again.');
-      }
-    } catch {
-      setInputText(trimmed);
-      setChatError('Connection timed out while sending message. Please check your internet and retry.');
+      const newMsg: ChatMessage = {
+        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        channel: activeChannel,
+        userId,
+        username: username.trim().slice(0, 32) || 'ExecutiveProducer',
+        userAvatar,
+        userBadge,
+        text: trimmed,
+        createdAt: Date.now(),
+        reactions: {},
+      };
+      const all = [...readLocalCommunityMessages(), newMsg];
+      writeLocalCommunityMessages(all);
+      setMessages((prev) => [...prev, newMsg]);
     } finally {
       setIsSending(false);
       sendLockRef.current = false;
     }
   };
 
-  const handleReact = async (messageId: string, emoji: string) => {
-    try {
-      audioEngine.playCashChime();
-      const res = await fetch('/api/chat/react', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messageId, reaction: emoji }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === messageId ? { ...m, reactions: data.reactions } : m
-          )
-        );
-      }
-    } catch {}
+  const handleReact = (messageId: string, emoji: string) => {
+    audioEngine.playCashChime();
+    const all = readLocalCommunityMessages().map((m) => {
+      if (m.id !== messageId) return m;
+      const nextReactions = { ...(m.reactions || {}) };
+      nextReactions[emoji] = (nextReactions[emoji] || 0) + 1;
+      return { ...m, reactions: nextReactions };
+    });
+    writeLocalCommunityMessages(all);
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== messageId) return m;
+        const nextReactions = { ...(m.reactions || {}) };
+        nextReactions[emoji] = (nextReactions[emoji] || 0) + 1;
+        return { ...m, reactions: nextReactions };
+      })
+    );
   };
 
   return (

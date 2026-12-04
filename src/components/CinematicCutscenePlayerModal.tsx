@@ -82,8 +82,8 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
   onClose,
 }) => {
   useActiveAudioRefs();
-  const [activeCutsceneId, setActiveCutsceneId] = useState<CutsceneId>(initialCutsceneId);
-  const [isCutsceneSynced, setIsCutsceneSynced] = useState<boolean>(false);
+  const activeCutsceneId = initialCutsceneId;
+  const [isCutsceneSynced, setIsCutsceneSynced] = useState<boolean>(true);
   const [beatIndex, setBeatIndex] = useState<number>(0);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
@@ -91,11 +91,11 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
   const [selectedChoiceInRun, setSelectedChoiceInRun] = useState<CutsceneChoiceOption | null>(null);
   const [cutsceneFinished, setCutsceneFinished] = useState<boolean>(false);
   const [replayNonce, setReplayNonce] = useState<number>(0);
-  const [actorEntranceReady, setActorEntranceReady] = useState<boolean>(false);
+  const [actorEntranceReady, setActorEntranceReady] = useState<boolean>(true);
   const [cinemaCurtainPhase, setCinemaCurtainPhase] = useState<'entering' | 'visible' | 'exiting'>(
-    'entering'
+    'visible'
   );
-  const [letterboxOpen, setLetterboxOpen] = useState<boolean>(false);
+  const [letterboxOpen, setLetterboxOpen] = useState<boolean>(true);
   const exitTimerRef = useRef<number | null>(null);
   const isExitingRef = useRef<boolean>(false);
   const [mouthState, setMouthState] = useState<{
@@ -160,11 +160,10 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     []
   );
 
-  // Sync incoming cutscene id when modal opens; cleanly reset beatIndex to 0 (displaying 1 / N)
-  // BEFORE unlocking playback via isCutsceneSynced so Line 1 never fires on a stale pre-reset render.
+  // Sync incoming cutscene id immediately on open (0ms startup — zero curtain/rig blocking).
+  // Do NOT bump replayNonce on initial open so Beat 0 typewriter never resets after character 1.
   useEffect(() => {
     if (!isOpen) {
-      setIsCutsceneSynced(false);
       setBeatIndex(0);
       setIsPaused(false);
       setAwaitingChoice(false);
@@ -174,68 +173,49 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     }
     clearTimers();
     audioEngine.clearLineLock();
-    setActiveCutsceneId(initialCutsceneId);
     setBeatIndex(0);
     setIsPaused(false);
     setAwaitingChoice(false);
     setSelectedChoiceInRun(null);
     setCutsceneFinished(false);
-    setReplayNonce((n) => n + 1);
     setIsCutsceneSynced(true);
+    setCinemaCurtainPhase('visible');
+    setLetterboxOpen(true);
+    setActorEntranceReady(true);
+    return undefined;
+  }, [isOpen, initialCutsceneId, clearTimers]);
 
-    const openingCutscene = CUTSCENE_MAP[initialCutsceneId] || CINEMATIC_CUTSCENES[0];
-    const openingBeatActors = new Set(
-      (openingCutscene?.beats?.[0]?.actors || []).map((a) => a.speakerKey)
-    );
-    const castKeys: Array<
-      'nylah' | 'zena' | 'jayda' | 'nyx' | 'carmen' | 'priya' | 'saige' | 'executive'
-    > = ['nylah', 'zena', 'jayda', 'nyx', 'carmen', 'priya', 'saige'];
-    const immediateKeys = castKeys.filter((k) => openingBeatActors.has(k));
-    const deferredKeys = castKeys.filter((k) => !openingBeatActors.has(k));
+  // Gently pre-warm ONLY the next beat's character rigs one-by-one AFTER Beat 0 is visible & typing,
+  // preventing the synchronous multi-sprite main-thread freeze that previously blocked Frame 1 for 6-8s.
+  useEffect(() => {
+    if (!isOpen || cutsceneFinished) return undefined;
+    const activeDef = CUTSCENE_MAP[activeCutsceneId];
+    if (!activeDef) return undefined;
+    const nextBeat = activeDef.beats[beatIndex + 1];
+    if (!nextBeat) return undefined;
 
-    immediateKeys.forEach((key) => {
-      const meta = CUTSCENE_CAST_META[key];
-      if (meta?.spriteUrl) {
-        void getRiggedCharacterAsset(meta.rigCharacterId, meta.spriteUrl, null);
-      }
-    });
+    const upcomingKeys = new Set<string>();
+    nextBeat.actors.forEach((a) => upcomingKeys.add(a.speakerKey));
+    if (nextBeat.splitScreenActors) {
+      upcomingKeys.add(nextBeat.splitScreenActors[0]);
+      upcomingKeys.add(nextBeat.splitScreenActors[1]);
+    }
 
     const rigTimers: number[] = [];
-    deferredKeys.forEach((key, idx) => {
+    Array.from(upcomingKeys).forEach((key, idx) => {
       const id = window.setTimeout(() => {
-        const meta = CUTSCENE_CAST_META[key];
+        const meta = resolveCutsceneActorMeta(key);
         if (meta?.spriteUrl) {
           void getRiggedCharacterAsset(meta.rigCharacterId, meta.spriteUrl, null);
         }
-      }, 950 + idx * 240);
+      }, 1400 + idx * 450);
       rigTimers.push(id);
     });
 
     return () => {
       rigTimers.forEach((id) => window.clearTimeout(id));
     };
-  }, [isOpen, initialCutsceneId, clearTimers]);
-
-  // Preload every character rig appearing in the currently active cutscene (supports all 86 cutscenes across Gen 1–4)
-  useEffect(() => {
-    if (!isOpen) return;
-    const activeDef = CUTSCENE_MAP[activeCutsceneId];
-    if (!activeDef) return;
-    const seenKeys = new Set<string>();
-    activeDef.beats.forEach((b) => {
-      b.actors.forEach((a) => seenKeys.add(a.speakerKey));
-      if (b.splitScreenActors) {
-        seenKeys.add(b.splitScreenActors[0]);
-        seenKeys.add(b.splitScreenActors[1]);
-      }
-    });
-    seenKeys.forEach((key) => {
-      const meta = resolveCutsceneActorMeta(key);
-      if (meta?.spriteUrl) {
-        void getRiggedCharacterAsset(meta.rigCharacterId, meta.spriteUrl, null);
-      }
-    });
-  }, [isOpen, activeCutsceneId]);
+  }, [isOpen, activeCutsceneId, beatIndex, cutsceneFinished]);
 
   // Build effective beat list (injects branch reaction beats for ANY interactive choice cutscene, plus Cutscene 5 callback)
   const cutscene = CUTSCENE_MAP[activeCutsceneId] || CINEMATIC_CUTSCENES[0];
@@ -279,7 +259,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     });
   }, [isOpen]);
 
-  // Smooth cinema fade-in & letterbox reveal when story cutscene opens
+  // Instant 0ms cutscene startup when modal opens (no black entering curtain delay)
   useEffect(() => {
     if (!isOpen) {
       if (exitTimerRef.current !== null) {
@@ -287,23 +267,14 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
         exitTimerRef.current = null;
       }
       isExitingRef.current = false;
-      setCinemaCurtainPhase('entering');
-      setLetterboxOpen(false);
+      setCinemaCurtainPhase('visible');
+      setLetterboxOpen(true);
       return undefined;
     }
     isExitingRef.current = false;
-    setCinemaCurtainPhase('entering');
-    let raf2 = 0;
-    const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        setCinemaCurtainPhase('visible');
-        setLetterboxOpen(true);
-      });
-    });
-    return () => {
-      window.cancelAnimationFrame(raf1);
-      if (raf2) window.cancelAnimationFrame(raf2);
-    };
+    setCinemaCurtainPhase('visible');
+    setLetterboxOpen(true);
+    return undefined;
   }, [isOpen]);
 
   // Clean up speech & crossfade soundtrack when modal opens, closes, or unmounts
@@ -327,8 +298,12 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
     };
   }, [isOpen, clearTimers]);
 
-  // Smooth actor entrance animation trigger on beat change
+  // Instant actor presence on Beat 0; smooth entrance trigger on subsequent beat transitions
   useEffect(() => {
+    if (beatIndex === 0) {
+      setActorEntranceReady(true);
+      return undefined;
+    }
     setActorEntranceReady(false);
     const id = window.requestAnimationFrame(() => {
       setActorEntranceReady(true);
@@ -1546,13 +1521,13 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
           </div>
         )}
 
-        {/* Smooth Cinematic Fade-To-Black / Cross-Dissolve Transition Curtain (400ms) */}
-        <div
-          aria-hidden="true"
-          className={`absolute inset-0 z-[90] bg-black pointer-events-none transition-opacity duration-[400ms] ease-out ${
-            cinemaCurtainPhase === 'visible' ? 'opacity-0' : 'opacity-100'
-          }`}
-        />
+        {/* Smooth Cinematic Fade-To-Black Exit Curtain (renders only on exit; opening is 0ms instant) */}
+        {cinemaCurtainPhase === 'exiting' && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 z-[90] bg-black pointer-events-none transition-opacity duration-[360ms] ease-out opacity-100"
+          />
+        )}
       </div>
     </div>
   );
