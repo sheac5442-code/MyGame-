@@ -54,7 +54,7 @@
       "/images/characters/char_axel_1795024548078.webp",
       "/images/characters/char_brielle.webp",
       "/images/characters/char_camille.webp",
-      "/images/characters/char_carmen.webp",
+      "/images/characters/char_carmen_v2.jpg",
       "/images/characters/char_celeste.webp",
       "/images/characters/char_chanel.webp",
       "/images/characters/char_devonte_1795024546148.webp",
@@ -154,7 +154,7 @@
       "/images/gallery/image_ef0aa453_9ccab169.webp"
     ],
     "fallbacks": {
-      "character": "/images/characters/char_carmen.webp",
+      "character": "/images/characters/char_carmen_v2.jpg",
       "background": "/images/backgrounds/env_grand_foyer.webp"
     }
   },

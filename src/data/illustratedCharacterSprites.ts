@@ -47,7 +47,7 @@ export const ILLUSTRATED_2D_SPRITES = {
   axel: axel3d,
   brielle: '/images/characters/char_brielle.webp',
   camille: '/images/characters/char_camille.webp',
-  carmen: '/images/characters/char_carmen.webp',
+  carmen: '/images/characters/char_carmen_v2.jpg',
   cayla: cayla3d,
   celeste: '/images/characters/char_celeste.webp',
   chanel: '/images/characters/char_chanel.webp',

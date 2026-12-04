@@ -6,7 +6,7 @@
 
 import type React from 'react';
 
-export const DEFAULT_CHARACTER_IMAGE = '/images/characters/char_carmen.webp';
+export const DEFAULT_CHARACTER_IMAGE = '/images/characters/char_carmen_v2.jpg';
 export const DEFAULT_BACKGROUND_IMAGE = '/images/backgrounds/env_grand_foyer.webp';
 
 export const LOCAL_AUDIO_SFX = {
@@ -42,7 +42,7 @@ export const CORE_PRELOAD_IMAGES: readonly string[] = [
   '/images/backgrounds/cutscene_env_secret_document_1795576179761.webp',
   '/images/backgrounds/cutscene_env_suv_curb_1795576172756.webp',
   // Core Cast Sprites
-  '/images/characters/char_carmen.webp',
+  '/images/characters/char_carmen_v2.jpg',
   '/images/characters/char_jayda.webp',
   '/images/characters/char_saige.webp',
   '/images/characters/char_nyx.webp',

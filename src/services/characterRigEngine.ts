@@ -10,7 +10,7 @@ import { normalizeLocalImagePath } from './localAssetLoader';
  * transparent cutout matting, floor-shadow stripping, and shoe-sole defringing automatically
  * regenerate cached sprites across Generation 1, Generation 2, Generation 3, and Generation 4.
  */
-export const CHARACTER_RIG_PIPELINE_VERSION = 'v9_zero_white_fringe_clean';
+export const CHARACTER_RIG_PIPELINE_VERSION = 'v11_carmen_new_sprite';
 const SPRITE_CACHE_VERSION_STORAGE_KEY = 'b2b_sprite_cache_version';
 
 /**
@@ -4052,6 +4052,7 @@ async function buildRiggedAsset(
         const hasBgBelow = y < origH - 1 && bgMask[pIdx + origW] === 1;
         const bridgesThinStiletto =
           inShoeDefringeZone &&
+          lum < 168 &&
           x >= 3 &&
           x < origW - 3 &&
           (bgMask[pIdx - 1] === 1 || bgMask[pIdx - 2] === 1 || bgMask[pIdx - 3] === 1) &&
@@ -4140,14 +4141,34 @@ async function buildRiggedAsset(
             fgAlpha *= 0.45;
           }
 
-          const blendW = looksBrightHalo
-            ? inShoeDefringeZone
-              ? 0.99
-              : 0.96
-            : Math.min(0.96, Math.max(1 - fgAlpha * 0.85, 0.58));
-          data[i] = Math.round(r + (interior[0] - r) * blendW);
-          data[i + 1] = Math.round(g + (interior[1] - g) * blendW);
-          data[i + 2] = Math.round(b + (interior[2] - b) * blendW);
+          // Skin-edge white/peachy-white background blend stripper (removes white halo along bare shoulders, arms & faces)
+          if (
+            isSkinPx &&
+            !isEarringRim &&
+            ((r >= 220 && g >= 212 && b >= 200 && lum > intLum + 20) ||
+              (lum >= 202 && lum > intLum + 28))
+          ) {
+            if (bgNeighbors >= 4 || lum >= 224 || lum > intLum + 38) {
+              data[i] = 0;
+              data[i + 1] = 0;
+              data[i + 2] = 0;
+              data[i + 3] = 0;
+              continue;
+            }
+            fgAlpha *= 0.55;
+            data[i] = Math.round(r + (interior[0] - r) * 0.96);
+            data[i + 1] = Math.round(g + (interior[1] - g) * 0.96);
+            data[i + 2] = Math.round(b + (interior[2] - b) * 0.96);
+          } else {
+            const blendW = looksBrightHalo
+              ? inShoeDefringeZone
+                ? 0.99
+                : 0.96
+              : Math.min(0.96, Math.max(1 - fgAlpha * 0.85, 0.58));
+            data[i] = Math.round(r + (interior[0] - r) * blendW);
+            data[i + 1] = Math.round(g + (interior[1] - g) * blendW);
+            data[i + 2] = Math.round(b + (interior[2] - b) * blendW);
+          }
         }
         data[i + 3] = Math.round(fgAlpha * 255);
       } else {
@@ -4258,16 +4279,19 @@ async function buildRiggedAsset(
     }
   }
 
-  // 4B. Global 2-Pass Near-White Edge Defringe & 1px Rim Color Decontamination Pass:
-  // Strips residual near-white/pale-gray anti-aliased fringe pixels (RGB > 240 or pale matte halos)
-  // touching transparent pixels along black pants/hips (Tiana), cuffs/ankles/heels (Ty),
-  // sneakers/skateboard wheels/hair/arms (Zena), shoes/ankles (Khalil), and all G1–G4 sprites
-  // so every character blends seamlessly onto dark Foyer, Confessional, Poet's Corner, and Avatar scenes.
+  // 4B. Global 2-Pass Near-White & Skin-Halo Edge Defringe + 1px Rim RGB Decontamination Pass:
+  // Strips semi-transparent white fringe pixels (R,G,B > 220 with partial alpha) and 1–2px light/peachy-white
+  // edge halos bordering transparency across bare shoulders, upper arms, faces, clothing, and black heels
+  // (e.g. Carmen, Tiana, Ty, Zena, Khalil, and all G1–G4 cast) without eating into interior white garments/sneakers.
   {
     const stripMask = new Uint8Array(totalPx);
-    const isOpaqueAt = (px: number, py: number): boolean => {
+    const isVisibleAt = (px: number, py: number): boolean => {
       if (px < 0 || px >= origW || py < 0 || py >= origH) return false;
       return data[(py * origW + px) * 4 + 3] >= alphaFloor;
+    };
+    const isSolidOpaqueAt = (px: number, py: number): boolean => {
+      if (px < 0 || px >= origW || py < 0 || py >= origH) return false;
+      return data[(py * origW + px) * 4 + 3] >= 235;
     };
 
     for (let pass = 0; pass < 2; pass++) {
@@ -4279,17 +4303,20 @@ async function buildRiggedAsset(
         for (let x = 0; x < origW; x++) {
           const pIdx = y * origW + x;
           const i = pIdx * 4;
-          if (data[i + 3] < alphaFloor) continue;
+          const a = data[i + 3];
+          if (a < alphaFloor) continue;
 
-          // Count transparent 8-neighbors to determine if this pixel sits on the alpha silhouette edge
+          const isSemiTransparent = a < 238;
+
+          // Count transparent or heavily feathered 8-neighbors to detect silhouette edges
           let transparentNeighbors = 0;
           for (let dy = -1; dy <= 1; dy++) {
             for (let dx = -1; dx <= 1; dx++) {
               if (dx === 0 && dy === 0) continue;
-              if (!isOpaqueAt(x + dx, y + dy)) transparentNeighbors++;
+              if (!isVisibleAt(x + dx, y + dy)) transparentNeighbors++;
             }
           }
-          if (transparentNeighbors === 0) continue;
+          if (transparentNeighbors === 0 && !isSemiTransparent) continue;
 
           const r = data[i];
           const g = data[i + 1];
@@ -4297,53 +4324,128 @@ async function buildRiggedAsset(
           const lum = (r + g + b) / 3;
           const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
 
-          // Zap isolated 1px stray bright fringe specks floating on the edge
-          if (transparentNeighbors >= 6 && lum >= 160 && chromaSpan <= 30) {
+          // Immediately strip semi-transparent white fringe pixels (R, G, B > 220 with partial alpha)
+          if (isSemiTransparent && r > 220 && g > 220 && b > 220) {
             stripMask[pIdx] = 1;
             continue;
           }
 
-          // Sample darkest solid interior neighbor within radius 2
+          // Zap isolated 1px stray bright fringe specks floating on the edge
+          if (transparentNeighbors >= 6 && lum >= 158 && chromaSpan <= 36) {
+            stripMask[pIdx] = 1;
+            continue;
+          }
+
+          // Sample strictly interior opaque pixels within radius 3 to distinguish real white clothes/sneakers
+          // from skin tones (shoulders/arms/faces), dark heels, and colored clothing
           let darkIntLum = 255;
-          let foundInt = false;
-          for (let dy = -2; dy <= 2; dy++) {
-            for (let dx = -2; dx <= 2; dx++) {
+          let sumIntLum = 0;
+          let sumIntChroma = 0;
+          let intCount = 0;
+          for (let dy = -3; dy <= 3; dy++) {
+            for (let dx = -3; dx <= 3; dx++) {
               if (dx === 0 && dy === 0) continue;
               const nx = x + dx;
               const ny = y + dy;
-              if (!isOpaqueAt(nx, ny)) continue;
-              // Prefer strictly interior pixels (not touching transparency)
+              if (!isSolidOpaqueAt(nx, ny)) continue;
               const nIsInterior =
-                isOpaqueAt(nx - 1, ny) &&
-                isOpaqueAt(nx + 1, ny) &&
-                isOpaqueAt(nx, ny - 1) &&
-                isOpaqueAt(nx, ny + 1);
-              if (!nIsInterior && Math.abs(dx) + Math.abs(dy) > 1) continue;
+                isSolidOpaqueAt(nx - 1, ny) &&
+                isSolidOpaqueAt(nx + 1, ny) &&
+                isSolidOpaqueAt(nx, ny - 1) &&
+                isSolidOpaqueAt(nx, ny + 1);
+              if (!nIsInterior) continue;
               const ni = (ny * origW + nx) * 4;
-              const nLum = (data[ni] + data[ni + 1] + data[ni + 2]) / 3;
-              if (nLum < darkIntLum) {
-                darkIntLum = nLum;
-                foundInt = true;
+              const nr = data[ni];
+              const ng = data[ni + 1];
+              const nb = data[ni + 2];
+              const nLum = (nr + ng + nb) / 3;
+              const nChroma = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
+              if (nLum < darkIntLum) darkIntLum = nLum;
+              sumIntLum += nLum;
+              sumIntChroma += nChroma;
+              intCount++;
+            }
+          }
+
+          // Fallback to radius-1 visible neighbors for thin parts (e.g. narrow heels/straps)
+          if (intCount === 0) {
+            for (let dy = -2; dy <= 2; dy++) {
+              for (let dx = -2; dx <= 2; dx++) {
+                if (dx === 0 && dy === 0) continue;
+                const nx = x + dx;
+                const ny = y + dy;
+                if (!isVisibleAt(nx, ny)) continue;
+                const ni = (ny * origW + nx) * 4;
+                const nr = data[ni];
+                const ng = data[ni + 1];
+                const nb = data[ni + 2];
+                const nLum = (nr + ng + nb) / 3;
+                const nChroma = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
+                if (nLum < darkIntLum) darkIntLum = nLum;
+                sumIntLum += nLum;
+                sumIntChroma += nChroma;
+                intCount++;
               }
             }
           }
+
+          const foundInt = intCount > 0;
+          const avgIntLum = foundInt ? sumIntLum / intCount : 255;
+          const avgIntChroma = foundInt ? sumIntChroma / intCount : 0;
+          // True when the interior silhouette itself is genuinely white fabric/socks/sneakers
+          const isInteriorWhiteGarment = foundInt && avgIntLum >= 205 && avgIntChroma <= 20;
 
           const distRowBg = Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb);
           const distTopBg =
             Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB);
           const distBg = Math.min(distRowBg, distTopBg);
 
-          const isNearWhiteRgb = r >= 238 && g >= 238 && b >= 238 && chromaSpan <= 16;
-          const isHighWhiteFringe = lum >= 218 && chromaSpan <= 22;
-          const isPaleMatteHalo = lum >= 172 && chromaSpan <= 26;
+          const isNearWhiteRgb = r >= 234 && g >= 234 && b >= 234 && chromaSpan <= 18;
+          const isWarmSkinWhiteHalo =
+            r >= 218 &&
+            g >= 202 &&
+            b >= 186 &&
+            lum >= 204 &&
+            chromaSpan <= 56 &&
+            foundInt &&
+            avgIntLum < lum - 20;
+          const isHighWhiteFringe = lum >= 214 && chromaSpan <= 28;
+          const isPaleMatteHalo = lum >= 166 && chromaSpan <= 30;
 
           const shouldStrip =
-            // Pure/near-white pixel touching transparency next to any darker/colored body/clothing/shoe/hair edge
-            (isNearWhiteRgb && ((foundInt && darkIntLum < 226) || (pass === 0 && distBg <= 36))) ||
-            // Bright neutral fringe touching darker foreground (e.g. cuffs, hair edges, sneakers, red heels)
-            (isHighWhiteFringe && foundInt && darkIntLum < lum - 24 && (pass === 0 || darkIntLum < 165)) ||
-            // Pale gray anti-aliased edge pixel hugging dark pants, black shoes, skateboard wheels, or dark hair
-            (isPaleMatteHalo && foundInt && darkIntLum < 122 && lum - darkIntLum >= 46);
+            // 1. Semi-transparent light/washed-out fringe bordering darker skin, clothing, or heels
+            (isSemiTransparent &&
+              !isInteriorWhiteGarment &&
+              lum >= 186 &&
+              foundInt &&
+              avgIntLum < lum - 16) ||
+            // 2. Warm peachy-white or bright off-white edge halo along bare shoulders, upper arms, and faces
+            (!isInteriorWhiteGarment && isWarmSkinWhiteHalo && (pass === 0 || avgIntLum < 182)) ||
+            // 3. Pure/near-white edge pixel hugging any non-white foreground (skin, dark clothing, hair, heels)
+            (!isInteriorWhiteGarment &&
+              isNearWhiteRgb &&
+              ((foundInt && darkIntLum < 218) || (pass === 0 && distBg <= 42))) ||
+            // 4. Bright neutral/warm fringe touching darker interior foreground
+            (!isInteriorWhiteGarment &&
+              isHighWhiteFringe &&
+              foundInt &&
+              darkIntLum < lum - 22 &&
+              (pass === 0 || darkIntLum < 170)) ||
+            // 5. Pale gray anti-aliased outline hugging black heels, black pants, dark hair, or shoes
+            (!isInteriorWhiteGarment &&
+              isPaleMatteHalo &&
+              foundInt &&
+              darkIntLum < 126 &&
+              lum - darkIntLum >= 42) ||
+            // 6. On genuine white garments/sneakers, ONLY strip 1px pure studio-backdrop seam on pass 0
+            (isInteriorWhiteGarment &&
+              pass === 0 &&
+              r >= 246 &&
+              g >= 246 &&
+              b >= 246 &&
+              chromaSpan <= 8 &&
+              distBg <= 22 &&
+              (isSemiTransparent || transparentNeighbors >= 3));
 
           if (shouldStrip) {
             stripMask[pIdx] = 1;
@@ -4362,59 +4464,91 @@ async function buildRiggedAsset(
       }
     }
 
-    // Pass 3: 1px Silhouette Rim RGB Color Decontamination (pulls residual pale/milky anti-aliased rim pixels
-    // toward the adjacent darker interior foreground color so zero white halo appears on dark backgrounds)
+    // Pass 3: Universal 1px Silhouette Rim RGB Color Decontamination & Inward Feather
+    // Pulls residual bright/washed-out anti-aliased edge pixels (on BOTH skin tones and clothing/shoes)
+    // cleanly toward the interior foreground color so zero white outline glows on dark scenes.
     const rimAdjustR = new Uint8Array(totalPx);
     const rimAdjustG = new Uint8Array(totalPx);
     const rimAdjustB = new Uint8Array(totalPx);
+    const rimAdjustA = new Uint8Array(totalPx);
     const rimAdjustFlag = new Uint8Array(totalPx);
 
     for (let y = 0; y < origH; y++) {
       for (let x = 0; x < origW; x++) {
         const pIdx = y * origW + x;
         const i = pIdx * 4;
-        if (data[i + 3] < alphaFloor) continue;
+        const a = data[i + 3];
+        if (a < alphaFloor) continue;
 
         const touchesTrans =
-          !isOpaqueAt(x - 1, y) ||
-          !isOpaqueAt(x + 1, y) ||
-          !isOpaqueAt(x, y - 1) ||
-          !isOpaqueAt(x, y + 1);
-        if (!touchesTrans) continue;
+          !isVisibleAt(x - 1, y) ||
+          !isVisibleAt(x + 1, y) ||
+          !isVisibleAt(x, y - 1) ||
+          !isVisibleAt(x, y + 1);
+        if (!touchesTrans && a >= 238) continue;
 
         const r = data[i];
         const g = data[i + 1];
         const b = data[i + 2];
         const lum = (r + g + b) / 3;
-        const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
-        if (lum < 125 || chromaSpan > 42) continue;
 
-        let bestR = r;
-        let bestG = g;
-        let bestB = b;
-        let bestLum = lum;
-        for (let dy = -2; dy <= 2; dy++) {
-          for (let dx = -2; dx <= 2; dx++) {
+        // Average strictly interior opaque color within radius 3 (keeps skin tones natural and warm!)
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        let sc = 0;
+        let darkestLum = lum;
+        let darkR = r;
+        let darkG = g;
+        let darkB = b;
+        for (let dy = -3; dy <= 3; dy++) {
+          for (let dx = -3; dx <= 3; dx++) {
             if (dx === 0 && dy === 0) continue;
             const nx = x + dx;
             const ny = y + dy;
-            if (!isOpaqueAt(nx, ny)) continue;
+            if (!isSolidOpaqueAt(nx, ny)) continue;
+            const nIsInterior =
+              isSolidOpaqueAt(nx - 1, ny) &&
+              isSolidOpaqueAt(nx + 1, ny) &&
+              isSolidOpaqueAt(nx, ny - 1) &&
+              isSolidOpaqueAt(nx, ny + 1);
+            if (!nIsInterior) continue;
             const ni = (ny * origW + nx) * 4;
-            const nLum = (data[ni] + data[ni + 1] + data[ni + 2]) / 3;
-            if (nLum < bestLum) {
-              bestLum = nLum;
-              bestR = data[ni];
-              bestG = data[ni + 1];
-              bestB = data[ni + 2];
+            const nr = data[ni];
+            const ng = data[ni + 1];
+            const nb = data[ni + 2];
+            const nLum = (nr + ng + nb) / 3;
+            sr += nr;
+            sg += ng;
+            sb += nb;
+            sc++;
+            if (nLum < darkestLum) {
+              darkestLum = nLum;
+              darkR = nr;
+              darkG = ng;
+              darkB = nb;
             }
           }
         }
 
-        if (lum - bestLum >= 16) {
-          const pull = lum - bestLum >= 50 ? 0.88 : 0.72;
-          rimAdjustR[pIdx] = Math.round(r + (bestR - r) * pull);
-          rimAdjustG[pIdx] = Math.round(g + (bestG - g) * pull);
-          rimAdjustB[pIdx] = Math.round(b + (bestB - b) * pull);
+        if (sc === 0) continue;
+        const intR = sr / sc;
+        const intG = sg / sc;
+        const intB = sb / sc;
+        const intLum = (intR + intG + intB) / 3;
+        const intChroma = Math.max(intR, intG, intB) - Math.min(intR, intG, intB);
+        const isInteriorWhiteGarment = intLum >= 205 && intChroma <= 20;
+
+        if (!isInteriorWhiteGarment && lum - intLum >= 12) {
+          const targetR = lum - darkestLum >= 48 ? (intR * 0.55 + darkR * 0.45) : intR;
+          const targetG = lum - darkestLum >= 48 ? (intG * 0.55 + darkG * 0.45) : intG;
+          const targetB = lum - darkestLum >= 48 ? (intB * 0.55 + darkB * 0.45) : intB;
+          const pull = lum - intLum >= 36 ? 0.94 : 0.84;
+          rimAdjustR[pIdx] = Math.round(r + (targetR - r) * pull);
+          rimAdjustG[pIdx] = Math.round(g + (targetG - g) * pull);
+          rimAdjustB[pIdx] = Math.round(b + (targetB - b) * pull);
+          rimAdjustA[pIdx] =
+            lum - intLum >= 58 ? 0 : lum - intLum >= 34 ? Math.round(a * 0.72) : a;
           rimAdjustFlag[pIdx] = 1;
         }
       }
@@ -4429,9 +4563,17 @@ async function buildRiggedAsset(
         const pIdx = y * origW + x;
         const i = pIdx * 4;
         if (rimAdjustFlag[pIdx] === 1) {
-          data[i] = rimAdjustR[pIdx];
-          data[i + 1] = rimAdjustG[pIdx];
-          data[i + 2] = rimAdjustB[pIdx];
+          if (rimAdjustA[pIdx] < alphaFloor) {
+            data[i] = 0;
+            data[i + 1] = 0;
+            data[i + 2] = 0;
+            data[i + 3] = 0;
+          } else {
+            data[i] = rimAdjustR[pIdx];
+            data[i + 1] = rimAdjustG[pIdx];
+            data[i + 2] = rimAdjustB[pIdx];
+            data[i + 3] = rimAdjustA[pIdx];
+          }
         }
         if (data[i + 3] >= alphaFloor) {
           if (x < minX) minX = x;

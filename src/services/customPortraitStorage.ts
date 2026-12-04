@@ -15,7 +15,7 @@ import { purgeAllSpriteCaches } from './characterRigEngine';
 
 const STORAGE_KEY = 'bgm_custom_portraits_db';
 const ART_STYLE_VERSION_KEY = 'bgm_art_style_version';
-const CURRENT_ART_STYLE_VERSION = '3d_semirealistic_unified_v9';
+const CURRENT_ART_STYLE_VERSION = '3d_semirealistic_unified_v11';
 
 export function purgeLegacyPortraitCaches(): void {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
