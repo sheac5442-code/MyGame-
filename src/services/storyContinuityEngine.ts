@@ -11,6 +11,12 @@ import {
   DialogueCommunicationType,
   usedDialogueRegistry,
 } from './dialogueUniquenessDb';
+import {
+  buildLiveNarrativeContext,
+  buildMasterEpisodeScreenplay,
+  buildPrestigeDialogueCandidates,
+  LiveNarrativeContext,
+} from './masterNarrativeEngine';
 
 export { usedDialogueRegistry };
 
@@ -34,6 +40,7 @@ export interface EnsureUniqueDialogueInput {
   emotion?: EmotionState;
   memorySnippet?: string;
   isRival?: boolean;
+  liveCtx?: LiveNarrativeContext;
 }
 
 /**
@@ -896,7 +903,19 @@ class StoryContinuityEngine {
       dynamicCandidates.push(variant);
     }
 
-    const allCandidates = [...dynamicCandidates, ...dialectCandidates];
+    const prestigeCandidates = buildPrestigeDialogueCandidates({
+      speakerId: input.speakerId,
+      targetName,
+      episodeCode: input.episodeCode || 'LIVE',
+      communicationType: input.communicationType,
+      topicClean,
+      memorySnippet: input.memorySnippet,
+      isRival: input.isRival,
+      liveCtx: input.liveCtx,
+      seed: hashSeed,
+    });
+
+    const allCandidates = [...prestigeCandidates, ...dynamicCandidates, ...dialectCandidates];
     let chosenText = '';
     for (const candidate of allCandidates) {
       const candCheck = usedDialogueRegistry.checkOriginality(candidate, {
@@ -940,7 +959,12 @@ class StoryContinuityEngine {
     beat: DialogueBeat,
     episodeCode: string,
     relationships: Record<CharacterId, CharacterRelationshipState>,
-    continuityDb?: ContinuityDatabase
+    continuityDb?: ContinuityDatabase,
+    options?: {
+      seasonNumber?: number;
+      equityValuation?: number;
+      playerChoices?: Record<string, 'A' | 'B' | 'C' | 'D'>;
+    }
   ): { beat: DialogueBeat; wasRewritten: boolean } {
     const targetId = beat.targetCharacterId;
     const targetMember =
@@ -957,6 +981,17 @@ class StoryContinuityEngine {
         ? this.getMemoriesBetween(beat.speakerId, targetId)
         : [];
     const memorySnippet = memories[0]?.summary || '';
+
+    const seasonMatch = /^S(\d+)/i.exec(episodeCode || '');
+    const inferredSeason =
+      options?.seasonNumber || (seasonMatch ? parseInt(seasonMatch[1], 10) : 1);
+    const liveCtx = buildLiveNarrativeContext({
+      seasonNumber: inferredSeason,
+      equityValuation: options?.equityValuation,
+      relationships,
+      continuityDb,
+      playerChoices: options?.playerChoices,
+    });
 
     const slotKey = `ep_beat::${episodeCode}::${beat.id}::${beat.speakerId}`;
     const commType: DialogueCommunicationType = beat.isConfessional
@@ -976,6 +1011,7 @@ class StoryContinuityEngine {
       emotion: beat.emotion,
       memorySnippet,
       isRival,
+      liveCtx,
     });
 
     if (res.wasRewritten) {
@@ -1110,67 +1146,16 @@ class StoryContinuityEngine {
    * Generates a fully-formatted, cinematic movie script representation
    * for any episode in the franchise.
    */
-  public generateCinematicScript(episode: EpisodeData): {
+  public generateCinematicScript(
+    episode: EpisodeData,
+    liveCtx?: LiveNarrativeContext
+  ): {
     title: string;
     setting: string;
     cast: string[];
     screenplayText: string;
   } {
-    const castNames = episode.activeCharacters
-      .map((id) => CAST_ROSTER[id]?.name || id)
-      .join(', ');
-
-    const openingScene = episode.openingBeats
-      .map((b) => {
-        const char = CAST_ROSTER[b.speakerId]?.name || b.speakerId.toUpperCase();
-        const emotion = b.emotion ? ` (${b.emotion.toUpperCase()})` : '';
-        const direction = b.voiceDirection ? `\n   [Direction: ${b.voiceDirection}]` : '';
-        return `${char}${emotion}:${direction}\n   "${b.text}"`;
-      })
-      .join('\n\n');
-
-    const choicesText = [
-      episode.choiceA && `[CHOICE A] ${episode.choiceA.title}\n→ Action: ${episode.choiceA.actionText}`,
-      episode.choiceB && `[CHOICE B] ${episode.choiceB.title}\n→ Action: ${episode.choiceB.actionText}`,
-      episode.choiceC && `[CHOICE C] ${episode.choiceC.title}\n→ Action: ${episode.choiceC.actionText}`,
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-
-    const screenplayText = `========================================================================
-EPISODE: ${episode.code} — "${episode.title.toUpperCase()}"
-========================================================================
-SETTING: ${episode.settingLabel}
-ACTIVE CAST: ${castNames}
-STRUCTURE: ${episode.structureType.toUpperCase()}
-AUDIO SCORE: ${episode.audioTrackDescription}
-
-SCENE 1: OPENING STAKES & ATMOSPHERE
-------------------------------------------------------------------------
-${episode.synopsis}
-
-[CAMERA CUT: LIVING STAGE · WIDE GROUP SHOT]
-${episode.visualDirection}
-
-${openingScene}
-
-SCENE 2: INTERACTIVE REALITY DECISION POINT
-------------------------------------------------------------------------
-THE CAST LOOKS TO YOU FOR THE FINAL VERDICT:
-
-${choicesText}
-
-CLIFFHANGER:
-------------------------------------------------------------------------
-${episode.seasonCliffhangerText || 'A sudden knock on the front doors changes everything for tomorrow!'}
-========================================================================`;
-
-    return {
-      title: `${episode.code}: ${episode.title}`,
-      setting: episode.settingLabel,
-      cast: episode.activeCharacters.map((id) => CAST_ROSTER[id]?.name || id),
-      screenplayText,
-    };
+    return buildMasterEpisodeScreenplay(episode, liveCtx);
   }
 }
 

@@ -41,7 +41,6 @@ import {
 } from './data/behindTheScenesIndex';
 import { BtsProgressState } from './types/behindTheScenes';
 import { CinematicCutscenePlayerModal } from './components/CinematicCutscenePlayerModal';
-import { CinematicFightModal } from './components/CinematicFightModal';
 import { CinematicHouseEntranceModal } from './components/CinematicHouseEntranceModal';
 import {
   CinematicCutsceneProgress,
@@ -68,15 +67,6 @@ import {
   saveBaddiesAfterDarkState,
 } from './services/baddiesAfterDarkStore';
 import { ComedyStageModal, ComedyStageTab } from './components/ComedyStageModal';
-import {
-  DailyMissionsModal,
-  DailyMissionsSaveState,
-  DailyMissionTaskId,
-  countClaimableDailyMissions,
-  createDefaultDailyMissionsState,
-  getDailyMissionReward,
-  normalizeDailyMissionsState,
-} from './components/DailyMissionsModal';
 import { EliminationAndConfessionalModal } from './components/EliminationAndConfessionalModal';
 import { EpisodePlayerModal } from './components/EpisodePlayerModal';
 import { GameHomeMenuModal } from './components/GameHomeMenuModal';
@@ -194,13 +184,11 @@ import {
   ActiveTimedEvent,
   CharacterId,
   CharacterRelationshipState,
-  CinematicFightData,
   ContinuityDatabase,
   ContinuityEventRecord,
   CustomBadGirlProfile,
   EpisodeChoiceBranch,
   EpisodeData,
-  FightRecord,
   GenerationId,
   HouseEntranceData,
   MidSeasonReplacementRecord,
@@ -386,7 +374,6 @@ interface HydratedGameSnapshot {
   lockedNewGirlSeasons: Record<number, boolean>;
   seasonNewGirlEntrancePlayed: Record<number, boolean>;
   sanitizedEliminatedCastIds?: CharacterId[];
-  dailyMissions: DailyMissionsSaveState;
   hasExistingLocalSave: boolean;
 }
 
@@ -430,12 +417,17 @@ function loadInitialGameSnapshot(): HydratedGameSnapshot {
     seasonNewGirlChoices: {},
     lockedNewGirlSeasons: {},
     seasonNewGirlEntrancePlayed: {},
-    dailyMissions: createDefaultDailyMissionsState(),
     hasExistingLocalSave: false,
   };
 
   let parsed: Record<string, any> | null = null;
   let checkpoint: Partial<CompactProgressCheckpoint> | null = null;
+
+  try {
+    localStorage.removeItem('bgm_fight_history_v1');
+  } catch {
+    // ignore storage cleanup errors
+  }
 
   try {
     const raw =
@@ -1057,9 +1049,6 @@ function loadInitialGameSnapshot(): HydratedGameSnapshot {
     }
     if (Array.isArray(parsed?.missions)) snapshot.missions = parsed!.missions;
     if (Array.isArray(parsed?.achievements)) snapshot.achievements = parsed!.achievements;
-    if (parsed?.dailyMissions && typeof parsed.dailyMissions === 'object') {
-      snapshot.dailyMissions = normalizeDailyMissionsState(parsed.dailyMissions);
-    }
   } catch {
     // ignore
   }
@@ -1245,10 +1234,6 @@ export default function App() {
   const [showHomeMenu, setShowHomeMenu] = useState<boolean>(false);
   const [showPlayerChatModal, setShowPlayerChatModal] = useState<boolean>(false);
   const [showShareModal, setShowShareModal] = useState<boolean>(false);
-  const [dailyMissions, setDailyMissions] = useState<DailyMissionsSaveState>(
-    () => initSnap.dailyMissions
-  );
-  const [showDailyMissionsModal, setShowDailyMissionsModal] = useState<boolean>(false);
 
   // Additive Baddies After Dark Television Programming Network
   const [afterDarkState, setAfterDarkState] = useState<BaddiesAfterDarkState>(() =>
@@ -1311,59 +1296,6 @@ export default function App() {
     customImage?: string;
   } | null>(null);
 
-  // Cinematic House Fights & Confrontation History
-  const [fightHistory, setFightHistory] = useState<FightRecord[]>(() => {
-    const fixFightText = (s: string) =>
-      s
-        .replace(/\b(?:Monique|Shea)’s\b/g, 'Tyshea’s')
-        .replace(/\b(?:Monique|Shea)'s\b/g, "Tyshea's")
-        .replace(/\b(?:Monique|Shea)\b/g, 'Tyshea')
-        .replace(/\bMaliyah\b/g, 'Malik')
-        .replace(/\bAmara’s\b/g, 'Nylah’s')
-        .replace(/\bAmara's\b/g, "Nylah's")
-        .replace(/\bAmara\b/g, 'Nylah "Nyny"')
-        .replace(/\bMaya\s+Jr\.?/g, '__DAUGHTER_MAYA__')
-        .replace(/\b(daughters?\s+)Maya\b/gi, '$1__DAUGHTER_MAYA__')
-        .replace(/\bMaya(\s*&\s*Kai)/g, '__DAUGHTER_MAYA__$1')
-        .replace(/\bMaya’s\b/g, 'Chanel’s')
-        .replace(/\bMaya's\b/g, "Chanel's")
-        .replace(/\bMaya\b/g, 'Chanel')
-        .replace(/__DAUGHTER_MAYA__/g, 'Maya')
-        .replace(/\bRacquel\s+Jr\.?/g, 'Racquel')
-        .replace(/\bRaquel’s\b/g, 'Racquel’s')
-        .replace(/\bRaquel's\b/g, "Racquel's")
-        .replace(/\bRaquel\b/g, 'Racquel')
-        .replace(/\bDevonte’s\b/g, 'Devon’s')
-        .replace(/\bDevonte's\b/g, "Devon's")
-        .replace(/\bDevonte\b/g, 'Devon')
-        .replace(/\bA['’]miyah\b/g, 'Amiyah');
-    try {
-      const saved = readProtectedStorage('bgm_fight_history_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed.map((rec: FightRecord) => ({
-            ...rec,
-            headline: fixFightText(rec.headline || ''),
-            confessional1Text: fixFightText(rec.confessional1Text || ''),
-            confessional2Text:
-              rec.fighter1Id === 'malik'
-                ? fixFightText(rec.confessional2Text || '').replace(
-                    /^She stepped to me/,
-                    'He stepped to me'
-                  )
-                : fixFightText(rec.confessional2Text || ''),
-          }));
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return [];
-  });
-
-  const [activeCinematicFight, setActiveCinematicFight] =
-    useState<CinematicFightData | null>(null);
   const [activeHouseEntrance, setActiveHouseEntrance] =
     useState<HouseEntranceData | null>(null);
   const [newGirlAnnouncement, setNewGirlAnnouncement] = useState<{
@@ -2074,18 +2006,6 @@ export default function App() {
   const [sfxVolumeVal, setSfxVolumeVal] = useState<number>(initialAudioPrefs.sfxVolumeVal);
   const [bgmVolumeVal, setBgmVolumeVal] = useState<number>(initialAudioPrefs.bgmVolumeVal);
 
-  useEffect(() => {
-    try {
-      if (fightHistory.length > 0) {
-        writeProtectedStorage('bgm_fight_history_v1', JSON.stringify(fightHistory));
-      } else {
-        localStorage.removeItem('bgm_fight_history_v1');
-      }
-    } catch {
-      // ignore
-    }
-  }, [fightHistory]);
-
   // Official Expansion: Baddies to Boardrooms Social Network (Add-only, Storyline-Synced State)
   const [showSocialNetwork, setShowSocialNetwork] = useState<boolean>(false);
 
@@ -2262,7 +2182,6 @@ export default function App() {
       completedEpisodeIds: initSnap.completedEpisodes,
       lastPlayedEpisodeId: initSnap.continuityDb.lastPlayedEpisodeId,
       continuityDb: initSnap.continuityDb,
-      fightHistory,
     })
   );
 
@@ -2280,10 +2199,9 @@ export default function App() {
         completedEpisodeIds: completedEpisodes,
         lastPlayedEpisodeId: continuityDb.lastPlayedEpisodeId,
         continuityDb,
-        fightHistory,
       })
     );
-  }, [activeSeason, completedEpisodes, continuityDb, fightHistory]);
+  }, [activeSeason, completedEpisodes, continuityDb]);
 
   const handleUpdateSocialNetworkState = useCallback((next: BadgirlsSocialNetworkState) => {
     saveSocialNetworkState(next);
@@ -2497,7 +2415,6 @@ export default function App() {
       playingCustomConfession ||
       auditionsModalState ||
       pendingReplacement ||
-      activeCinematicFight ||
       activeHouseEntrance ||
       showTutorial ||
       showAudioControls ||
@@ -2784,10 +2701,6 @@ export default function App() {
     customCharacters.length > 0 ||
     Object.keys(seasonCastingLedger).length > 0 ||
     Object.keys(seasonNewGirlChoices).length > 0 ||
-    dailyMissions.empirePoints > 0 ||
-    dailyMissions.streakDays > 0 ||
-    dailyMissions.choicesMadeToday > 0 ||
-    dailyMissions.episodesCompletedToday > 0 ||
     hasSeasonPass ||
     hasCastingPass ||
     hasFranchisePass ||
@@ -2907,7 +2820,6 @@ export default function App() {
         seasonNewGirlChoices,
         lockedNewGirlSeasons,
         seasonNewGirlEntrancePlayed,
-        dailyMissions,
       };
       try {
         writeProtectedStorage(STORAGE_KEY, JSON.stringify(basePayload));
@@ -2992,7 +2904,6 @@ export default function App() {
     seasonNewGirlChoices,
     lockedNewGirlSeasons,
     seasonNewGirlEntrancePlayed,
-    dailyMissions,
     shouldPersistLocalProgress,
   ]);
 
@@ -3574,13 +3485,6 @@ export default function App() {
         [`${episode.id}_cp${stageIndex}`]: branch.optionCode,
         ...(isFinalStage ? { [String(episode.id)]: branch.optionCode } : {}),
       }));
-      setDailyMissions((prev) => {
-        const current = normalizeDailyMissionsState(prev);
-        return {
-          ...current,
-          choicesMadeToday: current.choicesMadeToday + 1,
-        };
-      });
 
       // Apply all 11 relationship & reputation dimensions (0..100 clamped)
       const clamp100 = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
@@ -4009,13 +3913,6 @@ export default function App() {
       });
 
       applyChoiceConsequences(episode, 3, branch, true);
-      setDailyMissions((prev) => {
-        const current = normalizeDailyMissionsState(prev);
-        return {
-          ...current,
-          episodesCompletedToday: current.episodesCompletedToday + 1,
-        };
-      });
 
       setSocialNetworkState((prevNet) => {
         const { nextState, newPostsCount } = buildEpisodeNetworkUpdate({
@@ -4364,50 +4261,6 @@ export default function App() {
     []
   );
 
-  // Spontaneous House Fight & Confrontation Trigger
-  const triggerSpontaneousConfrontation = useCallback(
-    (customData?: Partial<CinematicFightData>) => {
-      handleUnlockAudio();
-      audioEngine.playSfx('crowd_gasp', 0.9);
-      const curEp = activeSeasonEpisodes[0];
-      const activeChars =
-        curEp?.activeCharacters && curEp.activeCharacters.length >= 2
-          ? curEp.activeCharacters
-          : ['tashia', 'skylar', 'jayda', 'monique', 'carmen', 'malik'];
-
-      const fighter1 = (customData?.fighter1Id || activeChars[0] || 'tashia') as CharacterId;
-      const fighter2 = (customData?.fighter2Id || activeChars[1] || 'skylar') as CharacterId;
-      const bystanders = activeChars
-        .filter((id) => id !== fighter1 && id !== fighter2)
-        .slice(0, 4) as CharacterId[];
-
-      const venue = (customData?.venueId || curEp?.venueId || VenueId.VIP_LOUNGE) as VenueId;
-
-      const fightObj: CinematicFightData = {
-        fighter1Id: fighter1,
-        fighter2Id: fighter2,
-        venueId: venue,
-        seasonNumber: customData?.seasonNumber ?? activeSeason,
-        episodeNumber: customData?.episodeNumber ?? (curEp?.episodeInSeason || 1),
-        headline:
-          customData?.headline ||
-          `${CAST_ROSTER[fighter1]?.name || fighter1} vs ${CAST_ROSTER[fighter2]?.name || fighter2}: Explosive Brawl in ${VENUES[venue]?.name || 'VIP Lounge'}`,
-        triggerCause:
-          customData?.cause ||
-          'Disrespectful remarks, shifting alliances, and jealousy boiling over in the mansion',
-        cause:
-          customData?.cause ||
-          'Disrespectful remarks, shifting alliances, and jealousy boiling over in the mansion',
-        bystanderIds: bystanders.length ? bystanders : ['carmen', 'jayda'],
-        initialStance: 'aggressive',
-        isSlowMotionReplay: customData?.isSlowMotionReplay ?? false,
-      };
-
-      setActiveCinematicFight(fightObj);
-    },
-    [activeSeason, activeSeasonEpisodes, handleUnlockAudio]
-  );
-
   // Cinematic House Entrance & Walk-In Introduction Trigger
   const triggerMansionEntrance = useCallback(
     (
@@ -4738,7 +4591,6 @@ export default function App() {
       playingCustomConfession ||
       auditionsModalState ||
       pendingReplacement ||
-      activeCinematicFight ||
       activeHouseEntrance ||
       showTutorial ||
       showAudioControls ||
@@ -4774,7 +4626,6 @@ export default function App() {
 
     triggerMansionEntrance(savedNewGirlId, false, undefined, ep.season);
   }, [
-    activeCinematicFight,
     activeHouseEntrance,
     activeNewGirlModalSeason,
     activeReelIndex,
@@ -5266,7 +5117,6 @@ export default function App() {
     setCompletedEpisodes([]);
     setWatchedShowdowns([]);
     setEliminatedCastIds([]);
-    setFightHistory([]);
     setRelationships(buildInitialRelationships());
     setContinuityDb({
       ...buildInitialContinuityDb(),
@@ -5279,7 +5129,6 @@ export default function App() {
     setAchievements(INITIAL_ACHIEVEMENTS);
     setSocialPosts(INITIAL_SOCIAL_POSTS);
     setUserConfessions([]);
-    setDailyMissions(createDefaultDailyMissionsState());
     setUnlockedSeasons(hasFullGame ? [...ALL_SEASON_NUMBERS] : [1, 2, 3]);
     setPurchasedEpisodes(hasFullGame ? getFreeEpisodeIds() : [...FREE_TRIAL_EPISODE_IDS]);
     seasonCastingLedgerRef.current = {};
@@ -5344,7 +5193,6 @@ export default function App() {
           ...buildInitialContinuityDb(),
           lastPlayedEpisodeId: 1,
         },
-        fightHistory: [],
       })
     );
     setCash(0);
@@ -5380,13 +5228,30 @@ export default function App() {
       lockedNewGirlSeasonsRef.current = payload.lockedNewGirlSeasons;
       seasonNewGirlEntrancePlayedRef.current = payload.seasonNewGirlEntrancePlayed;
 
+      const restoredUnlockedSeasons = Array.from(
+        new Set([1, 2, 3, ...(payload.unlockedSeasons || [])])
+      );
+      const restoredPurchasedEpisodes = Array.from(
+        new Set([...FREE_TRIAL_EPISODE_IDS, ...(payload.purchasedEpisodes || [])])
+      );
+
+      Object.entries(payload.seasonNewGirlChoices || {}).forEach(([seasonKey, newGirlId]) => {
+        if (!newGirlId) return;
+        const sNum = Number(seasonKey);
+        const candidate = findSeasonNewGirlCandidateById(newGirlId);
+        if (candidate) {
+          registerSeasonNewGirl(candidate);
+          recordSeasonNewGirlEntered(Number.isFinite(sNum) && sNum >= 1 ? sNum : candidate.seasonNumber, candidate.id);
+        }
+      });
+
       setFeedFilter('episodes');
       setActiveSeason(restoredSeason);
       setActiveReelIndex(restoredReelIdx);
       setCompletedEpisodes(payload.completedEpisodes);
       setWatchedShowdowns(payload.watchedShowdowns);
-      setUnlockedSeasons(payload.unlockedSeasons);
-      setPurchasedEpisodes(payload.purchasedEpisodes);
+      setUnlockedSeasons(restoredUnlockedSeasons);
+      setPurchasedEpisodes(restoredPurchasedEpisodes);
       setHasSeasonPass(payload.hasSeasonPass);
       setHasCastingPass(payload.hasCastingPass);
       setHasFranchisePass(payload.hasFranchisePass);
@@ -5420,6 +5285,7 @@ export default function App() {
               respect: summary.respect,
               inAlliance: summary.inAlliance,
               eliminated: summary.eliminated,
+              ...(summary.activeOutfitId ? { activeOutfitId: summary.activeOutfitId } : {}),
             };
           });
           return next;
@@ -5448,8 +5314,8 @@ export default function App() {
         completedEpisodes: payload.completedEpisodes,
         watchedShowdowns: payload.watchedShowdowns,
         lastPlayedEpisodeId: payload.currentEpisodeId,
-        unlockedSeasons: payload.unlockedSeasons,
-        purchasedEpisodes: payload.purchasedEpisodes,
+        unlockedSeasons: restoredUnlockedSeasons,
+        purchasedEpisodes: restoredPurchasedEpisodes,
         hasSeasonPass: payload.hasSeasonPass,
         hasCastingPass: payload.hasCastingPass,
         hasFranchisePass: payload.hasFranchisePass,
@@ -6362,7 +6228,6 @@ export default function App() {
                   onAfterComplete,
                 });
               }}
-              onTriggerCinematicFight={(fight) => setActiveCinematicFight(fight)}
             />
           );
         })}
@@ -6447,10 +6312,6 @@ export default function App() {
               audioEngine.stopSpeech();
               setShowHelpCenter(true);
             }}
-            onTriggerFight={() => {
-              handleUnlockAudio();
-              triggerSpontaneousConfrontation();
-            }}
             onTriggerEntrance={() => {
               handleUnlockAudio();
               triggerMansionEntrance();
@@ -6488,56 +6349,8 @@ export default function App() {
             hasBehindTheScenesAccess={hasBehindTheScenesAccess}
             mainCompletedCount={mainCompletedEpisodesCount}
             totalMainEpisodes={TOTAL_FRANCHISE_EPISODES}
-            onOpenDailyMissions={() => {
-              handleUnlockAudio();
-              setDailyMissions((prev) => normalizeDailyMissionsState(prev));
-              setShowDailyMissionsModal(true);
-            }}
-            dailyMissionsClaimableCount={countClaimableDailyMissions(dailyMissions)}
-            dailyStreakDays={normalizeDailyMissionsState(dailyMissions).streakDays}
-            empirePoints={dailyMissions.empirePoints}
           />
         </div>
-      )}
-
-      {showDailyMissionsModal && (
-        <DailyMissionsModal
-          state={dailyMissions}
-          isVip={hasFullGame}
-          onClaimMission={(taskId: DailyMissionTaskId) => {
-            const nowMs = Date.now();
-            const current = normalizeDailyMissionsState(dailyMissions, nowMs);
-            if (current.claimed[taskId]) return;
-            if (taskId === 'episodeBinge' && current.episodesCompletedToday < 1) return;
-            if (taskId === 'powerMove' && current.choicesMadeToday < 3) return;
-            if (
-              taskId === 'vipStreakBonus' &&
-              !(current.claimed.checkIn && current.claimed.episodeBinge && current.claimed.powerMove)
-            ) {
-              return;
-            }
-            const reward = getDailyMissionReward(taskId, current.streakDays);
-            const nextStreak = taskId === 'checkIn' ? current.streakDays + 1 : current.streakDays;
-            setDailyMissions({
-              ...current,
-              streakDays: nextStreak,
-              bestStreak: Math.max(current.bestStreak, nextStreak),
-              lastCheckInMs: taskId === 'checkIn' ? nowMs : current.lastCheckInMs,
-              empirePoints: current.empirePoints + reward.empirePoints,
-              claimed: {
-                ...current.claimed,
-                [taskId]: true,
-              },
-            });
-            setCash((prev) => sanitizeCurrency(prev + reward.cashBonus, prev));
-            audioEngine.playCashChime();
-          }}
-          onPlayEpisode={() => {
-            setShowDailyMissionsModal(false);
-            handleResumeGame();
-          }}
-          onClose={() => setShowDailyMissionsModal(false)}
-        />
       )}
 
       {/* Quick Navigation Home Menu Modal */}
@@ -6629,10 +6442,6 @@ export default function App() {
           setShowStripeStore(true);
         }}
         isVip={hasFullGame}
-        onTriggerFight={() => {
-          handleUnlockAudio();
-          triggerSpontaneousConfrontation();
-        }}
         onTriggerEntrance={() => {
           handleUnlockAudio();
           triggerMansionEntrance();
@@ -6671,29 +6480,10 @@ export default function App() {
         <SocialShadeFeed
           posts={socialPosts}
           relationships={relationships}
-          fightHistory={fightHistory}
           activeSeason={activeSeason}
           onToggleLike={handleToggleLikePost}
           onAddComment={handleAddComment}
           onCreatePlayerPost={handleCreatePlayerPost}
-          onReplayFight={(record, slowMo) => {
-            setActiveCinematicFight({
-              id: record.id,
-              fighter1Id: record.fighter1Id,
-              fighter2Id: record.fighter2Id,
-              venueId: record.venueId,
-              seasonNumber: record.seasonNumber,
-              episodeNumber: record.episodeNumber,
-              headline: record.headline,
-              cause: record.cause,
-              triggerCause: record.cause,
-              confessional1Quote: record.confessional1Text,
-              confessional2Quote: record.confessional2Text,
-              bystanderIds: ['carmen', 'monique'],
-              isSlowMotionReplay: slowMo,
-            });
-            setShowSocialFeed(false);
-          }}
           onClose={() => setShowSocialFeed(false)}
         />
       )}
@@ -6842,7 +6632,6 @@ export default function App() {
           onToggleSubtitles={() => setSubtitlesEnabled((s) => !s)}
           onToggleMute={handleToggleMute}
           onTriggerShake={() => {}}
-          onTriggerCinematicFight={(fight) => setActiveCinematicFight(fight)}
           onRecordIntermediateChoice={handleRecordIntermediateChoice}
           onCompleteEpisode={handleCompleteEpisode}
           onCompleteVenueScene={handleCompleteVenueScene}
@@ -6888,18 +6677,6 @@ export default function App() {
             });
           }}
           onClose={() => setPlayingCustomConfession(null)}
-        />
-      )}
-
-      {/* Interactive Cinematic House Fights & Altercations System */}
-      {activeCinematicFight && (
-        <CinematicFightModal
-          fightData={activeCinematicFight}
-          relationships={relationships}
-          onFightLogged={(rec) => {
-            setFightHistory((prev) => [rec, ...prev.filter((f) => f.id !== rec.id)]);
-          }}
-          onClose={() => setActiveCinematicFight(null)}
         />
       )}
 
@@ -7126,7 +6903,6 @@ export default function App() {
         activeSeason={activeSeason}
         relationships={relationships}
         continuityDb={continuityDb}
-        fightHistory={fightHistory}
         episodeContext={comedyStageState.episodeContext}
         branchContext={comedyStageState.branchContext}
         followedPoetTitle={comedyStageState.followedPoetTitle}
@@ -7159,25 +6935,6 @@ export default function App() {
         activeSeason={activeSeason}
         completedEpisodes={completedEpisodes}
         lastPlayedEpisodeId={continuityDb.lastPlayedEpisodeId}
-        fightHistory={fightHistory}
-        onReplayFight={(record, slowMo) => {
-          setActiveCinematicFight({
-            id: record.id,
-            fighter1Id: record.fighter1Id,
-            fighter2Id: record.fighter2Id,
-            venueId: record.venueId,
-            seasonNumber: record.seasonNumber,
-            episodeNumber: record.episodeNumber,
-            headline: record.headline,
-            cause: record.cause,
-            triggerCause: record.cause,
-            confessional1Quote: record.confessional1Text,
-            confessional2Quote: record.confessional2Text,
-            bystanderIds: ['carmen', 'monique'],
-            isSlowMotionReplay: slowMo,
-          });
-          setShowSocialNetwork(false);
-        }}
         onClose={() => setShowSocialNetwork(false)}
       />
 

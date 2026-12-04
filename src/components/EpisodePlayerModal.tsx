@@ -32,6 +32,10 @@ import {
   shouldTriggerPoetsCornerAfterEpisode,
 } from '../services/poetMatchingEngine';
 import { storyContinuityEngine } from '../services/storyContinuityEngine';
+import {
+  classifyChoiceArchetype,
+  getGenerationArcForSeason,
+} from '../services/masterNarrativeEngine';
 import { useActionLock, useStageWatchdog } from '../utils/qaFailsafes';
 import {
   UNIFIED_POST_SPEECH_PAUSE_MS,
@@ -41,7 +45,6 @@ import {
 import {
   CharacterId,
   CharacterRelationshipState,
-  CinematicFightData,
   ContinuityDatabase,
   DialogueBeat,
   EpisodeChoiceBranch,
@@ -75,7 +78,6 @@ interface EpisodePlayerModalProps {
   autoPlay?: boolean;
   onToggleAutoPlay?: () => void;
   onTriggerShake: () => void;
-  onTriggerCinematicFight?: (fight: CinematicFightData) => void;
   onRecordIntermediateChoice?: (
     episode: EpisodeData,
     stageIndex: 1 | 2 | 3,
@@ -139,7 +141,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
   onToggleSubtitles,
   onToggleMute,
   onTriggerShake,
-  onTriggerCinematicFight,
   onRecordIntermediateChoice,
   onCompleteEpisode,
   onCompleteVenueScene,
@@ -251,7 +252,11 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
       { ...beat, text: rawText },
       episode?.code || 'S01E01',
       relationships,
-      continuityDb
+      continuityDb,
+      {
+        seasonNumber: episode?.season || activeSeason,
+        playerChoices,
+      }
     );
 
     return {
@@ -1112,23 +1117,25 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
         {/* Top Compact Production Header Bar */}
         <div className="relative z-20 shrink-0 flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 py-2 sm:py-2.5 bg-[#09070d]/90 border-b border-white/10">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] sm:text-xs text-[#f472b6] font-medium truncate">
-              <span>
+            <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-mono-num font-bold uppercase tracking-wider truncate">
+              <span className="text-[#D4AF37] font-black shrink-0">B2B.TV</span>
+              <span className="text-white/30">·</span>
+              <span className="text-[#f472b6] truncate">
                 {episode
-                  ? `GEN ${episode.generation} · ${episode.code} · ${
+                  ? `GEN ${getGenerationArcForSeason(episode.season).genNumber} · ${episode.code} · ${
                       isConfessionalView && !isChoicePhase && phase !== 'summary'
-                        ? 'Confessional Studio'
+                        ? 'V.O. CONFESSIONAL STUDIO'
                         : currentBeat?.venueOverride
                           ? venueMeta.name
                           : episode.settingLabel
                     }`
                   : venueScene
-                    ? `${venueMeta.name} · Live World Scene`
-                    : 'Confessional Studio · Producer Cut'}
+                    ? `${venueMeta.name} · LIVE WORLD SCENE`
+                    : 'V.O. CONFESSIONAL STUDIO · PRODUCER CUT'}
               </span>
               {hasContinuity && (
                 <span className="inline-flex items-center gap-1 text-amber-300 font-bold shrink-0">
-                  · <History className="w-3 h-3" /> Continuity
+                  · <History className="w-3 h-3" /> CONTINUITY
                 </span>
               )}
             </div>
@@ -1289,35 +1296,6 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                 </div>
               )}
 
-              {onTriggerCinematicFight && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onTriggerCinematicFight({
-                      id: `modal_fight_ep_${episode.id}`,
-                      fighter1Id: sceneCast[0] || 'carmen',
-                      fighter2Id: sceneCast[1] || 'jayda',
-                      venueId: episode.venueId,
-                      seasonNumber: episode.season,
-                      episodeNumber: episode.episodeInSeason,
-                      headline: `Showdown: ${episode.title}`,
-                      triggerCause: stage3Branch.title,
-                      fighter1Taunt: 'You had a whole lot of nerve in confessionals, now say that shit to my face!',
-                      fighter2Taunt: 'I stand ten toes down anywhere, anytime—bring your ass on!',
-                      bystanderIds: sceneCast.slice(2),
-                      confessional1Quote:
-                        'She thought nobody would check her ass. I got right in her face and showed her what the hell is up.',
-                      confessional2Quote:
-                        'She got loud as hell just because the cameras were rolling. Security had to drag us apart.',
-                    });
-                  }}
-                  className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-purple-600/30 hover:bg-purple-600/50 border border-purple-500/50 text-purple-200 hover:text-white font-extrabold text-xs flex items-center justify-center gap-2 transition-all shadow-md"
-                >
-                  <RotateCcw className="w-4 h-4 text-purple-300" />
-                  <span>🎬 Replay Fight (Slow Motion 0.5x)</span>
-                </button>
-              )}
-
               {onOpenPoetsCorner &&
                 (episode.isReunionEpisode ||
                   episode.episodeInSeason === 12 ||
@@ -1406,37 +1384,53 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3">
-                {activeCheckpoint.options.slice(0, 3).map((opt) => (
-                  <button
-                    key={opt.optionCode}
-                    type="button"
-                    onClick={() => handlePickChoice(opt)}
-                    className="text-left group bg-[#1d1226] hover:bg-[#2a1536] border border-[#ec4899]/40 hover:border-[#ec4899] rounded-lg p-3 sm:p-3.5 transition-all flex flex-col justify-between gap-2.5"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-[#f472b6]">
-                        <span className="flex items-center gap-1.5">
-                          {opt.optionCode === 'A' ? (
-                            <Flame className="w-3.5 h-3.5 text-rose-400" />
-                          ) : opt.optionCode === 'B' ? (
-                            <ShieldAlert className="w-3.5 h-3.5 text-purple-300" />
-                          ) : (
-                            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                          )}
-                          OPTION {opt.optionCode}
-                        </span>
+                {activeCheckpoint.options.slice(0, 3).map((opt) => {
+                  const archetype = classifyChoiceArchetype(opt);
+                  const archetypeColor =
+                    archetype === 'Ruthless CEO Move'
+                      ? 'text-amber-300'
+                      : archetype === 'Loyal Family Play'
+                        ? 'text-emerald-300'
+                        : 'text-rose-300';
+                  return (
+                    <button
+                      key={opt.optionCode}
+                      type="button"
+                      onClick={() => handlePickChoice(opt)}
+                      className="text-left group bg-[#181022] hover:bg-[#241533] border border-white/15 hover:border-[#D4AF37]/80 rounded-lg p-3 sm:p-3.5 transition-colors duration-150 flex flex-col justify-between gap-2.5"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono-num font-bold uppercase tracking-wider">
+                          <span className={`flex items-center gap-1.5 ${archetypeColor} truncate`}>
+                            {opt.optionCode === 'A' ? (
+                              <Flame className="w-3.5 h-3.5 shrink-0" />
+                            ) : opt.optionCode === 'B' ? (
+                              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span className="truncate">{archetype}</span>
+                          </span>
+                          <span className="text-white/55 shrink-0">{opt.optionCode}</span>
+                        </div>
+                        <div className="text-xs sm:text-[13px] font-extrabold text-white">
+                          {opt.title}
+                        </div>
+                        <p className="text-[11px] sm:text-xs text-white/90 leading-snug">
+                          {opt.actionText}
+                        </p>
                       </div>
-                      <div className="text-xs sm:text-[13px] font-extrabold text-amber-200">{opt.title}</div>
-                      <p className="text-[11px] sm:text-xs text-white/90 leading-snug">
-                        {opt.actionText}
-                      </p>
-                    </div>
-                    <div className="pt-1.5 border-t border-white/10 text-[10px] text-slate-300 flex items-center justify-between">
-                      <span>{opt.eventModeLabel}</span>
-                      <span className="text-[#f472b6] font-bold">Select →</span>
-                    </div>
-                  </button>
-                ))}
+                      <div className="pt-1.5 border-t border-white/10 text-[10px] font-mono-num text-amber-200/95 flex items-center justify-between gap-2 tabular-nums">
+                        <span className="truncate">
+                          {opt.cashReward >= 0 ? `+$${opt.cashReward.toLocaleString()}` : `-$${Math.abs(opt.cashReward).toLocaleString()}`}
+                          {' · '}
+                          {opt.popularityDelta >= 0 ? `+${opt.popularityDelta}` : opt.popularityDelta} Clout
+                        </span>
+                        <span className="text-[#f472b6] font-bold shrink-0">Select →</span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -1540,6 +1534,11 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                         <div className="b2b-speaker-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-black text-xs sm:text-sm tracking-wide uppercase shrink-0">
                           <span>{speaker.name}</span>
                         </div>
+                        {isConfessionalView && (
+                          <span className="text-[9.5px] sm:text-[10px] font-mono-num font-black uppercase tracking-wider text-amber-300 shrink-0">
+                            V.O. CONFESSIONAL ·
+                          </span>
+                        )}
                         <span className="text-[10px] sm:text-[11px] font-bold text-[#E9D5FF] truncate">
                           {EMOTION_LABELS[currentBeat?.emotion || 'confident']}
                         </span>

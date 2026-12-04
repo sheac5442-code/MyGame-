@@ -669,46 +669,6 @@ export interface PendingReplacementTrigger {
   episodeInSeason: number;
 }
 
-export interface FightRecord {
-  id: string;
-  seasonNumber: number;
-  episodeNumber: number;
-  fighter1Id: CharacterId;
-  fighter2Id: CharacterId;
-  venueId: VenueId;
-  headline: string;
-  cause: string;
-  intensity: 'heated_argument' | 'shoving_match' | 'full_brawl';
-  userIntervention: 'broke_it_up' | 'picked_side' | 'filmed_drama' | 'let_it_play';
-  winnerId?: CharacterId;
-  winnerName?: string;
-  victoryMethod?: string;
-  outcome: string;
-  timestamp: string;
-  confessional1Text: string;
-  confessional2Text: string;
-}
-
-export interface CinematicFightData {
-  id?: string;
-  fighter1Id: CharacterId;
-  fighter2Id: CharacterId;
-  venueId: VenueId;
-  seasonNumber: number;
-  episodeNumber: number;
-  headline: string;
-  triggerCause?: string;
-  cause?: string;
-  fighter1Taunt?: string;
-  fighter2Taunt?: string;
-  bystanderIds: CharacterId[];
-  confessional1Quote?: string;
-  confessional2Quote?: string;
-  initialStance?: 'aggressive' | 'defensive' | 'taunting';
-  isSlowMotionReplay?: boolean;
-  predeterminedWinnerId?: CharacterId;
-}
-
 export interface HouseEntranceData {
   id?: string;
   characterId?: CharacterId;

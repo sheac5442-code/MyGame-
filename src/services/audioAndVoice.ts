@@ -54,7 +54,6 @@ export type RealityTvSfxType =
   | 'dramatic_sting'
   | 'suspense_drone'
   | 'record_scratch'
-  | 'security_whistle'
   | 'button_click'
   | 'voting_chime'
   | 'bell_ding';

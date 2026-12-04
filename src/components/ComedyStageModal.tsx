@@ -53,7 +53,6 @@ import {
   ContinuityDatabase,
   EpisodeChoiceBranch,
   EpisodeData,
-  FightRecord,
 } from '../types/game';
 import { AnimatedCastCharacter } from './AnimatedCastCharacter';
 import { CastPortraitImg } from './CastPortraitImg';
@@ -75,7 +74,6 @@ interface ComedyStageModalProps {
   activeSeason: number;
   relationships: Record<CharacterId, CharacterRelationshipState>;
   continuityDb?: ContinuityDatabase;
-  fightHistory?: FightRecord[];
   episodeContext?: EpisodeData | null;
   branchContext?: EpisodeChoiceBranch | null;
   followedPoetTitle?: string;
@@ -113,7 +111,6 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
   activeSeason,
   relationships,
   continuityDb,
-  fightHistory = [],
   episodeContext,
   branchContext,
   followedPoetTitle,
@@ -192,7 +189,6 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
       episode: episodeContext,
       branch: branchContext,
       continuityDb,
-      fightHistory,
       relationships,
       archive: archiveEntries,
     });
@@ -201,7 +197,6 @@ export const ComedyStageModal: React.FC<ComedyStageModalProps> = ({
     episodeContext,
     branchContext,
     continuityDb,
-    fightHistory,
     relationships,
     archiveEntries,
   ]);

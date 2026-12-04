@@ -43,7 +43,8 @@ export interface SaveBackupPayload {
   >;
 }
 
-const DEFAULT_FREE_EPISODE_IDS: number[] = Array.from({ length: 24 }, (_, idx) => idx + 1);
+const DEFAULT_FREE_EPISODE_IDS: number[] = Array.from({ length: 36 }, (_, idx) => idx + 1);
+const DEFAULT_FREE_SEASONS: number[] = [1, 2, 3];
 
 const SAVE_PREFIX = 'BGM1';
 
@@ -101,11 +102,12 @@ export function encodeSaveCode(payload: Omit<SaveBackupPayload, 'v' | 'exportedA
       new Set((payload.watchedShowdowns || []).filter((s) => typeof s === 'string'))
     ),
     unlockedSeasons: Array.from(
-      new Set(
-        (payload.unlockedSeasons || [1]).filter(
+      new Set([
+        ...DEFAULT_FREE_SEASONS,
+        ...(payload.unlockedSeasons || DEFAULT_FREE_SEASONS).filter(
           (n) => typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= 25
-        )
-      )
+        ),
+      ])
     ),
     purchasedEpisodes: Array.from(
       new Set(
@@ -253,14 +255,15 @@ export function decodeAndValidateSaveCode(
         : [],
       unlockedSeasons: Array.isArray(parsed.unlockedSeasons)
         ? Array.from(
-            new Set(
-              parsed.unlockedSeasons.filter(
+            new Set([
+              ...DEFAULT_FREE_SEASONS,
+              ...parsed.unlockedSeasons.filter(
                 (n): n is number =>
                   typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= 25
-              )
-            )
+              ),
+            ])
           )
-        : [],
+        : [...DEFAULT_FREE_SEASONS],
       purchasedEpisodes: Array.isArray(parsed.purchasedEpisodes)
         ? Array.from(
             new Set([

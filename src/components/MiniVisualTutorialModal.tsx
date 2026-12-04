@@ -67,7 +67,7 @@ export const MiniVisualTutorialModal: React.FC<MiniVisualTutorialModalProps> = (
       },
       {
         speakerId: 'saige',
-        text: 'Ready for live showdowns? Jump into Open Auditions to cast new girls, Fight Cam for house brawls, and Ty and Mary’s Poet’s Corner for spoken-word duels.',
+        text: 'Ready for live showdowns? Jump into Open Auditions to cast new girls and Ty and Mary’s Poet’s Corner for spoken-word duels.',
         direction: 'Smooth DMV mastermind spotlighting Auditions and Poet’s Corner',
       },
       {
@@ -301,10 +301,10 @@ export const MiniVisualTutorialModal: React.FC<MiniVisualTutorialModalProps> = (
                   <div className="bg-[#150e24]/95 border border-[#ec4899]/60 rounded-xl p-3 space-y-1.5">
                     <div className="flex items-center gap-2 text-xs font-extrabold text-[#f472b6]">
                       <Flame className="w-4 h-4 shrink-0" />
-                      <span>Open Auditions &amp; Fight Cam</span>
+                      <span>Open Auditions &amp; Reunions</span>
                     </div>
                     <p className="text-[11px] text-slate-200 leading-snug">
-                      Cast official new girls each season, trigger live house showdowns, and face explosive Episode 12 Reunions.
+                      Cast official new girls each season and face explosive Episode 12 Reunions.
                     </p>
                   </div>
 

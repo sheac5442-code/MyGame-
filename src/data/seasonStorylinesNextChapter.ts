@@ -16,11 +16,21 @@ interface SeasonHeaderSeed {
 
 const GEN4_HEADERS: SeasonHeaderSeed[] = [
   {
+    seasonNumber: 20,
+    title: 'From Baddies to Boardrooms (Dynasty War Premiere)',
+    tagline: 'Returning C-Suite legends collide with ruthless new-blood disruptors to open the Dynasty War era.',
+    seasonStoryline:
+      'Founder Tyshea joins returning C-Suite legends across every era to smash carriage blackouts, open the Permanent Creator Complex, and ignite the six-season Dynasty War for controlling equity.',
+    locationTheme: 'Permanent Creator Complex & Finale Arena · Season 20',
+    primaryVenueId: VenueId.GRAND_FOYER,
+    coverUrl: '/images/backgrounds/env_reunion_stage.webp',
+  },
+  {
     seasonNumber: 21,
     title: 'The Next Chapter',
-    tagline: 'The past never stays buried—verified families, loyal husbands, and independent youth step into sunlight.',
+    tagline: 'The past never stays buried—verified families, loyal husbands, and independent disruptors step into the C-Suite spotlight.',
     seasonStoryline:
-      'Following Season 20’s Creator Complex opening, the next-generation youth cohort unites Founding Families (Atlanta, Detroit, Chicago, D.C., Harlem) alongside non-family fellows Cayla and Miles—while devoted husbands forge authentic brotherhoods.',
+      'Following Season 20’s Creator Complex opening, the next-generation cohort unites Founding Families alongside independent fellows Cayla and Miles—while devoted husbands forge authentic brotherhoods.',
     locationTheme: 'Parcel 404 & Youth Creator Labs · Season 21',
     primaryVenueId: VenueId.GRAND_FOYER,
     coverUrl: imgGrandFoyerB2B,

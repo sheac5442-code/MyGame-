@@ -18,10 +18,10 @@ const GEN1_HEADERS: SeasonHeaderSeed[] = [
   {
     seasonNumber: 1,
     title: 'The House Always Wins',
-    tagline: 'Eight fearless women, an unfinished ledger, and a 1995 Founders Covenant waiting beneath crystal chandeliers.',
+    tagline: '10 founders, 8 keycards, one hidden VIP Master Key, and a $3,000,000 C-Suite Seed Fund waiting beneath crystal chandeliers.',
     seasonStoryline:
-      'Generation One moves into the luxury mansion with raw reality-TV energy expecting instant glamour—only to uncover padded decor invoices, unpaid stipends, blackout sabotage, and Arthur Holloway’s 1995 Founders Covenant, sparking their rise from baddies to boardroom owners.',
-    locationTheme: 'Baddies to Boardrooms · Season 1 Founding Era',
+      'Generation One moves into the B2B.TV Mansion competing for a $3,000,000 C-Suite Seed Fund and controlling equity—where 10 founders, 8 keycards, a hidden VIP Master Key, padded decor invoices, and Arthur Holloway’s 1995 Founders Covenant ignite instant mansion warfare.',
+    locationTheme: 'B2B.TV Mansion · Gen 1 Founding Era (Season 1)',
     primaryVenueId: VenueId.GRAND_FOYER,
     coverUrl: imgGrandFoyerB2B,
   },
@@ -67,23 +67,13 @@ const GEN1_HEADERS: SeasonHeaderSeed[] = [
   },
   {
     seasonNumber: 6,
-    title: 'Too Much Pressure',
-    tagline: 'Five states freeze overnight—testing who folds under liens and who turns heat into neighborhood gold.',
+    title: 'Too Much Pressure (Gen 1 Finale)',
+    tagline: 'Five states freeze overnight—testing who folds under liens and who walks out of Gen 1 owning the boardroom.',
     seasonStoryline:
-      'Atlantic Commercial Mezzanine freezes accounts across five states simultaneously, padlocking community murals and forcing the cast onto open yachts and midnight clubs to reclaim liquidity debt-free.',
-    locationTheme: 'Broad Street & Open Water · Season 6',
+      'Atlantic Commercial Mezzanine freezes accounts across five states simultaneously, padlocking community murals and forcing the founding sisterhood onto open yachts and midnight clubs to reclaim liquidity debt-free and cement Generation One’s C-suite legacy.',
+    locationTheme: 'Broad Street & Open Water · Season 6 Gen 1 Finale',
     primaryVenueId: VenueId.GRAND_FOYER,
     coverUrl: '/images/backgrounds/env_international_yacht.webp',
-  },
-  {
-    seasonNumber: 7,
-    title: 'The Crown Tax (Gen 1 Finale)',
-    tagline: 'Seven seasons converge on one $1.84M bill—proving whether the founding sisterhood breaks or walks out as boardroom CEOs.',
-    seasonStoryline:
-      'A surprise $1.84 Million 1995 Founding Tax Assessment drops across the foyer carpet, uniting Carmen, Jayda, Saige, Nylah NyNy, Roxy, Nyx, Keisha, and Tyshea through sisterhood and hustle to lock an ironclad ownership charter and pass the C-suite torch cleanly to Generation Two.',
-    locationTheme: 'Grand Mansion & Reunion Arena · Season 7 Gen 1 Finale',
-    primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/images/backgrounds/env_reunion_stage.webp',
   },
 ];
 

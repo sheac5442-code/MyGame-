@@ -244,6 +244,52 @@ const normalizeIntentionTag = (raw?: RawIntentionTag): ChoiceIntentionTag | unde
   }
 };
 
+const ORIGINAL_UNIVERSE_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/\bBeverly Hills\b/gi, 'Crestview Hills'],
+  [/\bWall Street\b/gi, 'Meridian Row'],
+  [/\bHollywood\b/gi, 'Starlight Row'],
+  [/\bRolex\b/gi, 'Vanguard Chrono'],
+  [/\bPrada\b/gi, 'Maison Vespera'],
+  [/\bGucci\b/gi, 'House Valmont'],
+  [/\bBirkin\b/gi, 'Sovereign Tote'],
+  [/\bInstagram\b/gi, 'Boardroom Social'],
+  [/\bYouTube\b/gi, 'B2B Stream'],
+  [/\bTikTok\b/gi, 'Mansion Clips'],
+  [/\bEiffel Tower\b/gi, 'Lumière Spire'],
+  [/\bEiffel\b/gi, 'Lumière Spire'],
+  [/\bNetflix\b/gi, 'B2B.TV'],
+  [/\bHBO\b/gi, 'B2B.TV'],
+  [/\bBravo\b/gi, 'B2B.TV'],
+  [/\bZeus\b/gi, 'B2B.TV'],
+  [/\bVH1\b/gi, 'B2B.TV'],
+  [/\bGotham\b/gi, 'Metro Core'],
+];
+
+const sanitizeOriginalUniverseText = (text: string): string => {
+  let clean = text;
+  for (const [pattern, replacement] of ORIGINAL_UNIVERSE_REPLACEMENTS) {
+    clean = clean.replace(pattern, replacement);
+  }
+  return clean;
+};
+
+const verifyScriptVenueAlignment = (
+  settingLabel: string,
+  candidateVenueId: VenueId
+): VenueId => {
+  const lower = (settingLabel || '').toLowerCase();
+  if (/^executive kitchen\b/.test(lower)) return VenueId.EXECUTIVE_KITCHEN;
+  if (/^glam suite\b|^glam bedroom\b/.test(lower)) return VenueId.GLAM_SUITE;
+  if (/^neighborhood street\b/.test(lower)) return VenueId.NEIGHBORHOOD_STREET;
+  if (/^rooftop restaurant\b/.test(lower)) return VenueId.ROOFTOP_RESTAURANT;
+  if (/^penthouse apartment\b/.test(lower)) return VenueId.PENTHOUSE_APARTMENT;
+  if (/^executive boardroom\b|^boardroom\b/.test(lower)) return VenueId.BOARDROOM_COURT;
+  if (/^confessional\b/.test(lower)) return VenueId.CONFESSIONAL_ROOM;
+  if (/reunion arena|reunion stage/.test(lower)) return VenueId.REUNION_STAGE;
+  if (/international yacht|superyacht/.test(lower)) return VenueId.INTERNATIONAL_YACHT;
+  return candidateVenueId;
+};
+
 const compileBeats = (beats: BeatSpec[], prefix: string): DialogueBeat[] =>
   beats.map((tuple, idx) => {
     const [
@@ -271,8 +317,8 @@ const compileBeats = (beats: BeatSpec[], prefix: string): DialogueBeat[] =>
       speakerId: normalizeSpeaker(rawSpeaker),
       targetCharacterId,
       venueOverride,
-      voiceDirection,
-      text,
+      voiceDirection: sanitizeOriginalUniverseText(voiceDirection),
+      text: sanitizeOriginalUniverseText(text),
       emotion: normalizeEmotion(rawEmotion),
       gesture: normalizeGesture(rawGesture),
       isConfessional,
@@ -343,17 +389,17 @@ const compileOptions = (options: OptionSpec[], prefix: string): EpisodeChoiceBra
   options.map((opt) => ({
     optionCode: opt.optionCode,
     intentionTag: normalizeIntentionTag(opt.intentionTag),
-    title: opt.title,
-    actionText: opt.actionText,
+    title: sanitizeOriginalUniverseText(opt.title),
+    actionText: sanitizeOriginalUniverseText(opt.actionText),
     timerMinutes: typeof opt.timerMinutes === 'number' ? opt.timerMinutes : 15,
-    eventModeLabel: opt.eventModeLabel,
+    eventModeLabel: sanitizeOriginalUniverseText(opt.eventModeLabel),
     dramaDelta: opt.dramaDelta,
     popularityDelta: opt.popularityDelta,
     reputationDelta: opt.reputationDelta,
     influenceDelta: opt.influenceDelta,
     cashReward: opt.cashReward,
     relationshipChanges: compileRelationshipChanges(opt.relationshipChanges),
-    memorySummary: opt.memorySummary,
+    memorySummary: sanitizeOriginalUniverseText(opt.memorySummary),
     continuityTag: opt.continuityTag,
     resolutionBeats: compileBeats(opt.resolutionBeats, `${prefix}_opt${opt.optionCode}`),
   }));
@@ -366,7 +412,7 @@ const compileCheckpoint = (
   return {
     stageIndex: cp.stageIndex,
     checkpointId: cpPrefix,
-    promptBanner: cp.promptBanner,
+    promptBanner: sanitizeOriginalUniverseText(cp.promptBanner),
     leadBeats: compileBeats(cp.leadBeats, `${cpPrefix}_lead`),
     options: compileOptions(cp.options, cpPrefix),
   };
@@ -999,7 +1045,7 @@ export const compileSeasonEpisodes = (specs: EpisodeScriptSpec[]): EpisodeData[]
       '0'
     )}`;
     const generation: GenerationId =
-      spec.season <= 7 ? 1 : spec.season <= 14 ? 2 : spec.season <= 20 ? 3 : 4;
+      spec.season <= 6 ? 1 : spec.season <= 12 ? 2 : spec.season <= 19 ? 3 : 4;
     const normalizedStructure = normalizeStructureType(spec.structureType);
 
     const enhancement = ALL_EPISODE_ENHANCEMENTS[code];
@@ -1018,23 +1064,26 @@ export const compileSeasonEpisodes = (specs: EpisodeScriptSpec[]): EpisodeData[]
 
     const fallbackChoices = cp3.options.length >= 2 ? cp3.options : cp1.options;
     const transitions = getCanonicalEpisodeTransitions(spec.season, spec.episodeInSeason);
-    const resolvedVenueId = resolveGenerationEpisodeVenue(code, spec.venueId);
+    const resolvedVenueId = verifyScriptVenueAlignment(
+      spec.settingLabel,
+      resolveGenerationEpisodeVenue(code, spec.venueId)
+    );
 
     return {
       id,
       code,
-      title: spec.title,
+      title: sanitizeOriginalUniverseText(spec.title),
       season: spec.season,
       episodeInSeason: spec.episodeInSeason,
       generation,
       structureType: normalizedStructure,
       conflictFocus: normalizeConflictFocus(spec.conflictFocus),
       venueId: resolvedVenueId,
-      settingLabel: spec.settingLabel,
+      settingLabel: sanitizeOriginalUniverseText(spec.settingLabel),
       activeCharacters: Array.from(new Set(spec.activeCharacters.map(normalizeSpeaker))),
-      visualDirection: spec.visualDirection,
-      audioTrackDescription: spec.audioTrackDescription,
-      synopsis: spec.synopsis,
+      visualDirection: sanitizeOriginalUniverseText(spec.visualDirection),
+      audioTrackDescription: sanitizeOriginalUniverseText(spec.audioTrackDescription),
+      synopsis: sanitizeOriginalUniverseText(spec.synopsis),
       thumbnailUrl:
         VENUES[resolvedVenueId]?.backgroundUrl || VENUES[VenueId.GRAND_FOYER].backgroundUrl,
       isBonus: spec.isBonus,
@@ -1052,6 +1101,8 @@ export const compileSeasonEpisodes = (specs: EpisodeScriptSpec[]): EpisodeData[]
       choiceA: fallbackChoices[0],
       choiceB: fallbackChoices[1] || fallbackChoices[0],
       choiceC: fallbackChoices[2],
-      seasonCliffhangerText: spec.cliffhanger,
+      seasonCliffhangerText: spec.cliffhanger
+        ? sanitizeOriginalUniverseText(spec.cliffhanger)
+        : undefined,
     };
   });

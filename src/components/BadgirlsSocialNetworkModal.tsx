@@ -23,7 +23,6 @@ import {
   Send,
   ShieldAlert,
   Sparkles,
-  Swords,
   UserCheck,
   UserPlus,
   Users,
@@ -56,7 +55,6 @@ import { enforceMildProfanityFilter } from '../utils/dialogueContentFilter';
 import {
   CharacterId,
   CharacterRelationshipState,
-  FightRecord,
   VenueId,
 } from '../types/game';
 import {
@@ -78,8 +76,7 @@ type FeedSubFilter =
   | 'following'
   | 'media'
   | 'shade_leaks'
-  | 'evidence'
-  | 'fights';
+  | 'evidence';
 
 export interface RelationshipImpactDelta {
   friendship?: number;
@@ -105,8 +102,6 @@ interface BadgirlsSocialNetworkModalProps {
   activeSeason: number;
   completedEpisodes: number[];
   lastPlayedEpisodeId?: number;
-  fightHistory: FightRecord[];
-  onReplayFight?: (fight: FightRecord, slowMo: boolean) => void;
   onClose: () => void;
 }
 
@@ -153,8 +148,6 @@ export const BadgirlsSocialNetworkModal: React.FC<BadgirlsSocialNetworkModalProp
   activeSeason,
   completedEpisodes,
   lastPlayedEpisodeId,
-  fightHistory,
-  onReplayFight,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<NetworkTab>('feed');
@@ -1682,7 +1675,6 @@ export const BadgirlsSocialNetworkModal: React.FC<BadgirlsSocialNetworkModalProp
                         { id: 'media', label: 'Photos & Clips' },
                         { id: 'shade_leaks', label: 'Shade & Leaks' },
                         { id: 'evidence', label: 'Evidence Vault' },
-                        { id: 'fights', label: 'Fight Cam' },
                       ] as const
                     ).map((tab) => (
                       <button
@@ -1729,60 +1721,7 @@ export const BadgirlsSocialNetworkModal: React.FC<BadgirlsSocialNetworkModalProp
                   </div>
                 )}
 
-                {/* Fight History View Inside Social Network */}
-                {feedFilter === 'fights' ? (
-                  <div className="space-y-4">
-                    {fightHistory.length === 0 ? (
-                      <div className="p-8 rounded-2xl bg-[#140e1f] border border-white/10 text-center space-y-2">
-                        <Swords className="w-8 h-8 text-slate-500 mx-auto" />
-                        <div className="text-sm font-bold text-white">No Fight Clips Logged Yet</div>
-                        <p className="text-xs text-slate-400">
-                          When mansion confrontations erupt during episodes, viral clips automatically appear here.
-                        </p>
-                      </div>
-                    ) : (
-                      fightHistory.map((fight) => {
-                        const f1 = CAST_ROSTER[fight.fighter1Id] || CAST_ROSTER.carmen;
-                        const f2 = CAST_ROSTER[fight.fighter2Id] || CAST_ROSTER.jayda;
-                        return (
-                          <div
-                            key={fight.id}
-                            className="bg-[#140e1f] border border-white/10 rounded-2xl p-4 space-y-3"
-                          >
-                            <div className="flex items-center justify-between text-xs text-slate-400">
-                              <span className="font-bold text-rose-300">
-                                {f1.name} vs {f2.name}
-                              </span>
-                              <span>
-                                S{fight.seasonNumber} E{fight.episodeNumber} · {fight.timestamp}
-                              </span>
-                            </div>
-                            <h3 className="text-sm font-bold text-white">{fight.headline}</h3>
-                            <p className="text-xs text-slate-300">{fight.outcome}</p>
-                            {onReplayFight && (
-                              <div className="flex gap-2 pt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => onReplayFight(fight, false)}
-                                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white"
-                                >
-                                  Replay Clip
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onReplayFight(fight, true)}
-                                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-xs font-bold text-white"
-                                >
-                                  Slow-Mo Replay
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                ) : filteredPosts.length === 0 ? (
+                {filteredPosts.length === 0 ? (
                   <div className="p-8 rounded-2xl bg-[#140e1f] border border-white/10 text-center space-y-2">
                     <MessageCircle className="w-7 h-7 text-slate-500 mx-auto" />
                     <div className="text-sm font-bold text-white">No matching posts yet</div>

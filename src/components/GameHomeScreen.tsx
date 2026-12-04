@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Award,
-  CalendarCheck,
   ChevronRight,
   Copyright,
   CreditCard,
@@ -27,7 +26,6 @@ import {
   ShieldAlert,
   Sliders,
   Sparkles,
-  Swords,
   Tv,
   Users,
   Video,
@@ -76,7 +74,6 @@ interface GameHomeScreenProps {
   socialNetworkUnreadCount?: number;
   onOpenTutorial: () => void;
   onOpenHelpCenter?: () => void;
-  onTriggerFight: () => void;
   onTriggerEntrance: () => void;
   onToggleMute: () => void;
   onToggleSubtitles: () => void;
@@ -95,10 +92,6 @@ interface GameHomeScreenProps {
   hasBehindTheScenesAccess?: boolean;
   mainCompletedCount?: number;
   totalMainEpisodes?: number;
-  onOpenDailyMissions?: () => void;
-  dailyMissionsClaimableCount?: number;
-  dailyStreakDays?: number;
-  empirePoints?: number;
 }
 
 export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
@@ -126,7 +119,6 @@ export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
   socialNetworkUnreadCount = 0,
   onOpenTutorial,
   onOpenHelpCenter,
-  onTriggerFight,
   onTriggerEntrance,
   onToggleMute,
   onToggleSubtitles,
@@ -145,10 +137,6 @@ export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
   hasBehindTheScenesAccess = false,
   mainCompletedCount = 0,
   totalMainEpisodes = 300,
-  onOpenDailyMissions,
-  dailyMissionsClaimableCount = 0,
-  dailyStreakDays = 0,
-  empirePoints = 0,
 }) => {
   const [showAgePolicyModal, setShowAgePolicyModal] = useState(false);
 
@@ -271,28 +259,6 @@ export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
                   )}
                   <span>START NEW GAME (S1 E1)</span>
                 </button>
-
-                {/* 2B. Daily Missions (3 Auto-Resetting Daily Tasks · Empire Points & VIP Streak) */}
-                {onOpenDailyMissions && (
-                  <button
-                    type="button"
-                    onClick={onOpenDailyMissions}
-                    className="relative min-h-[44px] px-5 py-3.5 rounded-2xl bg-gradient-to-r from-[#1f1331] via-[#2b1838] to-amber-500/25 hover:from-[#291940] hover:via-[#381f49] hover:to-amber-500/40 border border-amber-400/65 text-amber-100 font-display font-black text-sm tracking-wide flex items-center gap-2 hover:scale-[1.02] active:scale-95 transition-all shadow-lg shadow-amber-500/15"
-                    title={`Daily Missions · ${empirePoints.toLocaleString()} Empire Points · ${dailyStreakDays}-Day Streak`}
-                  >
-                    <CalendarCheck className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span>DAILY MISSIONS</span>
-                    {dailyMissionsClaimableCount > 0 ? (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-400 text-[#0a0711] text-[10.5px] font-black font-mono-num shadow">
-                        {dailyMissionsClaimableCount} READY
-                      </span>
-                    ) : dailyStreakDays > 0 ? (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/45 text-amber-200 text-[10.5px] font-black font-mono-num">
-                        {dailyStreakDays}D
-                      </span>
-                    ) : null}
-                  </button>
-                )}
 
                 {/* 2A-1B. Exclusive Reality-TV Streaming Network: BADDIES AFTER DARK */}
                 {onOpenBaddiesAfterDark && (
@@ -563,28 +529,6 @@ export const GameHomeScreen: React.FC<GameHomeScreenProps> = ({
               </div>
               <div className="text-[11px] font-bold text-purple-300">
                 Audition Studio →
-              </div>
-            </div>
-
-            {/* Card 4: Fight Cam & House Security */}
-            <div
-              onClick={onTriggerFight}
-              className="group rounded-2xl p-5 bg-[#150f24]/90 hover:bg-[#201538] border border-white/10 hover:border-rose-500 cursor-pointer transition-all duration-200 shadow-md flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-2">
-                <div className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400">
-                  <Swords className="w-5 h-5" />
-                </div>
-                <h3 className="text-base font-bold text-white group-hover:text-rose-300 transition-colors flex items-center justify-between">
-                  <span>Fight Cam & Security</span>
-                  <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-rose-300 transition-transform group-hover:translate-x-1" />
-                </h3>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Trigger spontaneous mansion showdowns. Call security, pick sides, break it up, or film viral drama for social points.
-                </p>
-              </div>
-              <div className="text-[11px] font-bold text-rose-400">
-                Trigger Fight Cam →
               </div>
             </div>
 

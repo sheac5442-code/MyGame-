@@ -15,6 +15,16 @@ interface SeasonHeaderSeed {
 
 const GEN2_HEADERS: SeasonHeaderSeed[] = [
   {
+    seasonNumber: 7,
+    title: 'The Crown Tax (Gen 2 Premiere)',
+    tagline: 'A $1.84M founding tax bill collides with incoming heirs and protégés ready to trigger hostile takeovers.',
+    seasonStoryline:
+      'A surprise $1.84 Million 1995 Founding Tax Assessment drops across the foyer carpet, colliding Gen 1 veterans with ambitious Generation Two heirs and protégés fighting over inherited empires and blood grudges.',
+    locationTheme: 'Grand Mansion & Reunion Arena · Season 7 Gen 2 Premiere',
+    primaryVenueId: VenueId.GRAND_FOYER,
+    coverUrl: '/images/backgrounds/env_reunion_stage.webp',
+  },
+  {
     seasonNumber: 8,
     title: 'Everybody Wants the Crown',
     tagline: 'New blood steps over old marble—and it takes four minutes for unsigned leases and velvet audits to explode.',
@@ -56,33 +66,13 @@ const GEN2_HEADERS: SeasonHeaderSeed[] = [
   },
   {
     seasonNumber: 12,
-    title: 'Bloodlines on Trial',
-    tagline: 'When estranged uncles and opportunistic cousins crash breakfast, family name means nothing without receipts.',
+    title: 'Bloodlines on Trial (Gen 2 Finale)',
+    tagline: 'When estranged uncles and opportunistic rivals crash breakfast, inherited name means nothing without receipts.',
     seasonStoryline:
-      'With Tiana off to Tokyo, outside relatives crash marble doors with shady buyout mirages and probate claims—until 305 returns to bury the scheme in coastal surf.',
-    locationTheme: 'Executive Suites & Rooftop Skyline · Season 12',
+      'With Tiana off to Tokyo, outside relatives and hostile buyout brokers crash marble doors with probate traps—forcing Generation Two to prove who truly owns the boardroom before the Global Syndicate era begins.',
+    locationTheme: 'Executive Suites & Rooftop Skyline · Season 12 Gen 2 Finale',
     primaryVenueId: VenueId.GRAND_FOYER,
     coverUrl: '/images/backgrounds/env_rooftop_restaurant.webp',
-  },
-  {
-    seasonNumber: 13,
-    title: 'The Next Generation',
-    tagline: 'Counselor Lexi walks back in wearing Prada and court credentials—putting clout chasers under federal heat.',
-    seasonStoryline:
-      'Fresh off fellowship honors, Lexi Cross confronts ring-light clout, leaked scout lists, and investor penthouse traps, forcing rivals to prove substance over hype before a federal gavel drops.',
-    locationTheme: 'Glam Wing, Stage Four & Beach Club · Season 13',
-    primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: imgGlamBedroomB2B,
-  },
-  {
-    seasonNumber: 14,
-    title: 'Blood Isn’t Always Loyalty (Gen 2 Finale)',
-    tagline: 'Poison envelopes expose eight years of ghost receipts as Generation Two graduates into founders and hands the boardroom keys forward.',
-    seasonStoryline:
-      'Matte-black dossiers hit Darius, Malik, and Khalil—bringing Gen 1 icons Carmen and Saige face-to-face with Gen 2 leaders through sisterhood and brotherhood to seal Clause 15-C, cement their business empires, and pass the keys cleanly to Generation Three.',
-    locationTheme: 'Red-Handed VIP & Reunion Arena · Season 14 Gen 2 Finale',
-    primaryVenueId: VenueId.GRAND_FOYER,
-    coverUrl: '/images/backgrounds/env_reunion_stage.webp',
   },
 ];
 

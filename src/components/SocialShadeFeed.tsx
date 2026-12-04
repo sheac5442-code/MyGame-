@@ -3,10 +3,7 @@ import {
   Flame,
   Heart,
   MessageCircle,
-  RotateCcw,
   Send,
-  Swords,
-  Video,
   X,
 } from 'lucide-react';
 import {
@@ -21,7 +18,6 @@ import { audioEngine } from '../services/audioAndVoice';
 import {
   CharacterId,
   CharacterRelationshipState,
-  FightRecord,
   SocialPost,
 } from '../types/game';
 import { getEffectivePortrait } from '../services/customPortraitStorage';
@@ -32,27 +28,23 @@ import { CurseStyledText } from './AnimatedDialogueText';
 interface SocialShadeFeedProps {
   posts: SocialPost[];
   relationships: Record<CharacterId, CharacterRelationshipState>;
-  fightHistory?: FightRecord[];
   activeSeason?: number;
   onToggleLike: (postId: string) => void;
   onAddComment: (postId: string, authorId: CharacterId | 'player', authorName: string, avatar: string, text: string) => void;
   onCreatePlayerPost: (caption: string, platformStyle: SocialPost['platformStyle'], targetGirl: CharacterId) => void;
-  onReplayFight?: (fight: FightRecord, slowMo: boolean) => void;
   onClose: () => void;
 }
 
 export const SocialShadeFeed: React.FC<SocialShadeFeedProps> = ({
   posts,
   relationships,
-  fightHistory = [],
   activeSeason = 1,
   onToggleLike,
   onAddComment,
   onCreatePlayerPost,
-  onReplayFight,
   onClose,
 }) => {
-  const [filter, setFilter] = useState<'all' | SocialPost['platformStyle'] | 'fight_history'>('all');
+  const [filter, setFilter] = useState<'all' | SocialPost['platformStyle']>('all');
   const [newPostText, setNewPostText] = useState('');
   const [newPostPlatform, setNewPostPlatform] = useState<SocialPost['platformStyle']>('tiktok_reel');
   const [taggedGirl, setTaggedGirl] = useState<CharacterId>('carmen');
@@ -218,7 +210,6 @@ export const SocialShadeFeed: React.FC<SocialShadeFeedProps> = ({
               { id: 'tiktok_reel', label: 'Vertical Clips' },
               { id: 'insta_snap', label: 'Boardroom Gram' },
               { id: 'fb_status', label: 'House Statuses' },
-              { id: 'fight_history', label: '🥊 Fight History' },
             ] as const
           ).map((tab) => (
             <button
@@ -238,160 +229,6 @@ export const SocialShadeFeed: React.FC<SocialShadeFeedProps> = ({
 
         {/* Scrollable Feed */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
-          {filter === 'fight_history' ? (
-            /* Fight History Log View */
-            <div className="space-y-4">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                <div>
-                  <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                    <Swords className="w-4 h-4 text-rose-500" />
-                    <span>Mansion Fight History & Confrontation Logs</span>
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    Scroll through past dramatic physical altercations, room showdowns & confessional tea
-                  </p>
-                </div>
-                <span className="text-xs font-mono font-bold text-rose-400 px-2.5 py-1 rounded bg-rose-500/10 border border-rose-500/30">
-                  {fightHistory.length} Fights Logged
-                </span>
-              </div>
-
-              {fightHistory.length === 0 ? (
-                <div className="text-center py-12 space-y-2 bg-[#181224] rounded-2xl border border-white/10 p-6">
-                  <Swords className="w-8 h-8 text-slate-500 mx-auto" />
-                  <div className="text-sm font-bold text-white">No Fights Logged Yet</div>
-                  <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                    Confrontations occur naturally throughout season episodes when drama, jealousy, and betrayal boil over!
-                  </p>
-                </div>
-              ) : (
-                fightHistory.map((fight) => {
-                  const f1 = CAST_ROSTER[fight.fighter1Id] || CAST_ROSTER.carmen;
-                  const f2 = CAST_ROSTER[fight.fighter2Id] || CAST_ROSTER.jayda;
-                  return (
-                    <div
-                      key={fight.id}
-                      className="bg-[#171124] border border-white/15 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xl hover:border-rose-500/40 transition-all"
-                    >
-                      {/* Top Matchup Header */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-                        <div className="flex items-center gap-2.5">
-                          {/* Fighter 1 */}
-                          <div className="flex items-center gap-1.5">
-                            <CastPortraitImg
-                              characterId={f1.id}
-                              alt={f1.name}
-                              seasonNumber={fight.seasonNumber || activeSeason}
-                              venueId={fight.venueId}
-                              equippedOutfitId={relationships[f1.id]?.activeOutfitId}
-                              isFightScene={true}
-                              fallbackSrc={f1.portraitUrl}
-                              className="w-8 h-8 rounded-full object-cover object-top border border-rose-500"
-                            />
-                            <span className="text-xs font-extrabold text-rose-400">
-                              {f1.name}
-                            </span>
-                          </div>
-
-                          <span className="text-xs font-black text-amber-400">VS</span>
-
-                          {/* Fighter 2 */}
-                          <div className="flex items-center gap-1.5">
-                            <CastPortraitImg
-                              characterId={f2.id}
-                              alt={f2.name}
-                              seasonNumber={fight.seasonNumber || activeSeason}
-                              venueId={fight.venueId}
-                              equippedOutfitId={relationships[f2.id]?.activeOutfitId}
-                              isFightScene={true}
-                              fallbackSrc={f2.portraitUrl}
-                              className="w-8 h-8 rounded-full object-cover object-top border border-amber-400"
-                            />
-                            <span className="text-xs font-extrabold text-amber-300">
-                              {f2.name}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
-                          <span className="px-2 py-0.5 rounded bg-white/10">
-                            S{fight.seasonNumber} E{fight.episodeNumber}
-                          </span>
-                          <span>{fight.timestamp}</span>
-                        </div>
-                      </div>
-
-                      {/* Headline & Cause */}
-                      <div>
-                        <h4 className="text-sm sm:text-base font-extrabold text-white">
-                          {fight.headline}
-                        </h4>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="text-[10px] font-semibold text-rose-300 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/20">
-                            Trigger: {fight.cause}
-                          </span>
-                          <span className="text-[10px] font-semibold text-purple-300 bg-purple-500/10 px-2 py-0.5 rounded-full border border-purple-500/20">
-                            Venue: {fight.venueId.replace('_', ' ').toUpperCase()}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Intervention Outcome */}
-                      <div className="bg-[#100b1a] rounded-xl p-3 border border-white/10 text-xs text-slate-300">
-                        <span className="font-bold text-emerald-400 mr-1.5">OUTCOME:</span>
-                        {fight.outcome}
-                      </div>
-
-                      {/* Confessional Quotes Preview */}
-                      {(fight.confessional1Text || fight.confessional2Text) && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs italic text-slate-300">
-                          {fight.confessional1Text && (
-                            <div className="bg-black/40 p-2.5 rounded-xl border border-white/5">
-                              <span className="font-extrabold not-italic text-rose-400 block mb-0.5">
-                                {f1.name}:
-                              </span>
-                              “{fight.confessional1Text}”
-                            </div>
-                          )}
-                          {fight.confessional2Text && (
-                            <div className="bg-black/40 p-2.5 rounded-xl border border-white/5">
-                              <span className="font-extrabold not-italic text-amber-300 block mb-0.5">
-                                {f2.name}:
-                              </span>
-                              “{fight.confessional2Text}”
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Rewatch Actions */}
-                      {onReplayFight && (
-                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
-                          <button
-                            type="button"
-                            onClick={() => onReplayFight(fight, false)}
-                            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition-colors"
-                          >
-                            <Video className="w-3.5 h-3.5" />
-                            <span>▶ Rewatch Fight</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onReplayFight(fight, true)}
-                            className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-xs font-black text-white flex items-center gap-1.5 transition-colors shadow-md"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>🎬 Slow-Mo Replay (0.5x)</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          ) : (
-            <>
               {/* Post Composer */}
               <form
                 onSubmit={handleSubmitPlayerPost}
@@ -609,8 +446,6 @@ export const SocialShadeFeed: React.FC<SocialShadeFeedProps> = ({
               </div>
             </article>
           ))}
-        </>
-      )}
       </div>
 
       {/* Social Media Non-Affiliation Legal Footer */}

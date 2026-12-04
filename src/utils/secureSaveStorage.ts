@@ -14,7 +14,6 @@ export const PROTECTED_SAVE_KEYS: readonly string[] = [
   'bgm_progress_checkpoint_v1',
   'bgm_stripe_entitlements_v1',
   'bgm_eliminated_cast_ids_v1',
-  'bgm_fight_history_v1',
   'b2b_story_progression_v2',
   'b2b_cinematic_cutscenes_v1',
   'b2b_seen_cutscenes',

@@ -11,8 +11,11 @@ import {
   ContinuityDatabase,
   EpisodeChoiceBranch,
   EpisodeData,
-  FightRecord,
 } from '../types/game';
+import {
+  buildDeziLettaDynamicRoast,
+  buildLiveNarrativeContext,
+} from './masterNarrativeEngine';
 
 const COMEDY_ARCHIVE_STORAGE_KEY = 'bgm_comedy_reunion_archive_v1';
 
@@ -81,7 +84,6 @@ export function selectComedyRoutineForReunion(params: {
   episode?: EpisodeData | null;
   branch?: EpisodeChoiceBranch | null;
   continuityDb?: ContinuityDatabase;
-  fightHistory?: FightRecord[];
   relationships?: Partial<Record<CharacterId, CharacterRelationshipState>>;
   archive?: ComedyArchiveEntry[];
 }): ComedyRoutine {
@@ -90,7 +92,6 @@ export function selectComedyRoutineForReunion(params: {
     episode,
     branch,
     continuityDb,
-    fightHistory = [],
     relationships = {} as Partial<Record<CharacterId, CharacterRelationshipState>>,
     archive = loadComedyArchive(),
   } = params;
@@ -108,12 +109,7 @@ export function selectComedyRoutineForReunion(params: {
     (a) => a.seasonNumber === targetSeason && a.routineId === base.id
   );
 
-  // 2. Pull strictly spoiler-safe season events from continuityDb & fightHistory
-  const seasonFights = fightHistory.filter(
-    (f) =>
-      f.seasonNumber === targetSeason &&
-      (!episode || f.episodeNumber <= episode.episodeInSeason)
-  );
+  // 2. Pull strictly spoiler-safe season events from continuityDb
   const seasonContinuityEvents = (continuityDb?.events || []).filter(
     (ev) => ev.season === targetSeason
   );
@@ -133,43 +129,25 @@ export function selectComedyRoutineForReunion(params: {
   const dynamicEventsAdded: string[] = [...base.referencedEventSummaries];
   const dynamicCallbacks: string[] = [...base.callbackTags];
 
-  // Add a dynamic two-beat Dezi (LA chaos) + Letta (Sacramento deadpan) live callback when triggered
-  if (branch?.title || seasonFights.length > 0 || seasonContinuityEvents.length > 0) {
-    const latestFight = seasonFights[0];
-    const latestEvent = seasonContinuityEvents[0];
-    let deziSetupLine = '';
-    let lettaPunchline = '';
-
-    if (latestFight) {
-      const f1 = CAST_ROSTER[latestFight.fighter1Id]?.name || 'the first fighter';
-      const f2 = CAST_ROSTER[latestFight.fighter2Id]?.name || 'her rival';
-      deziSetupLine = alreadyPerformedThisSeason
-        ? `WEE-OOO, TIME OUT! Security is STILL icing their knees from ${f1} and ${f2} tearing up Season ${targetSeason}! *WHOOSH!* A whole lacefront flew past camera two, signaled left, and filed its own insurance claim—look at my edges, I’m sweating just re-enacting it!`
-        : `HOLD ON, STOP THE MUSIC! Why nobody warned me ${f1} and ${f2} turned Season ${targetSeason} into a five-alarm parking-lot brawl?! One yelling "hold my earrings!"—the other yelling "I ALREADY TOOK ’EM OFF!"—even the silk centerpiece ducked behind the couch!`;
-      lettaPunchline = alreadyPerformedThisSeason
-        ? `Sit down and catch your breath, Dezi. Let me tell you somethin’ right now... ${f1} and ${f2} came onto that floor with a three-dollar temper and fifty-dollar audacity. Grown women swinging over pride—fix your faces before security starts charging y’all by the bruise.`
-        : `Pause right there... look at ${f1} and ${f2} acting shy now. I ain’t scared of none of y’all in this mansion OR this boardroom. You had all that smoke in Season ${targetSeason}, now sit there with your hands folded like hard-headed kids in the principal’s office.`;
-      dynamicEventsAdded.push(latestFight.headline);
-      dynamicCallbacks.push(`fight_callback_${latestFight.id}`);
-    } else if (branch?.title) {
-      deziSetupLine = alreadyPerformedThisSeason
-        ? `SKRRRT! Hold everything! As a July Cancer I take "${branch.title}" real personal—I will cry, sign the recap sheet, and roast ${topRivalName || 'half that couch'}’s outfit all in the same breath! Look how fast they’re blinking like their edges ain’t lifting!`
-        : `WAIT A MINUTE! Why nobody told me "${branch.title}" was gonna hit like a parole hearing?! ${topRivalName ? `${topRivalName}’s whole face shifted so fast—*ZOOM!*—her contour got left behind in the last episode!` : 'Half the couch choked on their champagne trying to act unbothered—*COUGH-COUGH!*—I saw EVERYTHING!'}`;
-      lettaPunchline = alreadyPerformedThisSeason
-        ? `Let me tell you somethin’... "${branch.title}" exposed every fake poker face on that sofa. You can sip champagne slow all night, sweetheart, but your eyes are loud as a fire alarm. Fix your face before I hurt your feelings for free.`
-        : `Now hold on... let that marinate. Y’all walked into "${branch.title}" talking like seasoned billionaires and folded like cheap lawn chairs. In Sacramento we call that writing checks your composure can’t cash.`;
-      dynamicEventsAdded.push(branch.title);
-      dynamicCallbacks.push(`branch_${branch.optionCode}_s${targetSeason}`);
-    } else if (latestEvent?.headline) {
-      deziSetupLine = alreadyPerformedThisSeason
-        ? `BEEP-BEEP! Don’t act brand new now—I kept receipts from Season ${targetSeason}! Remember "${latestEvent.headline}"?! Half the room gasped—*GASP!*—like they weren’t typing three-paragraph essays in the secret group chat the whole time!`
-        : `HOLD ON, EMERGENCY RECAP! Before we close Season ${targetSeason}, remember "${latestEvent.headline}"?! I paced my living room yelling at both sides—one acting innocent, one acting shocked—y’all looked like suspects on the evening news!`;
-      lettaPunchline = alreadyPerformedThisSeason
-        ? `Look at me. Nobody is shocked by "${latestEvent.headline}" when they were standing two feet away pouring gasoline on it. Quit acting brand new—truth doesn’t need a microphone when everybody already saw your fingerprints.`
-        : `Let me tell you somethin’ right now... "${latestEvent.headline}" separated the real bosses from the loud tourists real quick. Next time, save the fake shock for somebody who didn’t watch the playback.`;
-      dynamicEventsAdded.push(latestEvent.headline);
-      dynamicCallbacks.push(`event_${latestEvent.episodeId}`);
-    }
+  // Add a dynamic two-beat Dezi (LA chaos) + Letta (Sacramento deadpan) live fourth-wall roast
+  if (branch?.title || seasonContinuityEvents.length > 0) {
+    const liveCtx = buildLiveNarrativeContext({
+      seasonNumber: targetSeason,
+      relationships,
+      continuityDb,
+    });
+    const dynamicRoast = buildDeziLettaDynamicRoast({
+      seasonNumber: targetSeason,
+      branch,
+      liveCtx: topRivalName
+        ? { ...liveCtx, topRivalName }
+        : liveCtx,
+      alreadyPerformedThisSeason,
+    });
+    const deziSetupLine = dynamicRoast.deziSetupLine;
+    const lettaPunchline = dynamicRoast.lettaPunchline;
+    dynamicEventsAdded.push(dynamicRoast.eventSummary);
+    dynamicCallbacks.push(dynamicRoast.callbackTag);
 
     if (deziSetupLine && lettaPunchline) {
       // Insert rapid-fire Dezi -> Letta callback exchange right before the final closing twist beat

@@ -44,6 +44,10 @@ import {
   shouldTriggerPoetsCornerAfterEpisode,
 } from '../services/poetMatchingEngine';
 import { storyContinuityEngine } from '../services/storyContinuityEngine';
+import {
+  classifyChoiceArchetype,
+  getGenerationArcForSeason,
+} from '../services/masterNarrativeEngine';
 import { useActionLock, useStageWatchdog } from '../utils/qaFailsafes';
 import {
   UNIFIED_POST_SPEECH_PAUSE_MS,
@@ -53,7 +57,6 @@ import {
 import {
   CharacterId,
   CharacterRelationshipState,
-  CinematicFightData,
   ContinuityDatabase,
   DialogueBeat,
   EmotionState,
@@ -125,7 +128,6 @@ interface StoryReelSlideProps {
   onToggleSubtitles: () => void;
   autoPlay?: boolean;
   onToggleAutoPlay?: () => void;
-  onTriggerCinematicFight?: (fight: CinematicFightData) => void;
   replayTrigger?: number;
   activeSeason?: number;
   isNextEpisodeLocked?: boolean;
@@ -212,7 +214,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
   onOpenEliminationOrConfessional,
   onToggleMute,
   onToggleSubtitles,
-  onTriggerCinematicFight,
   replayTrigger = 0,
   activeSeason = 1,
   isNextEpisodeLocked = false,
@@ -427,7 +428,11 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
       { ...beat, text: rawText },
       episode?.code || 'S01E01',
       relationships,
-      continuityDb
+      continuityDb,
+      {
+        seasonNumber: episode?.season || activeSeason,
+        playerChoices,
+      }
     );
 
     return {
@@ -1655,24 +1660,35 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
       {/* ZONE 1: Top Safe-Zone Episode Header & Collapsible Status Notifications */}
       <div className="relative z-20 shrink-0 pt-[calc(96px+env(safe-area-inset-top))] sm:pt-[calc(98px+env(safe-area-inset-top))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:pl-6 pr-16 sm:pr-20 pb-0.5 pointer-events-none">
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] sm:text-[11px] font-mono-num text-[#f472b6] font-bold tracking-wider uppercase drop-shadow">
-          <span className="px-2 py-0.5 rounded bg-black/75 border border-pink-500/40 text-white whitespace-nowrap">
-            <span className="text-[#f472b6] font-black">
-              {mode === 'episode' && episode ? `S${episode.season}·E${episode.episodeInSeason}` : 'SHOWDOWN'}
-            </span>
+        <div className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 py-1 rounded bg-[#09070d]/82 backdrop-blur-sm border-b border-[#D4AF37]/45 text-[10px] sm:text-[11px] font-mono-num font-bold tracking-wider uppercase drop-shadow">
+          <span className="text-[#D4AF37] font-black whitespace-nowrap">B2B.TV</span>
+          <span className="text-white/30">·</span>
+          <span className="text-[#f472b6] font-black whitespace-nowrap">
+            {mode === 'episode' && episode ? `S${episode.season}·E${episode.episodeInSeason}` : 'SHOWDOWN'}
           </span>
-          <span className="text-amber-300 bg-black/65 px-2 py-0.5 rounded border border-white/10 truncate max-w-[140px] sm:max-w-xs">
-            {isConfessionalBeat && isPaidUnlocked ? 'CONFESSIONAL' : activeBeatVenueMeta.name}
+          {mode === 'episode' && episode && (
+            <>
+              <span className="text-white/30 hidden sm:inline">·</span>
+              <span className="text-slate-200/90 hidden sm:inline whitespace-nowrap">
+                GEN {getGenerationArcForSeason(episode.season).genNumber}
+              </span>
+            </>
+          )}
+          <span className="text-white/30">·</span>
+          <span className="text-amber-200 truncate max-w-[140px] sm:max-w-xs">
+            {isConfessionalBeat && isPaidUnlocked
+              ? 'V.O. CONFESSIONAL STUDIO'
+              : activeBeatVenueMeta.name}
           </span>
-          <span className="text-white/40 hidden sm:inline">·</span>
+          <span className="text-white/30 hidden sm:inline">·</span>
           {isActiveSlide ? (
-            <span className="text-[#f472b6]">LIVE</span>
+            <span className="text-[#f472b6]">ON AIR</span>
           ) : (
             <span className="text-emerald-300">READY</span>
           )}
           {isCompleted && (
             <>
-              <span className="text-white/40">·</span>
+              <span className="text-white/30">·</span>
               <span className="text-emerald-400">
                 ✓ WATCHED {previousChoice ? `(${previousChoice})` : ''}
               </span>
@@ -1680,10 +1696,10 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
           )}
           {hasContinuityCallback && (
             <>
-              <span className="text-white/40 hidden sm:inline">·</span>
-              <span className="text-amber-200 bg-amber-500/20 border border-amber-400/40 rounded px-1.5 py-0.5 text-[9.5px] flex items-center gap-1">
+              <span className="text-white/30 hidden sm:inline">·</span>
+              <span className="text-amber-200 text-[9.5px] inline-flex items-center gap-1">
                 <History className="w-2.5 h-2.5" />
-                <span className="hidden sm:inline">CONTINUITY ACTIVE</span>
+                <span className="hidden sm:inline">CONTINUITY</span>
                 <span className="sm:hidden">MEMORY</span>
               </span>
             </>
@@ -2206,35 +2222,51 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-              {activeChoiceCheckpoint.options.slice(0, 3).map((opt) => (
-                <button
-                  key={opt.optionCode}
-                  type="button"
-                  onClick={() => handleSelectStageChoice(opt)}
-                  className="min-h-[44px] text-left bg-[#1e1128] hover:bg-[#2c163b] active:scale-[0.99] border border-white/15 hover:border-[#ec4899] rounded-xl p-2.5 sm:p-3 transition-all flex flex-col justify-between gap-1.5 select-none"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-bold text-[#f472b6]">
-                      <span className="flex items-center gap-1">
-                        {opt.optionCode === 'A' ? (
-                          <Flame className="w-3 h-3 text-rose-400" />
-                        ) : opt.optionCode === 'B' ? (
-                          <ShieldAlert className="w-3 h-3 text-purple-300" />
-                        ) : (
-                          <Sparkles className="w-3 h-3 text-amber-300" />
-                        )}
-                        OPTION {opt.optionCode}
-                      </span>
+              {activeChoiceCheckpoint.options.slice(0, 3).map((opt) => {
+                const archetype = classifyChoiceArchetype(opt);
+                const archetypeColor =
+                  archetype === 'Ruthless CEO Move'
+                    ? 'text-amber-300'
+                    : archetype === 'Loyal Family Play'
+                      ? 'text-emerald-300'
+                      : 'text-rose-300';
+                return (
+                  <button
+                    key={opt.optionCode}
+                    type="button"
+                    onClick={() => handleSelectStageChoice(opt)}
+                    className="min-h-[44px] text-left bg-[#181022] hover:bg-[#241533] active:scale-[0.99] border border-white/15 hover:border-[#D4AF37]/80 rounded-xl p-2.5 sm:p-3 transition-colors duration-150 flex flex-col justify-between gap-1.5 select-none"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1.5 text-[9.5px] font-mono-num font-bold uppercase tracking-wider">
+                        <span className={`flex items-center gap-1 ${archetypeColor} truncate`}>
+                          {opt.optionCode === 'A' ? (
+                            <Flame className="w-3 h-3 shrink-0" />
+                          ) : opt.optionCode === 'B' ? (
+                            <ShieldAlert className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <Sparkles className="w-3 h-3 shrink-0" />
+                          )}
+                          <span className="truncate">{archetype}</span>
+                        </span>
+                        <span className="text-white/55 shrink-0">{opt.optionCode}</span>
+                      </div>
+                      <div className="text-[11px] font-extrabold text-white">{opt.title}</div>
+                      <p className="text-[10.5px] text-slate-200/90 leading-snug line-clamp-3 sm:line-clamp-none">
+                        {opt.actionText}
+                      </p>
                     </div>
-                    <div className="text-[11px] font-extrabold text-amber-200">{opt.title}</div>
-                    <p className="text-[10.5px] text-slate-200 leading-snug line-clamp-3 sm:line-clamp-none">{opt.actionText}</p>
-                  </div>
-                  <div className="pt-1 border-t border-white/10 text-[9px] font-semibold text-purple-200/90 flex items-center justify-between gap-2">
-                    <span className="truncate">{opt.eventModeLabel}</span>
-                    <span className="text-[#f472b6] shrink-0">Choose →</span>
-                  </div>
-                </button>
-              ))}
+                    <div className="pt-1.5 border-t border-white/10 text-[9.5px] font-mono-num font-semibold flex items-center justify-between gap-2 tabular-nums">
+                      <span className="text-amber-200/95 truncate">
+                        {opt.cashReward >= 0 ? `+$${opt.cashReward.toLocaleString()}` : `-$${Math.abs(opt.cashReward).toLocaleString()}`}
+                        {' · '}
+                        {opt.popularityDelta >= 0 ? `+${opt.popularityDelta}` : opt.popularityDelta} Clout
+                      </span>
+                      <span className="text-[#f472b6] font-bold shrink-0">Choose →</span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         ) : isSummaryPhase && episode && stage3Branch ? (
@@ -2283,36 +2315,6 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                 </div>
               </div>
             </div>
-
-            {/* Replay Fight in Slow Motion */}
-            {onTriggerCinematicFight && (
-              <button
-                type="button"
-                onClick={() => {
-                  onTriggerCinematicFight({
-                    id: `fight_ep_${episode.id}`,
-                    fighter1Id: sceneCast[0] || 'carmen',
-                    fighter2Id: sceneCast[1] || 'jayda',
-                    venueId: episode.venueId,
-                    seasonNumber: episode.season,
-                    episodeNumber: episode.episodeInSeason,
-                    headline: `Showdown: ${episode.title}`,
-                    triggerCause: stage3Branch.title,
-                    fighter1Taunt: 'You had all that tough-ass energy behind closed doors, now stand on that shit right here!',
-                    fighter2Taunt: 'I stand on every damn word I said, so bring whatever you got, bitch!',
-                    bystanderIds: sceneCast.slice(2),
-                    confessional1Quote:
-                      'She thought I was bluffing until I got right in her face. Don’t ever play with me like that on camera.',
-                    confessional2Quote:
-                      'She lunged at me over some bullshit. Security had to pull us apart because I wasn’t backing my ass down.',
-                  });
-                }}
-                className="w-full min-h-[42px] py-2 px-4 rounded-xl bg-purple-600/30 hover:bg-purple-600/50 border border-purple-500/50 text-purple-200 hover:text-white font-extrabold text-xs flex items-center justify-center gap-2 transition-all shadow-md"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-purple-300" />
-                <span>🎬 Replay Fight (Slow Motion 0.5x)</span>
-              </button>
-            )}
 
             {onOpenPoetsCorner &&
               shouldTriggerPoetsCornerAfterEpisode(
@@ -2451,6 +2453,11 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                     <div className="b2b-speaker-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-black text-xs sm:text-sm tracking-wide uppercase shrink-0">
                       <span>{displayedSpeaker.name}</span>
                     </div>
+                    {isConfessionalBeat && (
+                      <span className="text-[9.5px] sm:text-[10px] font-mono-num font-black uppercase tracking-wider text-amber-300 shrink-0">
+                        V.O. CONFESSIONAL ·
+                      </span>
+                    )}
                     <span className="text-[10px] sm:text-[11px] font-bold text-[#E9D5FF] truncate">
                       {liveReactionOverride
                         ? liveReactionOverride.contextLabel

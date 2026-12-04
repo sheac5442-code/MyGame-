@@ -19,7 +19,6 @@ import {
   Share2,
   Sliders,
   Sparkles,
-  Swords,
   Tv,
   Users,
   Video,
@@ -50,7 +49,6 @@ interface GameHomeMenuModalProps {
   socialNetworkUnreadCount?: number;
   onOpenTutorial: () => void;
   onOpenHelpCenter?: () => void;
-  onTriggerFight: () => void;
   onTriggerEntrance: () => void;
   onOpenAudioSettings: () => void;
   onToggleMute: () => void;
@@ -91,7 +89,6 @@ export const GameHomeMenuModal: React.FC<GameHomeMenuModalProps> = ({
   socialNetworkUnreadCount = 0,
   onOpenTutorial,
   onOpenHelpCenter,
-  onTriggerFight,
   onTriggerEntrance,
   onOpenAudioSettings,
   onToggleMute,
@@ -238,16 +235,6 @@ export const GameHomeMenuModal: React.FC<GameHomeMenuModalProps> = ({
       icon: <Video className="w-4 h-4 text-purple-400" />,
       action: () => {
         onOpenAuditions();
-        onClose();
-      },
-    },
-    {
-      id: 'fight',
-      label: 'Fight Cam & House Security',
-      sublabel: 'Instant spontaneous mansion showdowns',
-      icon: <Swords className="w-4 h-4 text-rose-400" />,
-      action: () => {
-        onTriggerFight();
         onClose();
       },
     },

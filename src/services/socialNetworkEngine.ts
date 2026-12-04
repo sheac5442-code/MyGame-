@@ -23,7 +23,6 @@ import {
   ContinuityDatabase,
   EpisodeChoiceBranch,
   EpisodeData,
-  FightRecord,
   VenueId,
 } from '../types/game';
 import {
@@ -37,6 +36,11 @@ import {
   TrendingHashtag,
 } from '../types/socialNetwork';
 import { enforceMildProfanityFilter } from '../utils/dialogueContentFilter';
+import {
+  buildLiveNarrativeContext,
+  classifyChoiceArchetype,
+} from './masterNarrativeEngine';
+import { storyContinuityEngine } from './storyContinuityEngine';
 
 const SOCIAL_NET_STORAGE_KEY = 'bgm_badgirls_social_network_v1';
 
@@ -178,7 +182,6 @@ export function loadAndSyncSocialNetworkState(params: {
   completedEpisodeIds: number[];
   lastPlayedEpisodeId?: number;
   continuityDb: ContinuityDatabase;
-  fightHistory: FightRecord[];
 }): BadgirlsSocialNetworkState {
   const frontier = getStorylineFrontier(
     params.activeSeason,
@@ -206,80 +209,13 @@ export function loadAndSyncSocialNetworkState(params: {
     state = buildDefaultSocialNetworkState(frontier);
   }
 
-  const existingPostIds = new Set(state.posts.map((p) => p.id));
+  const existingPosts = state.posts.filter((p) => !p.id.startsWith('net_fight_'));
+  const existingPostIds = new Set(existingPosts.map((p) => p.id));
   const newlyUnlockedPosts: NetworkPost[] = CANON_NETWORK_POSTS.filter(
     (p) =>
       !existingPostIds.has(p.id) &&
       isUnlockedForFrontier(p.unlockMinSeason, p.unlockMinEpisodeId, frontier)
   );
-
-  // Also turn logged fights from fightHistory into living social clips (deduplicated)
-  const fightPosts: NetworkPost[] = [];
-  (Array.isArray(params.fightHistory) ? params.fightHistory : []).forEach((fight) => {
-    const postId = `net_fight_${fight.id}`;
-    const fightSeason =
-      (fight.seasonNumber || 1) >= 31 && (fight.seasonNumber || 1) <= 35
-        ? (fight.seasonNumber || 31) - 10
-        : fight.seasonNumber || 1;
-    if (
-      existingPostIds.has(postId) ||
-      !isUnlockedForFrontier(
-        fightSeason,
-        1 + (fightSeason - 1) * 12 + Math.max(0, (fight.episodeNumber || 1) - 1),
-        frontier
-      )
-    ) {
-      return;
-    }
-    const f1 = CAST_ROSTER[fight.fighter1Id] || CAST_ROSTER.carmen;
-    const f2 = CAST_ROSTER[fight.fighter2Id] || CAST_ROSTER.jayda;
-    const posterId = fight.fighter1Id;
-    const meta = getCharacterSocialMeta(posterId);
-    const venueBg =
-      VENUES[fight.venueId]?.backgroundUrl ||
-      VENUES[VenueId.VIP_LOUNGE].backgroundUrl;
-    fightPosts.push({
-      id: postId,
-      kind: 'online_argument',
-      authorId: posterId,
-      authorName: f1.name,
-      authorHandle: meta.handle,
-      authorAvatar: f1.portraitUrl,
-      taggedCharacterIds: [fight.fighter2Id],
-      caption: enforceMildProfanityFilter(
-        `${fight.headline} — "${fight.confessional1Text || fight.cause}" Security barely pulled us apart and @${f2.handle?.replace(/^@/, '') || f2.name} still talking slick-ass shit!`
-      ),
-      venueId: fight.venueId,
-      venueTag: `${VENUES[fight.venueId]?.shortName || 'Mansion'} · S${fight.seasonNumber}E${fight.episodeNumber}`,
-      mediaUrl: venueBg,
-      videoDurationLabel: 'FIGHT CAM CLIP',
-      evidenceTag: `Fight Log · S${fight.seasonNumber}E${fight.episodeNumber}`,
-      hashtags: ['#BaddiesToBoardrooms', '#BoardroomTea', `#Season${fight.seasonNumber}`, '#NoBackDown'],
-      reactions: { love: 14200, fire: 68900, tea: 92400, laugh: 8100, gasp: 74200, shade: 41300 },
-      timestampLabel: fight.timestamp || 'After Hours',
-      seasonNumber: fight.seasonNumber,
-      episodeNumber: fight.episodeNumber,
-      unlockMinSeason: fight.seasonNumber,
-      unlockMinEpisodeId: 1,
-      isViral: true,
-      argumentState: 'escalated',
-      comments: fight.confessional2Text
-        ? [
-            {
-              id: `fc_${fight.id}`,
-              authorId: fight.fighter2Id,
-              authorName: f2.name,
-              authorHandle: getCharacterSocialMeta(fight.fighter2Id).handle,
-              authorAvatar: f2.portraitUrl,
-              text: fight.confessional2Text,
-              timestampLabel: 'Just after',
-              likes: 28400,
-              tone: 'defense',
-            },
-          ]
-        : [],
-    });
-  });
 
   const existingStoryIds = new Set(state.stories.map((s) => s.id));
   const newStories: CharacterStoryItem[] = CANON_STORIES.filter(
@@ -338,7 +274,7 @@ export function loadAndSyncSocialNetworkState(params: {
 
   const merged: BadgirlsSocialNetworkState = {
     ...state,
-    posts: [...newlyUnlockedPosts, ...fightPosts, ...state.posts],
+    posts: [...newlyUnlockedPosts, ...existingPosts],
     stories: [...newStories, ...state.stories],
     dmThreads: [...newDms, ...state.dmThreads],
     rumors: [...newRumors, ...state.rumors],
@@ -481,6 +417,29 @@ export function buildEpisodeNetworkUpdate(params: {
     params.branch.dramaDelta >= 12 ||
     params.episode.isReunionEpisode;
 
+  const liveCtx = buildLiveNarrativeContext({
+    seasonNumber: params.episode.season,
+    relationships: params.relationships,
+  });
+  const archetype = classifyChoiceArchetype(params.branch);
+  const rawEpisodeCaption = isConfrontation
+    ? `B2B.TV Boardroom Alert (${params.episode.code} · "${params.episode.title}"): Still heated as hell after that ${archetype} — "${params.branch.title}" just detonated ${params.episode.settingLabel} while ${liveCtx.topRivalName} scrambles to hide cropped receipts. ${liveCtx.equityLabel} on the line—don’t switch up on the feed now!`
+    : `Power shift inside ${params.episode.settingLabel} during ${params.episode.code} ("${params.episode.title}"): "${params.branch.title}" (${archetype}) just rewrote the cap table with ${liveCtx.topAllyName} locked in. Real founders protect their equity and let the smear campaigns bleed out.`;
+
+  const uniqueCaption = storyContinuityEngine.ensureUniqueDialogueLine({
+    slotKey: `social_ep_${milestoneId}`,
+    speakerId: authorId,
+    text: rawEpisodeCaption,
+    episodeCode: params.episode.code,
+    communicationType: 'social_post',
+    sceneLabel: params.episode.title,
+    situation: archetype,
+    targetName: responderMeta.name,
+    topic: params.branch.title,
+    isRival: isConfrontation,
+    liveCtx,
+  }).text;
+
   const newPost: NetworkPost = {
     id: `post_${milestoneId}`,
     kind: isConfrontation ? 'online_argument' : 'status',
@@ -489,9 +448,7 @@ export function buildEpisodeNetworkUpdate(params: {
     authorHandle: authorMeta.handle,
     authorAvatar: authorMeta.avatarUrl,
     taggedCharacterIds: responderId !== authorId ? [responderId] : [],
-    caption: isConfrontation
-      ? `Still heated as hell after ${params.episode.code} ("${params.episode.title}")! Everybody saw "${params.branch.title}" go down in ${params.episode.settingLabel}—don’t switch up on the timeline now!`
-      : `Big shift inside ${params.episode.settingLabel} during ${params.episode.code} ("${params.episode.title}")! Respect to everyone standing on business through "${params.branch.title}".`,
+    caption: uniqueCaption,
     venueId: params.episode.venueId,
     venueTag: `${params.episode.code} · ${params.episode.settingLabel}`,
     mediaUrl: venueUrl,

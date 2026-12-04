@@ -215,7 +215,7 @@ export const ALL_NEW_GENERATION_ENVIRONMENTS: GenerationEnvironmentEntry[] = [
  * etc. continue using their untouched original backgrounds.
  */
 export const EPISODE_GENERATION_ENVIRONMENT_MAP: Record<string, VenueId> = {
-  // ── GENERATION 1 · Founders' Estate Garden Patio (Formal Dinners, Garden & Estate Gatherings)
+  // ── GENERATION 1 (Seasons 1–6) · Founders' Estate Garden Patio (Formal Dinners, Garden & Estate Gatherings)
   S01E08: VenueId.GEN1_ESTATE_TERRACE, // Evening Retainer Reckoning — Tatiana's Retainer on the Marble
   S02E07: VenueId.GEN1_ESTATE_TERRACE, // Evening Cast Confrontation — Voice Memo Over Salmon
   S03E09: VenueId.GEN1_ESTATE_TERRACE, // Tour Contract Confrontation — Small Print at Twilight
@@ -229,7 +229,7 @@ export const EPISODE_GENERATION_ENVIRONMENT_MAP: Record<string, VenueId> = {
   S25E05: VenueId.GEN1_ESTATE_TERRACE, // Centennial Fathers & Husbands Friendship Toast (Adults Only)
   S25E06: VenueId.GEN1_ESTATE_TERRACE, // Mid-Season Adults-Only Mothers & Alumni Sunshine Reunion
 
-  // ── GENERATION 1 · Founders' Heritage Residence & Study (Private Home Talks, Deeds & Charter Reviews)
+  // ── GENERATION 1 (Seasons 1–6) · Founders' Heritage Residence & Study (Private Home Talks, Deeds & Charter Reviews)
   S01E09: VenueId.GEN1_HERITAGE_STUDY, // Morning Financial Summit — The Girl With the Business Plan
   S02E05: VenueId.GEN1_HERITAGE_STUDY, // Morning Charter Vote — The Co-Op Charter Vote
   S03E06: VenueId.GEN1_HERITAGE_STUDY, // Mid-Season Binder Audit — Redline the Escrow
@@ -244,49 +244,34 @@ export const EPISODE_GENERATION_ENVIRONMENT_MAP: Record<string, VenueId> = {
   S21E10: VenueId.GEN1_HERITAGE_STUDY, // Four-Husband Independent Business & Solidarity Summit
   S25E11: VenueId.GEN1_HERITAGE_STUDY, // Penultimate Chapter — Eternal Sovereign Endowment (Founders Summit)
 
-  // ── GENERATION 2 · Next-Gen Skyline Duplex Loft & Kitchen (Modern Apartments, Contemporary Kitchen & Summits)
-  S08E02: VenueId.GEN2_MODERN_LOFT, // Cuban Espresso, Countertop Receipts & Smear War
+  // ── GENERATION 2 (Seasons 7–12) · Next-Gen Skyline Duplex Loft (Modern Apartments & Contemporary Summits)
   S08E06: VenueId.GEN2_MODERN_LOFT, // Mid-Season Mole Hunt & Harlem Guest Tease
-  S09E02: VenueId.GEN2_MODERN_LOFT, // Forged Miami Paperwork & Oat-Milk Wars
   S09E06: VenueId.GEN2_MODERN_LOFT, // Crushing Obsidian Velvet & The 12-Arena News
   S10E04: VenueId.GEN2_MODERN_LOFT, // 2 AM Sub-Bass & Perimeter Lockdown
-  S10E09: VenueId.GEN2_MODERN_LOFT, // Commercial Annex Equity Clash
   S11E04: VenueId.GEN2_MODERN_LOFT, // Midnight Burnout Reckoning & Global Invite — Running on Empty Coffee
-  S11E09: VenueId.GEN2_MODERN_LOFT, // Tiana's Live CFO Succession Gauntlet
   S12E02: VenueId.GEN2_MODERN_LOFT, // Family Deeds & Buckhead Lease Shock
   S12E05: VenueId.GEN2_MODERN_LOFT, // Midnight Hearts Unarmed
-  S13E02: VenueId.GEN2_MODERN_LOFT, // Neon Vans & The 42-Page Youth Trap
-  S13E07: VenueId.GEN2_MODERN_LOFT, // Sunday Ambush Over Annex Board Seats
-  S14E02: VenueId.GEN2_MODERN_LOFT, // Carmen & Saige Unmask Evelyn Pierce
   S14E07: VenueId.GEN2_MODERN_LOFT, // Evelyn Pierce Caught Between Two Eras
   S24E02: VenueId.GEN2_MODERN_LOFT, // Three-House Boutique Summit (Family 5 · Family 7 · Family 2)
   S24E07: VenueId.GEN2_MODERN_LOFT, // Fashion Neighbors vs. Chicago Rockers Cook-Off
 
-  // ── GENERATION 2 · Midtown Fashion Promenade & Bistro (Shopping Districts, Sidewalk Cafés & Fashion Outings)
+  // ── GENERATION 2 (Seasons 7–12) · Midtown Fashion Promenade & Bistro (Shopping Districts & Fashion Outings)
   S08E08: VenueId.GEN2_FASHION_DISTRICT, // Harlem Editorial vs. Buckhead Block Party
   S08E09: VenueId.GEN2_FASHION_DISTRICT, // West Coast Exile & Buckhead Grandmother Truths
   S09E05: VenueId.GEN2_FASHION_DISTRICT, // Block Showcase, Style Clash & Tour Crossroads
   S09E09: VenueId.GEN2_FASHION_DISTRICT, // Confronting the Chicago Enforcer Whisper
-  S10E05: VenueId.GEN2_FASHION_DISTRICT, // Dawn Curb Showdown Outside Parcel 404
   S10E06: VenueId.GEN2_FASHION_DISTRICT, // Mid-Season Skyline Reckoning — The Fellowship Letter
   S11E03: VenueId.GEN2_FASHION_DISTRICT, // East Street Freight Depot Standoff
-  S11E05: VenueId.GEN2_FASHION_DISTRICT, // Skyline Sting on Redline & Harborline Trust
-  S11E08: VenueId.GEN2_FASHION_DISTRICT, // East Harbor Pop-Up Counterfeit Bust — Bootleg Mall Takedown
   S12E03: VenueId.GEN2_FASHION_DISTRICT, // Showtime Dismantles Crestline Live
-  S12E04: VenueId.GEN2_FASHION_DISTRICT, // East Harbor Flagship Sidewalk Reckoning
   S13E06: VenueId.GEN2_FASHION_DISTRICT, // Community Ownership Clinic vs. Neon Vans
   S14E06: VenueId.GEN2_FASHION_DISTRICT, // Defeating Hometown Squeezes in Broad Daylight
   S22E07: VenueId.GEN2_FASHION_DISTRICT, // Independent Husbands Brotherhood Dinner — Brothers Across Cities
 
-  // ── GENERATION 3 · Creator Loft Bedroom & Studio (Contemporary Youth Bedrooms, Media & Content Studios)
+  // ── GENERATION 3 (Seasons 13–19) · Creator Loft & Studio (Media & Content Studios)
   S15E03: VenueId.GEN3_CREATOR_LOFT, // Creator Pilot Clash & Doctored Audio Ambush
-  S15E07: VenueId.GEN3_CREATOR_LOFT, // Silver Screen's Drive B Ambush
-  S16E03: VenueId.GEN3_CREATOR_LOFT, // Framed Closet Contracts & Bahia Family Truth
-  S17E04: VenueId.GEN3_CREATOR_LOFT, // Fake Cartel Demo Smear & Glam Unity
   S18E04: VenueId.GEN3_CREATOR_LOFT, // Zena's Unedited Multi-Cam Beats PR Framing
   S19E04: VenueId.GEN3_CREATOR_LOFT, // Healing Season 3–4 Wounds Between Carmen & Saige
   S19E10: VenueId.GEN3_CREATOR_LOFT, // Three-Generation Ratification of the Creator Constitution
-  S20E02: VenueId.GEN3_CREATOR_LOFT, // Armchair-Directing Release #001 Over Morning Pancakes
   S20E04: VenueId.GEN3_CREATOR_LOFT, // Keisha, Diamond, Zuri & Zena Share Soul Behind Mirrors
   S21E07: VenueId.GEN3_CREATOR_LOFT, // First Joint Next Chapter Youth Leadership Roundtable
   S22E02: VenueId.GEN3_CREATOR_LOFT, // Youth Story Workshop & Rumor Detox
@@ -296,11 +281,9 @@ export const EPISODE_GENERATION_ENVIRONMENT_MAP: Record<string, VenueId> = {
   S23E10: VenueId.GEN3_CREATOR_LOFT, // Historic Legacy + Independent Co-Chair Election
   S25E02: VenueId.GEN3_CREATOR_LOFT, // Cross-Generation Centennial Civic Showcase Planning Brunch
 
-  // ── GENERATION 3 · Elm Street Park, Court & Café Plaza (Youth Outdoor Hangouts, Basketball Court & Community)
+  // ── GENERATION 3/4 · Elm Street Park, Court & Café Plaza (Outdoor Park & Community Gatherings)
   S15E06: VenueId.GEN3_COURTSIDE_PARK, // Gen 3 Wins Elm Block & Crushes Clout Trolls
-  S16E02: VenueId.GEN3_COURTSIDE_PARK, // Zari Storms In & Julian's Lease — Sweet Tea & Cowboy Boots
   S17E08: VenueId.GEN3_COURTSIDE_PARK, // Clearing Sasha's Name With Elm Elders — Hot Sauce Down Elm Street
-  S18E08: VenueId.GEN3_COURTSIDE_PARK, // Rescuing Elm Leases & Zari's National Spotlight
   S19E08: VenueId.GEN3_COURTSIDE_PARK, // Saige, Diamond, Kenya & Zena Deliver Restitution Grants
   S20E08: VenueId.GEN3_COURTSIDE_PARK, // Ribbon Cutting on the Debt-Free Youth Media & Retail Complex
   S21E02: VenueId.GEN3_COURTSIDE_PARK, // Permanent Creator Complex Youth Lab Rollout — Orange Puffer on Elm
