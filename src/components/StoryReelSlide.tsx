@@ -2453,9 +2453,9 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
         ) : (
           <div
             onClick={handleDialogueBoxTap}
-            className="b2b-dialogue-box relative z-50 pointer-events-auto cursor-pointer rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 space-y-1.5 max-h-[33dvh] sm:max-h-[29dvh] md:max-h-[27dvh] overflow-y-auto"
+            className="b2b-dialogue-box relative z-50 pointer-events-auto cursor-pointer rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 flex flex-col gap-1.5 max-h-[33dvh] sm:max-h-[29dvh] md:max-h-[27dvh] overflow-hidden"
           >
-            <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-[#D4AF37]/40">
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-[#D4AF37]/40">
               <div className="flex items-center gap-1.5 min-w-0">
                 {displayedSpeakerId === 'narrator' ? (
                   <div className="b2b-speaker-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-black text-[11px] sm:text-xs tracking-wider uppercase">
@@ -2510,21 +2510,23 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
               </div>
             </div>
 
-            {subtitlesEnabled ? (
-              <p className="text-[clamp(14.5px,1.88dvh,17.5px)] leading-relaxed">
-                <AnimatedDialogueText
-                  text={formattedDialogueSubtitle}
-                  typedChars={typedChars}
-                  wasInstantCompleted={wasInstantCompleted}
-                />
-              </p>
-            ) : (
-              <p className="text-[11px] italic text-[#E9D5FF]/85 font-semibold">
-                Subtitles hidden — tap to advance.
-              </p>
-            )}
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {subtitlesEnabled ? (
+                <p className="text-[clamp(14.5px,1.88dvh,17.5px)] leading-relaxed">
+                  <AnimatedDialogueText
+                    text={formattedDialogueSubtitle}
+                    typedChars={typedChars}
+                    wasInstantCompleted={wasInstantCompleted}
+                  />
+                </p>
+              ) : (
+                <p className="text-[11px] italic text-[#E9D5FF]/85 font-semibold">
+                  Subtitles hidden — tap to advance.
+                </p>
+              )}
+            </div>
 
-            <div className="relative z-50 pointer-events-auto flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-[#D4AF37]/35">
+            <div className="shrink-0 relative z-50 pointer-events-auto flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-[#D4AF37]/35">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
