@@ -3,6 +3,7 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
+import Stripe from 'stripe';
 import { fileURLToPath } from 'url';
 
 process.on('unhandledRejection', (reason) => {
@@ -17,6 +18,88 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+
+type VerifiedPaymentTier = 'full' | 'bts';
+
+interface ServerStripeProduct {
+  id: 'b2b_full_game_no_ads' | 'b2b_behind_the_scenes';
+  tier: VerifiedPaymentTier;
+  name: string;
+  description: string;
+  unitAmountCents: number;
+}
+
+const SERVER_STRIPE_PRODUCTS: Record<ServerStripeProduct['id'], ServerStripeProduct> = {
+  b2b_full_game_no_ads: {
+    id: 'b2b_full_game_no_ads',
+    tier: 'full',
+    name: 'Baddies to Boardrooms — Full Game Unlock',
+    description: 'Unlock Seasons 4–25 (all 300 episodes), Executive Producer VIP badge, and all Designer Outfits.',
+    unitAmountCents: 999,
+  },
+  b2b_behind_the_scenes: {
+    id: 'b2b_behind_the_scenes',
+    tier: 'bts',
+    name: 'Behind The Scenes: The Untold Stories',
+    description: 'Unlock all 10 exclusive documentary categories, 23 voiced scenes, and 56 cast dossiers.',
+    unitAmountCents: 499,
+  },
+};
+
+const STRIPE_SESSION_ID_REGEX = /^cs_(test|live)_[A-Za-z0-9]{10,120}$/;
+
+function createStripeClient(secretKey: string | undefined): Stripe | null {
+  const trimmed = (secretKey || '').trim();
+  if (!trimmed || !trimmed.startsWith('sk_')) return null;
+  return new Stripe(trimmed);
+}
+
+function resolveTrustedOrigin(req: Request): string {
+  const configured = (process.env.APP_URL || '').trim();
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {
+      // fall back to request host
+    }
+  }
+  const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
+  const proto = forwardedProto === 'https' || req.secure ? 'https' : 'http';
+  const rawHost =
+    (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() ||
+    req.get('host') ||
+    `localhost:${PORT}`;
+  const safeHost = /^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : `localhost:${PORT}`;
+  return `${proto}://${safeHost}`;
+}
+
+function resolveTierFromVerifiedSession(session: Stripe.Checkout.Session): VerifiedPaymentTier | null {
+  const metaTier = (session.metadata?.tier || '').trim().toLowerCase();
+  if (metaTier === 'full' || metaTier === 'bts') {
+    return metaTier;
+  }
+
+  const metaProductId = (session.metadata?.productId || '').trim();
+  if (metaProductId === 'b2b_full_game_no_ads') return 'full';
+  if (metaProductId === 'b2b_behind_the_scenes') return 'bts';
+
+  const btsPriceId = (process.env.STRIPE_PRICE_ID_499 || '').trim();
+  const fullPriceId = (process.env.STRIPE_PRICE_ID_FULL || '').trim();
+  const lineItems = session.line_items?.data || [];
+  for (const item of lineItems) {
+    const priceId = typeof item.price === 'string' ? item.price : item.price?.id;
+    if (fullPriceId && priceId === fullPriceId) return 'full';
+    if (btsPriceId && priceId === btsPriceId) return 'bts';
+  }
+
+  if (session.amount_total === 999) return 'full';
+  if (session.amount_total === 499) return 'bts';
+
+  return null;
+}
 
 async function startServer() {
   const app = express();
@@ -43,12 +126,135 @@ async function startServer() {
       );
   });
 
-  // 100% offline/local static & Vite server — zero AI, TTS, or external API routes
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       ok: true,
-      mode: '100-percent-offline-local',
+      mode: 'local-with-stripe-verification',
     });
+  });
+
+  // Create a Stripe Checkout Session configured to redirect back with ?session_id={CHECKOUT_SESSION_ID}
+  app.post('/api/create-checkout-session', async (req: Request, res: Response) => {
+    try {
+      const rawProductId: string =
+        typeof req.body?.productId === 'string' ? req.body.productId.trim() : '';
+      if (rawProductId !== 'b2b_full_game_no_ads' && rawProductId !== 'b2b_behind_the_scenes') {
+        res.status(400).json({ error: 'Invalid product selection.' });
+        return;
+      }
+
+      const product = SERVER_STRIPE_PRODUCTS[rawProductId];
+      const useDedicatedBtsKey =
+        product.tier === 'bts' && Boolean((process.env.STRIPE_SECRET_KEY_499 || '').trim());
+      const stripeClient = createStripeClient(
+        useDedicatedBtsKey ? process.env.STRIPE_SECRET_KEY_499 : process.env.STRIPE_SECRET_KEY
+      );
+
+      if (!stripeClient) {
+        res.status(503).json({
+          error: 'Stripe checkout is not configured on the server. Set STRIPE_SECRET_KEY in environment secrets.',
+        });
+        return;
+      }
+
+      const origin = resolveTrustedOrigin(req);
+      const configuredPriceId =
+        product.tier === 'bts'
+          ? (process.env.STRIPE_PRICE_ID_499 || '').trim()
+          : (process.env.STRIPE_PRICE_ID_FULL || '').trim();
+
+      const lineItem: Stripe.Checkout.SessionCreateParams.LineItem =
+        configuredPriceId && configuredPriceId.startsWith('price_')
+          ? { price: configuredPriceId, quantity: 1 }
+          : {
+              price_data: {
+                currency: 'usd',
+                unit_amount: product.unitAmountCents,
+                product_data: {
+                  name: product.name,
+                  description: product.description,
+                },
+              },
+              quantity: 1,
+            };
+
+      const session = await stripeClient.checkout.sessions.create({
+        mode: 'payment',
+        line_items: [lineItem],
+        success_url: `${origin}/?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/?stripe_status=cancelled`,
+        metadata: {
+          tier: product.tier,
+          productId: product.id,
+        },
+      });
+
+      if (!session.url || !session.url.startsWith('https://checkout.stripe.com/')) {
+        res.status(502).json({ error: 'Unable to initialize Stripe Checkout URL.' });
+        return;
+      }
+
+      res.status(200).json({ url: session.url, sessionId: session.id });
+    } catch {
+      res.status(502).json({ error: 'Could not start Stripe Checkout session. Please try again.' });
+    }
+  });
+
+  // Server-side Stripe Checkout payment verification endpoint
+  app.post('/api/verify-payment', async (req: Request, res: Response) => {
+    try {
+      const rawSessionId = typeof req.body?.session_id === 'string' ? req.body.session_id.trim() : '';
+      if (!STRIPE_SESSION_ID_REGEX.test(rawSessionId)) {
+        res.status(400).json({ verified: false, error: 'Invalid checkout session ID.' });
+        return;
+      }
+
+      const primaryStripe = createStripeClient(process.env.STRIPE_SECRET_KEY);
+      const btsStripe = createStripeClient(process.env.STRIPE_SECRET_KEY_499);
+      const clients = [primaryStripe, btsStripe].filter((c): c is Stripe => c !== null);
+
+      if (clients.length === 0) {
+        res.status(503).json({ verified: false, error: 'Stripe verification is not configured on the server.' });
+        return;
+      }
+
+      let verifiedSession: Stripe.Checkout.Session | null = null;
+      for (const client of clients) {
+        try {
+          const retrieved = await client.checkout.sessions.retrieve(rawSessionId, {
+            expand: ['line_items.data.price'],
+          });
+          if (retrieved && retrieved.id === rawSessionId) {
+            verifiedSession = retrieved;
+            break;
+          }
+        } catch {
+          // Try next configured Stripe client if multiple keys are configured
+        }
+      }
+
+      if (!verifiedSession) {
+        res.status(404).json({ verified: false, error: 'Checkout session not found.' });
+        return;
+      }
+
+      const isPaid =
+        verifiedSession.payment_status === 'paid' && verifiedSession.status === 'complete';
+      if (!isPaid) {
+        res.status(402).json({ verified: false, error: 'Payment has not been completed.' });
+        return;
+      }
+
+      const tier = resolveTierFromVerifiedSession(verifiedSession);
+      if (!tier) {
+        res.status(400).json({ verified: false, error: 'Unable to match verified purchase tier.' });
+        return;
+      }
+
+      res.status(200).json({ verified: true, tier });
+    } catch {
+      res.status(500).json({ verified: false, error: 'Payment verification failed.' });
+    }
   });
 
   const isProductionRuntime =

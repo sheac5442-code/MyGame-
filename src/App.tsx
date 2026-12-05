@@ -1903,77 +1903,126 @@ export default function App() {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  // Handle direct payment return unlocks (?unlocked=full or ?unlocked=bts) and legacy Stripe return params
+  const claimedSessionIdsRef = useRef<string[]>(stripeEntitlements.claimedSessionIds);
+  useEffect(() => {
+    claimedSessionIdsRef.current = stripeEntitlements.claimedSessionIds;
+  }, [stripeEntitlements.claimedSessionIds]);
+
+  // Verify Stripe Checkout return (?session_id=...) strictly via server POST /api/verify-payment
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    const unlockedParam = (params.get('unlocked') || '').trim().toLowerCase();
-
-    if (unlockedParam === 'full') {
-      try {
-        localStorage.setItem('b2b_unlocked_full', 'true');
-      } catch {
-        // ignore storage errors
-      }
-      applyVerifiedStripePurchase('url_unlock_full', {
-        id: 'b2b_full_game_no_ads',
-        name: 'Full Game Unlock',
-        grantsAdFree: true,
-        grantsFullGame: true,
-        grantsVip: true,
-        grantsWardrobePass: true,
-        grantsBehindTheScenes: false,
-      });
-      params.delete('unlocked');
-      const remainingQuery = params.toString();
-      window.history.replaceState(
-        {},
-        '',
-        remainingQuery ? `${window.location.pathname}?${remainingQuery}` : window.location.pathname
-      );
-      return;
-    }
-
-    if (unlockedParam === 'bts') {
-      try {
-        localStorage.setItem('b2b_unlocked_bts', 'true');
-      } catch {
-        // ignore storage errors
-      }
-      applyVerifiedStripePurchase('url_unlock_bts', {
-        id: 'b2b_behind_the_scenes',
-        name: 'Behind The Scenes: The Untold Stories',
-        grantsAdFree: true,
-        grantsFullGame: false,
-        grantsVip: false,
-        grantsWardrobePass: false,
-        grantsBehindTheScenes: true,
-      });
-      params.delete('unlocked');
-      const remainingQuery = params.toString();
-      window.history.replaceState(
-        {},
-        '',
-        remainingQuery ? `${window.location.pathname}?${remainingQuery}` : window.location.pathname
-      );
-      return;
-    }
-
     const status = params.get('stripe_status');
-    const sessionId = params.get('session_id');
+    const sessionId = (params.get('session_id') || '').trim();
+
+    // Strip any legacy/untrusted ?unlocked=... parameter without unlocking anything
+    if (params.has('unlocked')) {
+      params.delete('unlocked');
+      const cleaned = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        cleaned ? `${window.location.pathname}?${cleaned}` : window.location.pathname
+      );
+    }
 
     if (status === 'cancelled') {
       setNetworkNotice('Stripe checkout was cancelled. Your save data is unchanged.');
-      window.history.replaceState({}, '', window.location.pathname);
+      params.delete('stripe_status');
+      const cleaned = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        cleaned ? `${window.location.pathname}?${cleaned}` : window.location.pathname
+      );
       return;
     }
 
-    if (status === 'success' && sessionId) {
-      // Legacy session query params are cleaned locally with zero network API calls;
-      // direct payment link unlocks are handled immediately offline via ?unlocked=full / ?unlocked=bts above.
-      window.history.replaceState({}, '', window.location.pathname);
+    if (!sessionId) return;
+
+    // Clean session_id from the address bar immediately to prevent duplicate verification on reload
+    params.delete('session_id');
+    params.delete('stripe_status');
+    const cleaned = params.toString();
+    window.history.replaceState(
+      {},
+      '',
+      cleaned ? `${window.location.pathname}?${cleaned}` : window.location.pathname
+    );
+
+    if (claimedSessionIdsRef.current.includes(sessionId)) {
+      return;
     }
-  }, [applyVerifiedStripePurchase, stripeEntitlements.claimedSessionIds]);
+
+    let cancelled = false;
+
+    const verifyPaymentSession = async () => {
+      try {
+        const res = await fetch('/api/verify-payment', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: sessionId }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          verified?: boolean;
+          tier?: 'full' | 'bts';
+          error?: string;
+        } | null;
+
+        if (cancelled) return;
+
+        if (res.ok && data?.verified === true && data.tier === 'full') {
+          try {
+            localStorage.setItem('b2b_unlocked_full', 'true');
+          } catch {
+            // ignore storage errors
+          }
+          applyVerifiedStripePurchase(sessionId, {
+            id: 'b2b_full_game_no_ads',
+            name: 'Full Game Unlock',
+            grantsAdFree: true,
+            grantsFullGame: true,
+            grantsVip: true,
+            grantsWardrobePass: true,
+            grantsBehindTheScenes: false,
+          });
+          return;
+        }
+
+        if (res.ok && data?.verified === true && data.tier === 'bts') {
+          try {
+            localStorage.setItem('b2b_unlocked_bts', 'true');
+          } catch {
+            // ignore storage errors
+          }
+          applyVerifiedStripePurchase(sessionId, {
+            id: 'b2b_behind_the_scenes',
+            name: 'Behind The Scenes: The Untold Stories',
+            grantsAdFree: true,
+            grantsFullGame: false,
+            grantsVip: false,
+            grantsWardrobePass: false,
+            grantsBehindTheScenes: true,
+          });
+          return;
+        }
+
+        setNetworkNotice(
+          data?.error || 'Could not verify your Stripe payment session. No content was unlocked.'
+        );
+      } catch {
+        if (!cancelled) {
+          setNetworkNotice('Unable to reach payment verification right now. Please try again.');
+        }
+      }
+    };
+
+    void verifyPaymentSession();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyVerifiedStripePurchase]);
 
   // Persisted Audio Preferences (Music & SFX)
   const [initialAudioPrefs] = useState(() => {
