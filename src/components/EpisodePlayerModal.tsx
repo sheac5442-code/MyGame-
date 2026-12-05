@@ -1542,9 +1542,9 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
               {/* Compact Frosted Ivory Reality-TV Dialogue & Controls Bar */}
               <div
                 onClick={handleModalDialogueTap}
-                className="b2b-dialogue-box relative z-50 pointer-events-auto cursor-pointer shrink-0 rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 mb-[env(safe-area-inset-bottom)] space-y-1.5 max-w-[900px] mx-auto w-full max-h-[33dvh] sm:max-h-[28dvh] overflow-y-auto"
+                className="b2b-dialogue-box relative z-50 pointer-events-auto cursor-pointer shrink-0 rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 mb-[env(safe-area-inset-bottom)] flex flex-col gap-1.5 max-w-[900px] mx-auto w-full max-h-[33dvh] sm:max-h-[28dvh] overflow-hidden"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[#D4AF37]/40">
+                <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[#D4AF37]/40">
                   <div className="flex items-center gap-1.5 min-w-0">
                     {speaker.id === 'narrator' ? (
                       <div className="b2b-speaker-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-black text-[11px] sm:text-xs tracking-wider uppercase">
@@ -1573,20 +1573,22 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  {subtitlesEnabled ? (
-                    <p className="text-[clamp(14.5px,1.88dvh,17.5px)] leading-relaxed">
-                      <AnimatedDialogueText
-                        text={formattedModalSubtitle}
-                        typedChars={typedChars}
-                        wasInstantCompleted={wasModalInstantCompleted}
-                      />
-                    </p>
-                  ) : (
-                    <p className="text-xs italic text-[#E9D5FF]/85 font-semibold">
-                      Captions hidden — tap to advance.
-                    </p>
-                  )}
+                <div className="min-h-0 flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="min-h-0 flex-1 overflow-y-auto sm:max-h-full">
+                    {subtitlesEnabled ? (
+                      <p className="text-[clamp(14.5px,1.88dvh,17.5px)] leading-relaxed">
+                        <AnimatedDialogueText
+                          text={formattedModalSubtitle}
+                          typedChars={typedChars}
+                          wasInstantCompleted={wasModalInstantCompleted}
+                        />
+                      </p>
+                    ) : (
+                      <p className="text-xs italic text-[#E9D5FF]/85 font-semibold">
+                        Captions hidden — tap to advance.
+                      </p>
+                    )}
+                  </div>
 
                   <div className="relative z-50 pointer-events-auto flex items-center gap-1.5 shrink-0 ml-auto">
                     {beatIndex > 0 && (
