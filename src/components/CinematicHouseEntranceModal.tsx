@@ -578,7 +578,7 @@ export const CinematicHouseEntranceModal: React.FC<CinematicHouseEntranceModalPr
                       completeEntranceTypeNow();
                     }
                   }}
-                  className="text-xs sm:text-sm mt-1 leading-snug cursor-pointer"
+                  className="text-sm sm:text-base mt-1.5 leading-relaxed cursor-pointer"
                 >
                   {activeSpokenLine ? (
                     <>

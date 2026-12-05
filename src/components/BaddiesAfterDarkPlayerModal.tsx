@@ -32,6 +32,7 @@ import {
 } from '../services/localAssetLoader';
 import { CharacterId } from '../types/game';
 import { UNIFIED_POST_SPEECH_PAUSE_MS, useActiveAudioRefs } from '../utils/dialoguePlaybackGate';
+import { getAfterDarkStageProfile } from '../utils/environmentStageProfile';
 import { AnimatedCastCharacter } from './AnimatedCastCharacter';
 import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
 
@@ -418,14 +419,24 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
       ? Math.round(((beatIndex + (phase === 'finished' ? 1 : 0)) / effectiveBeats.length) * 100)
       : 0;
 
+  const afterDarkStageProfile = getAfterDarkStageProfile(
+    program.locationLabel,
+    currentBeat?.actors.length || 1
+  );
+
   const getActorStyle = (actor: CutsceneStageActor, count: number): React.CSSProperties => {
-    const leftPct = 50 + actor.slotX * (count >= 4 ? 38 : 34);
-    const scale = actor.scale ?? 1;
-    const bottomPct = 2 + (actor.groundOffsetPct ?? 0);
+    const leftPct = 50 + actor.slotX * afterDarkStageProfile.spreadFactor;
+    const rawScale = actor.scale ?? 1;
+    const clampedActorScale = Math.min(1.12, Math.max(0.92, rawScale));
+    const effectiveScale = clampedActorScale * afterDarkStageProfile.baseScale;
+    const bottomPct = afterDarkStageProfile.baseBottomPct + Math.max(0, actor.groundOffsetPct ?? 0);
+    const minLeft = count === 1 ? 36 : count === 2 ? 22 : 16;
+    const maxLeft = count === 1 ? 64 : count === 2 ? 78 : 84;
     return {
-      left: `${Math.max(12, Math.min(88, leftPct))}%`,
+      left: `${Math.max(minLeft, Math.min(maxLeft, leftPct))}%`,
       bottom: `${bottomPct}%`,
-      transform: `translateX(-50%) scale(${scale})`,
+      transform: `translateX(-50%) scale(${effectiveScale})`,
+      transformOrigin: 'bottom center',
       zIndex: currentBeat?.speakerKey === actor.speakerKey ? 28 : 16,
     };
   };
@@ -558,23 +569,19 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
           </div>
         )}
 
-        {/* PHASE 2: Live Animated Cast Stage */}
+        {/* PHASE 2: Live Animated Cast Stage (Grounded cleanly above the dialogue bar) */}
         {phase === 'playing' && currentBeat && (
-          <div className="absolute inset-0 z-10 pointer-events-none">
+          <div className="absolute inset-x-0 top-6 bottom-[112px] sm:bottom-[122px] z-10 pointer-events-none overflow-visible">
             {currentBeat.actors.map((actor) => {
               const meta = CUTSCENE_CAST_META[actor.speakerKey];
               if (!meta?.spriteUrl) return null;
               const isSpeaking =
                 currentBeat.speakerKey === actor.speakerKey && !isPaused && !awaitingChoice;
-              const activeMouthLevel =
-                isSpeaking && mouthState.speakerId === meta.rigCharacterId ? mouthState.level : 0;
-              const activeViseme: MouthViseme =
-                isSpeaking && mouthState.speakerId === meta.rigCharacterId ? mouthState.viseme : 'rest';
 
               return (
                 <div
                   key={`${actor.speakerKey}_${beatIndex}`}
-                  className="absolute h-[82%] max-h-[520px] w-[190px] sm:w-[245px] transition-all duration-700 ease-out"
+                  className="absolute h-[86%] sm:h-[90%] max-h-[680px] min-h-[300px] w-[220px] sm:w-[270px] md:w-[310px] flex items-end justify-center origin-bottom transition-all duration-700 ease-out"
                   style={getActorStyle(actor, currentBeat.actors.length)}
                 >
                   <AnimatedCastCharacter
@@ -738,7 +745,7 @@ export const BaddiesAfterDarkPlayerModal: React.FC<BaddiesAfterDarkPlayerModalPr
                   advanceToNextBeat();
                 }
               }}
-              className="b2b-dialogue-box w-full max-w-3xl rounded-2xl px-5 py-4 pointer-events-auto cursor-pointer"
+              className="b2b-dialogue-box w-full max-w-3xl max-h-[34dvh] overflow-y-auto rounded-2xl px-5 py-4 pointer-events-auto cursor-pointer"
             >
               <div className="flex items-center justify-between gap-3 mb-1.5 pb-1 border-b border-[#D4AF37]/40">
                 <div className="flex items-center gap-2 text-xs font-bold">

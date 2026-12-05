@@ -76,6 +76,7 @@ import {
   StoryTimelineStep,
   useStoryProgression,
 } from '../contexts/StoryProgressionContext';
+import { getEnvironmentStageProfile } from '../utils/environmentStageProfile';
 import { AnimatedCastCharacter, StageSlot } from './AnimatedCastCharacter';
 import { CastPortraitImg } from './CastPortraitImg';
 import { LiveEnvironmentStage } from './LiveEnvironmentStage';
@@ -1784,18 +1785,32 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
 
       {/* ZONE 2: Middle Responsive Safe-Zone for Full-Body Grounded Cast Characters */}
       {!isSummaryPhase ? (
+        (() => {
+          const stageProfile = getEnvironmentStageProfile(
+            activeBeatVenueId,
+            isConfessionalBeat && displayedSpeakerId !== 'narrator' ? 1 : sceneCast.length,
+            isConfessionalBeat && displayedSpeakerId !== 'narrator'
+          );
+          const isThreeCastScene = !isConfessionalBeat && sceneCast.length >= 3;
+          return (
         <div
           className={`relative z-10 flex-1 min-h-0 w-full pointer-events-none flex items-end justify-center pt-3 sm:pt-6 pb-0.5 ${
             isConfessionalBeat && displayedSpeakerId !== 'narrator'
-              ? 'px-4 sm:px-8 lg:px-16 overflow-visible'
+              ? 'pl-4 pr-[74px] sm:pl-8 sm:pr-[92px] lg:pl-14 lg:pr-[108px] overflow-visible'
               : activeBeatVenueId === VenueId.NEIGHBORHOOD_STREET ||
                   activeBeatVenueId === VenueId.MANSION_DRIVEWAY
-                ? 'pl-2 pr-[58px] sm:pl-6 sm:pr-[76px] md:pl-8 md:pr-[82px] lg:px-16 overflow-visible'
-                : 'pl-2 pr-[58px] sm:pl-6 sm:pr-[76px] md:pl-8 md:pr-[82px] lg:px-16 overflow-x-clip overflow-y-visible'
+                ? 'pl-2 pr-[76px] sm:pl-5 sm:pr-[94px] md:pl-6 md:pr-[104px] lg:pl-10 lg:pr-[116px] xl:pl-14 xl:pr-[120px] overflow-visible'
+                : 'pl-2 pr-[76px] sm:pl-5 sm:pr-[94px] md:pl-6 md:pr-[104px] lg:pl-10 lg:pr-[116px] xl:pl-14 xl:pr-[120px] overflow-x-clip overflow-y-visible'
           } transition-transform duration-500 ease-out will-change-transform ${cameraShotStyle}`}
         >
           {isConfessionalBeat && displayedSpeakerId !== 'narrator' ? (
-            <div className="relative z-10 h-full w-full max-w-[clamp(210px,56vw,380px)] flex items-end justify-center pointer-events-auto overflow-visible transition-all duration-300 origin-bottom scale-[1.04] brightness-110">
+            <div
+              style={{
+                transform: `translateY(${stageProfile.groundTranslateYPct}%) scale(${stageProfile.scale})`,
+                transformOrigin: 'bottom center',
+              }}
+              className="relative z-10 h-full w-full max-w-[clamp(210px,56vw,380px)] flex items-end justify-center pointer-events-auto overflow-visible transition-all duration-300 origin-bottom brightness-110"
+            >
               <AnimatedCastCharacter
                 characterId={displayedSpeakerId}
                 stageSlot="solo"
@@ -1820,17 +1835,16 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
             </div>
           ) : (
             <div
-              className={`w-full flex items-end justify-evenly overflow-visible ${
+              style={{
+                transform: `translateY(${stageProfile.groundTranslateYPct}%) scale(${stageProfile.scale})`,
+                transformOrigin: 'bottom center',
+              }}
+              className={`w-full flex items-end justify-evenly overflow-visible origin-bottom transition-transform duration-300 ${stageProfile.heightClass} ${
                 sceneCast.length === 1
-                  ? 'h-full max-w-[clamp(210px,56vw,380px)] justify-center'
+                  ? 'max-w-[clamp(210px,56vw,380px)] justify-center'
                   : sceneCast.length === 2
-                    ? 'h-[min(100%,52dvh)] sm:h-[min(100%,64dvh)] lg:h-full max-w-[clamp(290px,84vw,760px)] gap-1.5 sm:gap-6 lg:gap-8'
-                    : 'h-[min(100%,44dvh)] sm:h-[min(100%,58dvh)] lg:h-full max-w-[clamp(300px,88vw,940px)] gap-1 sm:gap-3 lg:gap-4'
-              } ${
-                activeBeatVenueId === VenueId.NEIGHBORHOOD_STREET ||
-                activeBeatVenueId === VenueId.MANSION_DRIVEWAY
-                  ? 'translate-y-[5.5%] sm:translate-y-[7%] scale-[0.93] origin-bottom'
-                  : ''
+                    ? 'max-w-[min(100%,720px)] gap-1.5 sm:gap-5 lg:gap-7'
+                    : 'max-w-[min(100%,800px)] gap-0.5 sm:gap-2 lg:gap-3 pr-1 sm:pr-2'
               }`}
             >
               {sceneCast.map((cid, idx) => {
@@ -1875,7 +1889,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
                 return (
                   <div
                     key={cid}
-                    className={`h-full flex-1 min-w-0 flex items-end justify-center pointer-events-auto overflow-visible origin-bottom transition-all duration-300 ${
+                    className={`h-full flex-1 min-w-0 ${isThreeCastScene ? 'max-w-[33%]' : ''} flex items-end justify-center pointer-events-auto overflow-visible origin-bottom transition-all duration-300 ${
                       isFocus
                         ? 'scale-[1.04] brightness-110 z-20'
                         : hasCastSpeaker
@@ -1914,6 +1928,8 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
             </div>
           )}
         </div>
+          );
+        })()
       ) : (
         <div className="relative z-10 flex-1 min-h-0" />
       )}
@@ -2437,7 +2453,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
         ) : (
           <div
             onClick={handleDialogueBoxTap}
-            className="b2b-dialogue-box relative z-50 pointer-events-auto cursor-pointer rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 space-y-1.5 max-h-[30dvh] sm:max-h-[26dvh] md:max-h-[24dvh] overflow-y-auto"
+            className="b2b-dialogue-box relative z-50 pointer-events-auto cursor-pointer rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 space-y-1.5 max-h-[33dvh] sm:max-h-[29dvh] md:max-h-[27dvh] overflow-y-auto"
           >
             <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-[#D4AF37]/40">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -2495,7 +2511,7 @@ export const StoryReelSlide: React.FC<StoryReelSlideProps> = ({
             </div>
 
             {subtitlesEnabled ? (
-              <p className="text-[clamp(12.5px,1.62dvh,15.5px)] leading-snug">
+              <p className="text-[clamp(14.5px,1.88dvh,17.5px)] leading-relaxed">
                 <AnimatedDialogueText
                   text={formattedDialogueSubtitle}
                   typedChars={typedChars}

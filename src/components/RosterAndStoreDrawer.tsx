@@ -1479,12 +1479,12 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                               {girl.bio}
                             </p>
 
-                            <div className="text-xs text-slate-300">
+                            <div className="text-xs text-slate-300 leading-relaxed">
                               <strong className="text-white">Personal History:</strong>{' '}
                               {girl.personalHistory}
                             </div>
 
-                            <div className="text-xs text-slate-300">
+                            <div className="text-xs text-slate-300 leading-relaxed">
                               <strong className="text-white">Languages:</strong>{' '}
                               <span
                                 className={
@@ -1497,7 +1497,7 @@ export const RosterAndStoreDrawer: React.FC<RosterAndStoreDrawerProps> = ({
                               </span>
                             </div>
 
-                            <div className="text-xs text-slate-300">
+                            <div className="text-xs text-slate-300 leading-relaxed">
                               <strong className="text-white">Appearance & Fashion Identity:</strong>{' '}
                               {girl.skinTone}, {girl.bodyType}, {girl.hairstyle}.{' '}
                               {girl.fashionIdentity}{' '}

@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo } from 'react';
 import { CAST_ROSTER } from '../data/charactersAndVoices';
-import { soundEngine } from '../services/soundEngine';
 
 export type DialogueWordStyle = 'curse' | 'pink' | 'purple' | 'gold' | 'black';
 
@@ -570,8 +569,7 @@ export interface TypewriterLipSyncState {
 
 type TypewriterLipSyncListener = (state: TypewriterLipSyncState) => void;
 
-const lipSyncListeners = new Set<TypewriterLipSyncListener>();
-let currentLipSyncState: TypewriterLipSyncState = {
+const currentLipSyncState: TypewriterLipSyncState = {
   speakerId: null,
   isTyping: false,
   isPausedAtPunctuation: false,
@@ -581,26 +579,12 @@ let currentLipSyncState: TypewriterLipSyncState = {
   updatedAtMs: 0,
 };
 
-function emitTypewriterLipSync(next: TypewriterLipSyncState): void {
-  currentLipSyncState = next;
-  for (const listener of lipSyncListeners) {
-    try {
-      listener(next);
-    } catch {
-      // ignore subscriber errors
-    }
-  }
-}
-
 export function getTypewriterLipSyncState(): TypewriterLipSyncState {
   return currentLipSyncState;
 }
 
-export function subscribeTypewriterLipSync(cb: TypewriterLipSyncListener): () => void {
-  lipSyncListeners.add(cb);
-  return () => {
-    lipSyncListeners.delete(cb);
-  };
+export function subscribeTypewriterLipSync(_cb: TypewriterLipSyncListener): () => void {
+  return () => {};
 }
 
 export interface UseHumanTypewriterOptions {
@@ -618,234 +602,21 @@ export interface UseHumanTypewriterResult {
   completeNow: () => void;
 }
 
+const NOOP_COMPLETE = (): void => {};
+
 export function useHumanTypewriter({
   text,
-  identityKey,
-  active,
-  speakerId = 'narrator',
-  playTicks = true,
 }: UseHumanTypewriterOptions): UseHumanTypewriterResult {
-  const lineKey = active ? `${identityKey}::${text}` : '';
-  const [state, setState] = useState<{
-    key: string;
-    typedChars: number;
-    wasInstantCompleted: boolean;
-  }>(() => ({
-    key: lineKey,
-    typedChars: !active ? text.length : text.length > 0 ? 1 : 0,
-    wasInstantCompleted: !active,
-  }));
-
-  const timerRef = useRef<number | null>(null);
-  const fullLenRef = useRef<number>(text.length);
-  const lineKeyRef = useRef<string>(lineKey);
-  const activeOwnerIdRef = useRef<string>('');
-  const speakerIdRef = useRef<string>(speakerId);
-  const playTicksRef = useRef<boolean>(playTicks);
-
-  fullLenRef.current = text.length;
-  lineKeyRef.current = lineKey;
-  speakerIdRef.current = speakerId;
-  playTicksRef.current = playTicks;
-
-  const clearScheduler = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
-  const stopLipSyncIfOwner = useCallback(() => {
-    const owner = activeOwnerIdRef.current;
-    if (owner && currentLipSyncState.identityKey === owner && currentLipSyncState.isTyping) {
-      emitTypewriterLipSync({
-        speakerId: null,
-        isTyping: false,
-        isPausedAtPunctuation: false,
-        currentChar: '',
-        currentText: currentLipSyncState.currentText,
-        identityKey: owner,
-        updatedAtMs: performance.now(),
-      });
-    }
-  }, []);
-
-  const completeNow = useCallback(() => {
-    clearScheduler();
-    stopLipSyncIfOwner();
-    setState({
-      key: lineKeyRef.current,
-      typedChars: fullLenRef.current,
-      wasInstantCompleted: true,
-    });
-  }, [clearScheduler, stopLipSyncIfOwner]);
-
-  useEffect(() => {
-    clearScheduler();
-    const fullLen = text.length;
-    const myIdentity = `${identityKey}::${speakerIdRef.current}`;
-    activeOwnerIdRef.current = myIdentity;
-
-    if (!active) {
-      stopLipSyncIfOwner();
-      setState({
-        key: '',
-        typedChars: fullLen,
-        wasInstantCompleted: true,
-      });
-      return undefined;
-    }
-    if (fullLen === 0) {
-      stopLipSyncIfOwner();
-      setState({
-        key: lineKey,
-        typedChars: 0,
-        wasInstantCompleted: false,
-      });
-      return undefined;
-    }
-
-    // Start immediately on character 1 with zero delay, zero network wait, and zero audio blocking
-    let currentCount = 1;
-    let lastTickChar = 0;
-    setState({
-      key: lineKey,
-      typedChars: 1,
-      wasInstantCompleted: false,
-    });
-
-    const firstChar = text[0] || '';
-    emitTypewriterLipSync({
-      speakerId: speakerIdRef.current,
-      isTyping: fullLen > 1,
-      isPausedAtPunctuation: false,
-      currentChar: firstChar,
-      currentText: text,
-      identityKey: myIdentity,
-      updatedAtMs: performance.now(),
-    });
-
-    if (fullLen <= 1) {
-      return undefined;
-    }
-
-    // Pure local 20-25ms per-character timer (completely decoupled from audio, TTS, network, and rAF stalls):
-    // Character 2 starts flowing immediately 20-25ms after character 1 and never freezes mid-line.
-    let lastStepTs = performance.now();
-    let accumMs = 0;
-    let nextDelayMs = computeNextHumanCharDelayMs(text, 0);
-    let cancelled = false;
-
-    const tick = () => {
-      if (cancelled) return;
-      const now = performance.now();
-      // Wall-clock elapsed time guarantees smooth uninterrupted progress even during heavy scene frames
-      const dt = Math.max(nextDelayMs, now - lastStepTs);
-      lastStepTs = now;
-      accumMs += dt;
-
-      let advanced = 0;
-      while (accumMs >= nextDelayMs && currentCount < fullLen && advanced < 8) {
-        accumMs -= nextDelayMs;
-        currentCount += 1;
-        advanced += 1;
-
-        const ch = text[currentCount - 1] || '';
-        if (playTicksRef.current && currentCount - lastTickChar >= 3 && currentCount < fullLen) {
-          if (ch && ch !== ' ') {
-            try {
-              soundEngine.playTypewriterTick(speakerIdRef.current);
-            } catch {
-              // Never allow audio errors to interrupt text flow
-            }
-            lastTickChar = currentCount;
-          }
-        }
-
-        if (currentCount < fullLen) {
-          nextDelayMs = computeNextHumanCharDelayMs(text, currentCount - 1);
-          const isPunctPause = nextDelayMs >= 60 || /[,.!?;:…—–]/.test(ch);
-          emitTypewriterLipSync({
-            speakerId: speakerIdRef.current,
-            isTyping: true,
-            isPausedAtPunctuation: isPunctPause,
-            currentChar: ch,
-            currentText: text,
-            identityKey: myIdentity,
-            updatedAtMs: now,
-          });
-        }
-      }
-
-      if (accumMs > nextDelayMs) {
-        accumMs = 0;
-      }
-
-      const nextCountSnapshot = currentCount;
-      setState((prev) => {
-        if (prev.key === lineKey && prev.wasInstantCompleted && prev.typedChars >= fullLen) {
-          return prev;
-        }
-        return {
-          key: lineKey,
-          typedChars: nextCountSnapshot,
-          wasInstantCompleted: false,
-        };
-      });
-
-      if (currentCount >= fullLen) {
-        timerRef.current = null;
-        emitTypewriterLipSync({
-          speakerId: null,
-          isTyping: false,
-          isPausedAtPunctuation: false,
-          currentChar: '',
-          currentText: text,
-          identityKey: myIdentity,
-          updatedAtMs: now,
-        });
-        return;
-      }
-
-      const waitMs = Math.max(16, Math.round(nextDelayMs - accumMs));
-      timerRef.current = window.setTimeout(tick, waitMs);
-    };
-
-    timerRef.current = window.setTimeout(tick, nextDelayMs);
-
-    return () => {
-      cancelled = true;
-      clearScheduler();
-      stopLipSyncIfOwner();
-    };
-  }, [active, text, identityKey, lineKey, clearScheduler, stopLipSyncIfOwner]);
-
-  // Synchronous render guard: when switching to a brand-new active line, render char 1 immediately
-  // without flashing the previous line's character count or pausing on 0 characters.
-  const isSyncedToCurrentLine = state.key === lineKey;
-  const effectiveTypedChars = !active
-    ? text.length
-    : isSyncedToCurrentLine
-      ? state.typedChars
-      : text.length > 0
-        ? 1
-        : 0;
-  const effectiveInstantCompleted = !active
-    ? true
-    : isSyncedToCurrentLine
-      ? state.wasInstantCompleted
-      : false;
-
   return {
-    typedChars: effectiveTypedChars,
-    isComplete: effectiveTypedChars >= text.length,
-    wasInstantCompleted: effectiveInstantCompleted,
-    completeNow,
+    typedChars: text.length,
+    isComplete: true,
+    wasInstantCompleted: true,
+    completeNow: NOOP_COMPLETE,
   };
 }
 
 // ============================================================================
-// Styled Popping Dialogue Text Renderer
+// Styled Instant Full-Line Dialogue Text Renderer
 // ============================================================================
 const WORD_CLASS_MAP: Record<DialogueWordStyle, string> = {
   curse: 'b2b-word-curse',
@@ -857,34 +628,25 @@ const WORD_CLASS_MAP: Record<DialogueWordStyle, string> = {
 
 interface AnimatedDialogueTextProps {
   text: string;
-  typedChars: number;
+  typedChars?: number;
   wasInstantCompleted?: boolean;
   quoteWrap?: boolean;
   className?: string;
 }
 
-export const AnimatedDialogueText: React.FC<AnimatedDialogueTextProps> = ({
+export const AnimatedDialogueText: React.FC<AnimatedDialogueTextProps> = React.memo(({
   text,
-  typedChars,
-  wasInstantCompleted = false,
   quoteWrap = true,
   className = '',
 }) => {
   const tokens = useMemo(() => tokenizeStyledDialogue(text), [text]);
-  const safeCount = Math.max(0, Math.min(text.length, typedChars));
-  const isComplete = safeCount >= text.length;
-  const charAnimClass = wasInstantCompleted ? 'b2b-type-char-static' : 'b2b-type-char';
 
   return (
     <span className={`b2b-dialogue-text ${className}`}>
       {quoteWrap && <span className="b2b-quote-mark">“</span>}
       {tokens.map((token, tIdx) => {
-        if (token.startIdx >= safeCount) return null;
-        const visibleLen = Math.min(token.text.length, safeCount - token.startIdx);
-        const visibleSlice = token.text.slice(0, visibleLen);
-
         if (token.isSpace) {
-          return <React.Fragment key={`sp_${tIdx}`}>{visibleSlice}</React.Fragment>;
+          return <React.Fragment key={`sp_${tIdx}`}>{token.text}</React.Fragment>;
         }
 
         const wordStyleClass = WORD_CLASS_MAP[token.style];
@@ -893,18 +655,15 @@ export const AnimatedDialogueText: React.FC<AnimatedDialogueTextProps> = ({
             key={`w_${tIdx}`}
             className={`inline-block whitespace-nowrap ${wordStyleClass}`}
           >
-            {Array.from(visibleSlice).map((ch, cIdx) => (
-              <span key={`${tIdx}_${cIdx}`} className={charAnimClass}>
-                {ch}
-              </span>
-            ))}
+            {token.text}
           </span>
         );
       })}
-      {quoteWrap && isComplete && <span className="b2b-quote-mark">”</span>}
+      {quoteWrap && <span className="b2b-quote-mark">”</span>}
     </span>
   );
-};
+});
+AnimatedDialogueText.displayName = 'AnimatedDialogueText';
 
 /**
  * Lightweight inline renderer for texts, messages, phone calls, voicemails, posts, and subtitles.

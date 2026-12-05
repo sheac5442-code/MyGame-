@@ -52,6 +52,7 @@ import {
   VenueActionScene,
   VenueId,
 } from '../types/game';
+import { getEnvironmentStageProfile } from '../utils/environmentStageProfile';
 import { AnimatedCastCharacter, StageSlot } from './AnimatedCastCharacter';
 import { AnimatedDialogueText, useHumanTypewriter } from './AnimatedDialogueText';
 import { LiveEnvironmentStage } from './LiveEnvironmentStage';
@@ -1441,87 +1442,107 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
                   isConfessionalView ? 'overflow-visible' : 'overflow-x-clip overflow-y-visible'
                 } transition-transform duration-500 ease-out will-change-transform ${modalCameraShotStyle}`}
               >
-                {isConfessionalView ? (
-                  <div className="relative z-10 h-full w-full max-w-[clamp(220px,46vw,380px)] flex items-end justify-center pointer-events-auto overflow-visible transition-all duration-300 origin-bottom scale-[1.04] brightness-110">
-                    <AnimatedCastCharacter
-                      characterId={speaker.id}
-                      stageSlot="solo"
-                      activeSpeakerSlot="solo"
-                      isFocusSpeaker={true}
-                      isActivelySpeakingAudio={false}
-                      mouthLevel={0}
-                      mouthViseme="rest"
-                      emotion={currentBeat?.emotion || 'confident'}
-                      gesture={currentBeat?.gesture || 'clapping_back'}
-                      activeOutfitId={relationships[normSpeakerId]?.activeOutfitId}
-                      seasonNumber={episode?.season || activeSeason}
-                      episode={episode}
-                      venueId={activeVenueId}
-                      beat={currentBeat}
-                      isConfessional={true}
-                      venueAccentHex={venueMeta.neonPrimary}
-                    />
-                  </div>
-                ) : (
-                  <div
-                    className={`w-full flex items-end justify-evenly overflow-visible ${
-                      sceneCast.length === 1
-                        ? 'h-full max-w-[clamp(220px,46vw,380px)] justify-center'
-                        : sceneCast.length === 2
-                          ? 'h-[min(100%,54dvh)] sm:h-full max-w-[clamp(320px,86vw,780px)] gap-2 sm:gap-8'
-                          : 'h-[min(100%,44dvh)] sm:h-[min(100%,56dvh)] md:h-full max-w-4xl gap-1 sm:gap-4'
-                    }`}
-                  >
-                    {sceneCast.map((cid, idx) => {
-                      const slot = slotList[idx] || 'center';
-                      const isCurrentSpeaker = normSpeakerId === cid;
-                      const isDirectListener = !isCurrentSpeaker && cid === targetCharacterId;
-                      const hasCastSpeaker = normSpeakerId !== 'narrator' && sceneCast.includes(normSpeakerId);
-                      return (
-                        <div
-                          key={cid}
-                          className={`h-full flex-1 min-w-0 flex items-end justify-center pointer-events-auto overflow-visible origin-bottom transition-all duration-300 ${
-                            isCurrentSpeaker
-                              ? 'scale-[1.04] brightness-110 z-20'
-                              : hasCastSpeaker
-                                ? 'brightness-[0.75] z-10'
-                                : 'brightness-95 z-10'
-                          }`}
-                        >
-                          <AnimatedCastCharacter
-                            characterId={cid}
-                            stageSlot={slot}
-                            activeSpeakerSlot={activeSpeakerSlot}
-                            targetSlot={isCurrentSpeaker ? targetSlot : activeSpeakerSlot}
-                            isFocusSpeaker={isCurrentSpeaker}
-                            isActivelySpeakingAudio={false}
-                            mouthLevel={0}
-                            mouthViseme="rest"
-                            emotion={isCurrentSpeaker && currentBeat ? currentBeat.emotion : 'confident'}
-                            speakerEmotion={currentBeat?.emotion}
-                            isDirectListener={isDirectListener}
-                            gesture={isCurrentSpeaker && currentBeat ? currentBeat.gesture : 'idle'}
-                            activeOutfitId={relationships[cid]?.activeOutfitId}
-                            seasonNumber={episode?.season || activeSeason}
-                            episode={episode}
-                            venueId={activeVenueId}
-                            beat={currentBeat}
-                            isConfessional={false}
-                            isFightScene={hitFlash}
-                            eliminated={false}
-                            venueAccentHex={venueMeta.neonPrimary}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                {(() => {
+                  const modalStageProfile = getEnvironmentStageProfile(
+                    activeVenueId,
+                    isConfessionalView ? 1 : sceneCast.length,
+                    isConfessionalView
+                  );
+                  if (isConfessionalView) {
+                    return (
+                      <div
+                        style={{
+                          transform: `translateY(${modalStageProfile.groundTranslateYPct}%) scale(${modalStageProfile.scale})`,
+                          transformOrigin: 'bottom center',
+                        }}
+                        className="relative z-10 h-full w-full max-w-[clamp(220px,46vw,380px)] flex items-end justify-center pointer-events-auto overflow-visible transition-all duration-300 origin-bottom brightness-110"
+                      >
+                        <AnimatedCastCharacter
+                          characterId={speaker.id}
+                          stageSlot="solo"
+                          activeSpeakerSlot="solo"
+                          isFocusSpeaker={true}
+                          isActivelySpeakingAudio={false}
+                          mouthLevel={0}
+                          mouthViseme="rest"
+                          emotion={currentBeat?.emotion || 'confident'}
+                          gesture={currentBeat?.gesture || 'clapping_back'}
+                          activeOutfitId={relationships[normSpeakerId]?.activeOutfitId}
+                          seasonNumber={episode?.season || activeSeason}
+                          episode={episode}
+                          venueId={activeVenueId}
+                          beat={currentBeat}
+                          isConfessional={true}
+                          venueAccentHex={venueMeta.neonPrimary}
+                        />
+                      </div>
+                    );
+                  }
+                  return (
+                    <div
+                      style={{
+                        transform: `translateY(${modalStageProfile.groundTranslateYPct}%) scale(${modalStageProfile.scale})`,
+                        transformOrigin: 'bottom center',
+                      }}
+                      className={`w-full flex items-end justify-evenly overflow-visible origin-bottom transition-transform duration-300 ${modalStageProfile.heightClass} ${
+                        sceneCast.length === 1
+                          ? 'max-w-[clamp(220px,46vw,380px)] justify-center'
+                          : sceneCast.length === 2
+                            ? 'max-w-[clamp(320px,84vw,760px)] gap-2 sm:gap-8'
+                            : 'max-w-[min(100%,840px)] gap-1 sm:gap-3'
+                      }`}
+                    >
+                      {sceneCast.map((cid, idx) => {
+                        const slot = slotList[idx] || 'center';
+                        const isCurrentSpeaker = normSpeakerId === cid;
+                        const isDirectListener = !isCurrentSpeaker && cid === targetCharacterId;
+                        const hasCastSpeaker = normSpeakerId !== 'narrator' && sceneCast.includes(normSpeakerId);
+                        return (
+                          <div
+                            key={cid}
+                            className={`h-full flex-1 min-w-0 flex items-end justify-center pointer-events-auto overflow-visible origin-bottom transition-all duration-300 ${
+                              isCurrentSpeaker
+                                ? 'scale-[1.04] brightness-110 z-20'
+                                : hasCastSpeaker
+                                  ? 'brightness-[0.75] z-10'
+                                  : 'brightness-95 z-10'
+                            }`}
+                          >
+                            <AnimatedCastCharacter
+                              characterId={cid}
+                              stageSlot={slot}
+                              activeSpeakerSlot={activeSpeakerSlot}
+                              targetSlot={isCurrentSpeaker ? targetSlot : activeSpeakerSlot}
+                              isFocusSpeaker={isCurrentSpeaker}
+                              isActivelySpeakingAudio={false}
+                              mouthLevel={0}
+                              mouthViseme="rest"
+                              emotion={isCurrentSpeaker && currentBeat ? currentBeat.emotion : 'confident'}
+                              speakerEmotion={currentBeat?.emotion}
+                              isDirectListener={isDirectListener}
+                              gesture={isCurrentSpeaker && currentBeat ? currentBeat.gesture : 'idle'}
+                              activeOutfitId={relationships[cid]?.activeOutfitId}
+                              seasonNumber={episode?.season || activeSeason}
+                              episode={episode}
+                              venueId={activeVenueId}
+                              beat={currentBeat}
+                              isConfessional={false}
+                              isFightScene={hitFlash}
+                              eliminated={false}
+                              venueAccentHex={venueMeta.neonPrimary}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Compact Frosted Ivory Reality-TV Dialogue & Controls Bar */}
               <div
                 onClick={handleModalDialogueTap}
-                className="b2b-dialogue-box relative z-50 pointer-events-auto cursor-pointer shrink-0 rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 mb-[env(safe-area-inset-bottom)] space-y-1.5 max-w-[900px] mx-auto w-full max-h-[30dvh] sm:max-h-[25dvh] overflow-y-auto"
+                className="b2b-dialogue-box relative z-50 pointer-events-auto cursor-pointer shrink-0 rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 mb-[env(safe-area-inset-bottom)] space-y-1.5 max-w-[900px] mx-auto w-full max-h-[33dvh] sm:max-h-[28dvh] overflow-y-auto"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[#D4AF37]/40">
                   <div className="flex items-center gap-1.5 min-w-0">
@@ -1554,7 +1575,7 @@ export const EpisodePlayerModal: React.FC<EpisodePlayerModalProps> = ({
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   {subtitlesEnabled ? (
-                    <p className="text-[clamp(12.5px,1.62dvh,15.5px)] leading-snug">
+                    <p className="text-[clamp(14.5px,1.88dvh,17.5px)] leading-relaxed">
                       <AnimatedDialogueText
                         text={formattedModalSubtitle}
                         typedChars={typedChars}

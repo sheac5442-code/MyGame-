@@ -10,7 +10,7 @@ import { normalizeLocalImagePath } from './localAssetLoader';
  * transparent cutout matting, floor-shadow stripping, and shoe-sole defringing automatically
  * regenerate cached sprites across Generation 1, Generation 2, Generation 3, and Generation 4.
  */
-export const CHARACTER_RIG_PIPELINE_VERSION = 'v11_carmen_new_sprite';
+export const CHARACTER_RIG_PIPELINE_VERSION = 'v12_clean_alpha_defringe';
 const SPRITE_CACHE_VERSION_STORAGE_KEY = 'b2b_sprite_cache_version';
 
 /**
@@ -3874,15 +3874,15 @@ async function buildRiggedAsset(
           removedEarPockets.push(innerPeel[k]);
         }
 
-        // Protect surviving metallic/dark/warm hoop rim pixels within 2px of punched pockets in Step 4
+        // Protect ONLY crisp 1px metallic/dark/warm hoop rim pixels bordering punched pockets (never 2px studio-grey halo air)
         for (let k = 0; k < removedEarPockets.length; k++) {
           const p = removedEarPockets[k];
           const px = p % origW;
           const py = (p / origW) | 0;
-          for (let dy = -2; dy <= 2; dy++) {
+          for (let dy = -1; dy <= 1; dy++) {
             const ny = py + dy;
             if (ny < 0 || ny >= origH) continue;
-            for (let dx = -2; dx <= 2; dx++) {
+            for (let dx = -1; dx <= 1; dx++) {
               const nx = px + dx;
               if (nx < 0 || nx >= origW) continue;
               const nb = ny * origW + nx;
@@ -3892,23 +3892,15 @@ async function buildRiggedAsset(
               const g = data[ni + 1];
               const b = data[ni + 2];
               const lum = (r + g + b) / 3;
+              const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
               const minD = Math.min(
                 Math.abs(r - rowBgR[ny]) + Math.abs(g - rowBgG[ny]) + Math.abs(b - rowBgB[ny]),
                 Math.abs(r - upperWallR) + Math.abs(g - upperWallG) + Math.abs(b - upperWallB),
                 Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB)
               );
-              const isProt = isProtectedForeground(
-                r,
-                g,
-                b,
-                rowBgR[ny],
-                rowBgG[ny],
-                rowBgB[ny],
-                minD,
-                nx,
-                ny
-              );
-              if (isProt || lum < 155 || minD >= 48) {
+              const isWarmMetallicOrDark =
+                lum < 142 || (chromaSpan >= 18 && r > b + 6 && minD >= 56);
+              if (isWarmMetallicOrDark && minD >= 58) {
                 earringRimMask[nb] = 1;
               }
             }
@@ -4279,10 +4271,11 @@ async function buildRiggedAsset(
     }
   }
 
-  // 4B. Global 2-Pass Near-White & Skin-Halo Edge Defringe + 1px Rim RGB Decontamination Pass:
-  // Strips semi-transparent white fringe pixels (R,G,B > 220 with partial alpha) and 1–2px light/peachy-white
-  // edge halos bordering transparency across bare shoulders, upper arms, faces, clothing, and black heels
-  // (e.g. Carmen, Tiana, Ty, Zena, Khalil, and all G1–G4 cast) without eating into interior white garments/sneakers.
+  // 4B. Global 2-Pass White / Cool-Grey Studio Halo & Skin-Fringe Edge Defringe + Smooth Anti-Aliased Rim Pass:
+  // Strips semi-transparent and 1–2px light/cool-grey/peachy-white studio fringe bordering transparency across
+  // hair, hoop earrings, bare shoulders, upper arms, faces, dark outfits, and shoes (Carmen, Roxy, Brielle, Khalil,
+  // and all G1–G4 cast) without eating into genuine interior white clothing/sneakers, then applies smooth
+  // coverage-based anti-aliasing + interior RGB decontamination so zero white halo or jagged stair-steps remain.
   {
     const stripMask = new Uint8Array(totalPx);
     const isVisibleAt = (px: number, py: number): boolean => {
@@ -4291,7 +4284,7 @@ async function buildRiggedAsset(
     };
     const isSolidOpaqueAt = (px: number, py: number): boolean => {
       if (px < 0 || px >= origW || py < 0 || py >= origH) return false;
-      return data[(py * origW + px) * 4 + 3] >= 235;
+      return data[(py * origW + px) * 4 + 3] >= 232;
     };
 
     for (let pass = 0; pass < 2; pass++) {
@@ -4300,15 +4293,16 @@ async function buildRiggedAsset(
         const br = rowBgR[y];
         const bg = rowBgG[y];
         const bb = rowBgB[y];
+        const rowBgLum = (br + bg + bb) / 3;
         for (let x = 0; x < origW; x++) {
           const pIdx = y * origW + x;
           const i = pIdx * 4;
           const a = data[i + 3];
           if (a < alphaFloor) continue;
 
-          const isSemiTransparent = a < 238;
+          const isSemiTransparent = a < 240;
 
-          // Count transparent or heavily feathered 8-neighbors to detect silhouette edges
+          // Count transparent 8-neighbors to detect silhouette edges
           let transparentNeighbors = 0;
           for (let dy = -1; dy <= 1; dy++) {
             for (let dx = -1; dx <= 1; dx++) {
@@ -4324,20 +4318,23 @@ async function buildRiggedAsset(
           const lum = (r + g + b) / 3;
           const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
 
-          // Immediately strip semi-transparent white fringe pixels (R, G, B > 220 with partial alpha)
-          if (isSemiTransparent && r > 220 && g > 220 && b > 220) {
+          // Immediately strip semi-transparent white / light-grey studio fringe pixels
+          if (
+            isSemiTransparent &&
+            ((r > 212 && g > 212 && b > 212) || (lum >= 184 && chromaSpan <= 24 && a < 210))
+          ) {
             stripMask[pIdx] = 1;
             continue;
           }
 
-          // Zap isolated 1px stray bright fringe specks floating on the edge
-          if (transparentNeighbors >= 6 && lum >= 158 && chromaSpan <= 36) {
+          // Zap isolated 1px stray bright/cool-grey fringe specks protruding on hair, earrings, or shoes
+          if (transparentNeighbors >= 6 && lum >= 132 && chromaSpan <= 36) {
             stripMask[pIdx] = 1;
             continue;
           }
 
           // Sample strictly interior opaque pixels within radius 3 to distinguish real white clothes/sneakers
-          // from skin tones (shoulders/arms/faces), dark heels, and colored clothing
+          // from skin tones (shoulders/arms/faces), dark hair/heels, hoop earrings, and colored clothing
           let darkIntLum = 255;
           let sumIntLum = 0;
           let sumIntChroma = 0;
@@ -4367,7 +4364,7 @@ async function buildRiggedAsset(
             }
           }
 
-          // Fallback to radius-1 visible neighbors for thin parts (e.g. narrow heels/straps)
+          // Fallback to radius-2 visible neighbors for thin parts (hoop earrings, hair strands, stiletto heels)
           if (intCount === 0) {
             for (let dy = -2; dy <= 2; dy++) {
               for (let dx = -2; dx <= 2; dx++) {
@@ -4393,59 +4390,76 @@ async function buildRiggedAsset(
           const avgIntLum = foundInt ? sumIntLum / intCount : 255;
           const avgIntChroma = foundInt ? sumIntChroma / intCount : 0;
           // True when the interior silhouette itself is genuinely white fabric/socks/sneakers
-          const isInteriorWhiteGarment = foundInt && avgIntLum >= 205 && avgIntChroma <= 20;
+          const isInteriorWhiteGarment = foundInt && avgIntLum >= 202 && avgIntChroma <= 20;
 
           const distRowBg = Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb);
           const distTopBg =
             Math.abs(r - topCenterR) + Math.abs(g - topCenterG) + Math.abs(b - topCenterB);
-          const distBg = Math.min(distRowBg, distTopBg);
+          const distUpperBg =
+            Math.abs(r - upperWallR) + Math.abs(g - upperWallG) + Math.abs(b - upperWallB);
+          const distBg = Math.min(distRowBg, distTopBg, distUpperBg);
 
-          const isNearWhiteRgb = r >= 234 && g >= 234 && b >= 234 && chromaSpan <= 18;
+          const isNearWhiteRgb = r >= 224 && g >= 224 && b >= 224 && chromaSpan <= 20;
+          // Cool/neutral studio-backdrop fringe (#C8CDD4–#EAECEF) blended onto hair, earrings, jackets, or shoes
+          const isCoolGreyStudioFringe =
+            lum >= 142 &&
+            lum <= Math.max(236, rowBgLum + 18) &&
+            chromaSpan <= 26 &&
+            r <= b + 8 &&
+            (distBg <= 95 || (foundInt && darkIntLum < 125 && lum - darkIntLum >= 36));
+          // Washed-out skin/shoulder/arm halo where warm skin blends with cool light-grey/white studio backdrop
           const isWarmSkinWhiteHalo =
-            r >= 218 &&
-            g >= 202 &&
-            b >= 186 &&
-            lum >= 204 &&
-            chromaSpan <= 56 &&
+            r >= 198 &&
+            g >= 178 &&
+            b >= 162 &&
+            lum >= 182 &&
+            chromaSpan <= 58 &&
             foundInt &&
-            avgIntLum < lum - 20;
-          const isHighWhiteFringe = lum >= 214 && chromaSpan <= 28;
-          const isPaleMatteHalo = lum >= 166 && chromaSpan <= 30;
+            avgIntLum < lum - 16 &&
+            (avgIntChroma > chromaSpan + 8 || lum >= 200);
+          const isHighWhiteFringe = lum >= 204 && chromaSpan <= 30;
+          const isPaleMatteHalo = lum >= 146 && chromaSpan <= 32;
+
+          // Keep thin metallic hoop earrings & stilettos intact while stripping their outer grey studio halo
+          const isHighContrastDarkFeature = lum < 96 && distBg >= 120;
 
           const shouldStrip =
-            // 1. Semi-transparent light/washed-out fringe bordering darker skin, clothing, or heels
+            !isHighContrastDarkFeature &&
+            (// 1. Semi-transparent light/washed-out fringe bordering darker skin, hair, clothing, or shoes
             (isSemiTransparent &&
               !isInteriorWhiteGarment &&
-              lum >= 186 &&
+              lum >= 164 &&
               foundInt &&
-              avgIntLum < lum - 16) ||
-            // 2. Warm peachy-white or bright off-white edge halo along bare shoulders, upper arms, and faces
-            (!isInteriorWhiteGarment && isWarmSkinWhiteHalo && (pass === 0 || avgIntLum < 182)) ||
-            // 3. Pure/near-white edge pixel hugging any non-white foreground (skin, dark clothing, hair, heels)
+              avgIntLum < lum - 14) ||
+            // 2. Cool/neutral grey studio backdrop fringe hugging dark hair, earrings, blazers, or shoes
+            (!isInteriorWhiteGarment &&
+              isCoolGreyStudioFringe &&
+              foundInt &&
+              (avgIntLum < lum - 18 || (pass === 0 && distBg <= 58 && transparentNeighbors >= 2))) ||
+            // 3. Warm peachy-white or washed-out edge halo along bare shoulders, upper arms, and faces
+            (!isInteriorWhiteGarment && isWarmSkinWhiteHalo && (pass === 0 || avgIntLum < 176)) ||
+            // 4. Pure/near-white edge pixel hugging any non-white foreground (skin, dark clothing, hair, heels)
             (!isInteriorWhiteGarment &&
               isNearWhiteRgb &&
-              ((foundInt && darkIntLum < 218) || (pass === 0 && distBg <= 42))) ||
-            // 4. Bright neutral/warm fringe touching darker interior foreground
+              ((foundInt && darkIntLum < 218) || (pass === 0 && distBg <= 54))) ||
+            // 5. Bright neutral/warm fringe touching darker interior foreground
             (!isInteriorWhiteGarment &&
               isHighWhiteFringe &&
               foundInt &&
-              darkIntLum < lum - 22 &&
-              (pass === 0 || darkIntLum < 170)) ||
-            // 5. Pale gray anti-aliased outline hugging black heels, black pants, dark hair, or shoes
+              darkIntLum < lum - 20 &&
+              (pass === 0 || darkIntLum < 172)) ||
+            // 6. Pale gray anti-aliased outline hugging black heels, black pants, dark hair, or shoes
             (!isInteriorWhiteGarment &&
               isPaleMatteHalo &&
               foundInt &&
               darkIntLum < 126 &&
-              lum - darkIntLum >= 42) ||
-            // 6. On genuine white garments/sneakers, ONLY strip 1px pure studio-backdrop seam on pass 0
+              lum - darkIntLum >= 36) ||
+            // 7. On genuine white garments/sneakers, ONLY strip 1px pure studio-backdrop seam on pass 0
             (isInteriorWhiteGarment &&
               pass === 0 &&
-              r >= 246 &&
-              g >= 246 &&
-              b >= 246 &&
-              chromaSpan <= 8 &&
-              distBg <= 22 &&
-              (isSemiTransparent || transparentNeighbors >= 3));
+              chromaSpan <= 10 &&
+              distBg <= 26 &&
+              (isSemiTransparent || transparentNeighbors >= 3)));
 
           if (shouldStrip) {
             stripMask[pIdx] = 1;
@@ -4464,9 +4478,11 @@ async function buildRiggedAsset(
       }
     }
 
-    // Pass 3: Universal 1px Silhouette Rim RGB Color Decontamination & Inward Feather
-    // Pulls residual bright/washed-out anti-aliased edge pixels (on BOTH skin tones and clothing/shoes)
-    // cleanly toward the interior foreground color so zero white outline glows on dark scenes.
+    // Pass 3: Universal 2-Ring Silhouette RGB Color Decontamination + Smooth Coverage Anti-Aliasing
+    // (a) Pulls 1st- and 2nd-ring bright/grey-contaminated edge pixels cleanly toward interior foreground RGB
+    //     on BOTH thick shapes (shoulders, hair, clothes, shoes) AND thin details (hoop earrings, hair strands).
+    // (b) Applies smooth neighbor-coverage alpha feathering along the outer 1px silhouette so hard stair-steps
+    //     become silky anti-aliased edges against dark mansion/rooftop/studio backgrounds.
     const rimAdjustR = new Uint8Array(totalPx);
     const rimAdjustG = new Uint8Array(totalPx);
     const rimAdjustB = new Uint8Array(totalPx);
@@ -4474,23 +4490,45 @@ async function buildRiggedAsset(
     const rimAdjustFlag = new Uint8Array(totalPx);
 
     for (let y = 0; y < origH; y++) {
+      const br = rowBgR[y];
+      const bg = rowBgG[y];
+      const bb = rowBgB[y];
       for (let x = 0; x < origW; x++) {
         const pIdx = y * origW + x;
         const i = pIdx * 4;
         const a = data[i + 3];
         if (a < alphaFloor) continue;
 
-        const touchesTrans =
-          !isVisibleAt(x - 1, y) ||
-          !isVisibleAt(x + 1, y) ||
-          !isVisibleAt(x, y - 1) ||
-          !isVisibleAt(x, y + 1);
-        if (!touchesTrans && a >= 238) continue;
+        let cardTrans = 0;
+        if (!isVisibleAt(x - 1, y)) cardTrans++;
+        if (!isVisibleAt(x + 1, y)) cardTrans++;
+        if (!isVisibleAt(x, y - 1)) cardTrans++;
+        if (!isVisibleAt(x, y + 1)) cardTrans++;
+
+        let diagTrans = 0;
+        if (!isVisibleAt(x - 1, y - 1)) diagTrans++;
+        if (!isVisibleAt(x + 1, y - 1)) diagTrans++;
+        if (!isVisibleAt(x - 1, y + 1)) diagTrans++;
+        if (!isVisibleAt(x + 1, y + 1)) diagTrans++;
+
+        const isOuterRim = cardTrans > 0 || diagTrans > 0;
+
+        // Also detect 2nd-ring pixels sitting 1px inside the outer rim for gentle RGB decontamination
+        let isSecondRing = false;
+        if (!isOuterRim && a >= 238) {
+          isSecondRing =
+            !isVisibleAt(x - 2, y) ||
+            !isVisibleAt(x + 2, y) ||
+            !isVisibleAt(x, y - 2) ||
+            !isVisibleAt(x, y + 2);
+        }
+        if (!isOuterRim && !isSecondRing && a >= 238) continue;
 
         const r = data[i];
         const g = data[i + 1];
         const b = data[i + 2];
         const lum = (r + g + b) / 3;
+        const chromaSpan = Math.max(r, g, b) - Math.min(r, g, b);
 
         // Average strictly interior opaque color within radius 3 (keeps skin tones natural and warm!)
         let sr = 0;
@@ -4531,24 +4569,106 @@ async function buildRiggedAsset(
           }
         }
 
-        if (sc === 0) continue;
-        const intR = sr / sc;
-        const intG = sg / sc;
-        const intB = sb / sc;
-        const intLum = (intR + intG + intB) / 3;
-        const intChroma = Math.max(intR, intG, intB) - Math.min(intR, intG, intB);
-        const isInteriorWhiteGarment = intLum >= 205 && intChroma <= 20;
+        // Fallback for thin details (hoop earrings, thin hair strands, stiletto heels): sample visible neighbors
+        if (sc === 0) {
+          for (let dy = -2; dy <= 2; dy++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = x + dx;
+              const ny = y + dy;
+              if (!isVisibleAt(nx, ny)) continue;
+              const ni = (ny * origW + nx) * 4;
+              const nr = data[ni];
+              const ng = data[ni + 1];
+              const nb = data[ni + 2];
+              const nLum = (nr + ng + nb) / 3;
+              if (nLum < lum) {
+                sr += nr;
+                sg += ng;
+                sb += nb;
+                sc++;
+                if (nLum < darkestLum) {
+                  darkestLum = nLum;
+                  darkR = nr;
+                  darkG = ng;
+                  darkB = nb;
+                }
+              }
+            }
+          }
+        }
 
-        if (!isInteriorWhiteGarment && lum - intLum >= 12) {
-          const targetR = lum - darkestLum >= 48 ? (intR * 0.55 + darkR * 0.45) : intR;
-          const targetG = lum - darkestLum >= 48 ? (intG * 0.55 + darkG * 0.45) : intG;
-          const targetB = lum - darkestLum >= 48 ? (intB * 0.55 + darkB * 0.45) : intB;
-          const pull = lum - intLum >= 36 ? 0.94 : 0.84;
-          rimAdjustR[pIdx] = Math.round(r + (targetR - r) * pull);
-          rimAdjustG[pIdx] = Math.round(g + (targetG - g) * pull);
-          rimAdjustB[pIdx] = Math.round(b + (targetB - b) * pull);
-          rimAdjustA[pIdx] =
-            lum - intLum >= 58 ? 0 : lum - intLum >= 34 ? Math.round(a * 0.72) : a;
+        let outR = r;
+        let outG = g;
+        let outB = b;
+        let outA = a;
+        let modified = false;
+
+        if (sc > 0) {
+          const intR = sr / sc;
+          const intG = sg / sc;
+          const intB = sb / sc;
+          const intLum = (intR + intG + intB) / 3;
+          const intChroma = Math.max(intR, intG, intB) - Math.min(intR, intG, intB);
+          const isInteriorWhiteGarment = intLum >= 202 && intChroma <= 20;
+          const distBg =
+            Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb);
+
+          // Decontaminate bright or studio-grey washed-out edge RGB on outer rim and 2nd ring
+          const lumDelta = lum - intLum;
+          const isHaloContaminated =
+            !isInteriorWhiteGarment &&
+            (lumDelta >= (isSecondRing ? 18 : 6) ||
+              (isOuterRim && chromaSpan + 10 < intChroma && lum > intLum + 2) ||
+              (isOuterRim && distBg <= 88 && lum > intLum + 3));
+
+          if (isHaloContaminated) {
+            const targetR = lum - darkestLum >= 36 ? intR * 0.5 + darkR * 0.5 : intR;
+            const targetG = lum - darkestLum >= 36 ? intG * 0.5 + darkG * 0.5 : intG;
+            const targetB = lum - darkestLum >= 36 ? intB * 0.5 + darkB * 0.5 : intB;
+            const pull = isSecondRing
+              ? lumDelta >= 32
+                ? 0.65
+                : 0.42
+              : lumDelta >= 28
+                ? 0.96
+                : 0.88;
+            outR = Math.round(r + (targetR - r) * pull);
+            outG = Math.round(g + (targetG - g) * pull);
+            outB = Math.round(b + (targetB - b) * pull);
+            if (isOuterRim) {
+              if (lumDelta >= 54) {
+                outA = 0;
+              } else if (lumDelta >= 26) {
+                outA = Math.min(outA, Math.round(a * 0.62));
+              }
+            }
+            modified = true;
+          }
+        }
+
+        // Smooth anti-aliased edge feathering on the outer 1px silhouette so cutouts never look jagged
+        if (isOuterRim && outA >= alphaFloor) {
+          const weightedBgExposure = cardTrans * 2 + diagTrans; // 1..12
+          const targetEdgeAlpha =
+            weightedBgExposure >= 9
+              ? Math.round(outA * 0.44)
+              : weightedBgExposure >= 6
+                ? Math.round(outA * 0.68)
+                : weightedBgExposure >= 3
+                  ? Math.round(outA * 0.84)
+                  : Math.round(outA * 0.93);
+          if (targetEdgeAlpha < outA) {
+            outA = targetEdgeAlpha;
+            modified = true;
+          }
+        }
+
+        if (modified) {
+          rimAdjustR[pIdx] = outR;
+          rimAdjustG[pIdx] = outG;
+          rimAdjustB[pIdx] = outB;
+          rimAdjustA[pIdx] = outA;
           rimAdjustFlag[pIdx] = 1;
         }
       }

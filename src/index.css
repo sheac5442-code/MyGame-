@@ -1,6 +1,20 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Global readability typography scale (+1.5px & generous line-height across menus, bios, stats, dialogue, and buttons) */
+@theme {
+  --text-xs: 0.84375rem;
+  --text-xs--line-height: 1.48;
+  --text-sm: 0.96875rem;
+  --text-sm--line-height: 1.54;
+  --text-base: 1.09375rem;
+  --text-base--line-height: 1.58;
+  --text-lg: 1.21875rem;
+  --text-lg--line-height: 1.48;
+  --text-xl: 1.34375rem;
+  --text-xl--line-height: 1.42;
+}
+
 @layer base {
   :root {
     --font-display: 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -27,6 +41,8 @@
 
   body {
     font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.54;
     background-color: #0b0714;
     color: #f8f5fb;
     touch-action: manipulation;
@@ -584,9 +600,42 @@
 }
 
 .b2b-dialogue-text {
+  font-size: 1.14em;
   font-weight: 900;
-  letter-spacing: 0.012em;
+  letter-spacing: 0.016em;
+  line-height: 1.56;
+}
+
+/* Gentle readability floor for small utility labels (relationship stats, menus, badges, buttons) without clipping */
+.text-\[9px\] {
+  font-size: 10.5px;
+  line-height: 1.38;
+}
+.text-\[9\.5px\] {
+  font-size: 11px;
+  line-height: 1.38;
+}
+.text-\[10px\] {
+  font-size: 11.5px;
+  line-height: 1.42;
+}
+.text-\[10\.5px\] {
+  font-size: 12px;
   line-height: 1.44;
+}
+.text-\[11px\] {
+  font-size: 12.5px;
+  line-height: 1.46;
+}
+@media (min-width: 640px) {
+  .sm\:text-\[10px\] {
+    font-size: 11.5px;
+    line-height: 1.42;
+  }
+  .sm\:text-\[11px\] {
+    font-size: 12.5px;
+    line-height: 1.46;
+  }
 }
 
 .b2b-type-char {

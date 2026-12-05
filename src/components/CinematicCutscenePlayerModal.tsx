@@ -663,6 +663,7 @@ export const CinematicCutscenePlayerModal: React.FC<CinematicCutscenePlayerModal
       left: `${leftPct + initialShiftX}%`,
       bottom: `${baseBottomPct}%`,
       transform: `translateX(-50%) scale(${initialScale})`,
+      transformOrigin: 'bottom center',
       zIndex: currentBeat?.speakerKey === actor.speakerKey ? 28 : 22,
     };
   };

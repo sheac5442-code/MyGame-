@@ -1133,24 +1133,24 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
       const leftShoeX = originX + rigAsset.joints.leftFootX;
       const rightShoeX = originX + rigAsset.joints.rightFootX;
 
-      // 1. Grounding Shadow (Standing Floor & Dual-Shoe Shadows)
-      const shadowRadX = Math.max(logicalH * 0.098, rigAsset.joints.footSpreadWidth * 0.76);
-      const shadowRadY = Math.max(6.5, logicalH * 0.0155);
+      // 1. Subtle Grounding Drop-Shadow (Soft Ambient Floor Pool + Tight Dual-Shoe Contact Patches)
+      const shadowRadX = Math.max(logicalH * 0.104, rigAsset.joints.footSpreadWidth * 0.84);
+      const shadowRadY = Math.max(7.2, logicalH * 0.017);
 
       const shadowGrad = ctx.createRadialGradient(
-        footGroundX + sm.hipShiftX * 0.18,
-        footGroundY,
-        shadowRadY * 0.16,
-        footGroundX + sm.hipShiftX * 0.18,
-        footGroundY,
+        footGroundX + sm.hipShiftX * 0.14,
+        footGroundY + 1,
+        shadowRadY * 0.15,
+        footGroundX + sm.hipShiftX * 0.14,
+        footGroundY + 1,
         shadowRadX
       );
-      shadowGrad.addColorStop(0, 'rgba(3, 1, 8, 0.86)');
-      shadowGrad.addColorStop(0.55, 'rgba(6, 4, 14, 0.48)');
+      shadowGrad.addColorStop(0, 'rgba(4, 2, 10, 0.62)');
+      shadowGrad.addColorStop(0.52, 'rgba(6, 4, 14, 0.32)');
       shadowGrad.addColorStop(1, 'rgba(6, 4, 14, 0)');
 
       ctx.save();
-      ctx.translate(footGroundX + sm.hipShiftX * 0.18, footGroundY);
+      ctx.translate(footGroundX + sm.hipShiftX * 0.14, footGroundY + 1);
       ctx.scale(1, shadowRadY / Math.max(1, shadowRadX));
       ctx.beginPath();
       ctx.arc(0, 0, shadowRadX, 0, Math.PI * 2);
@@ -1160,11 +1160,11 @@ export const AnimatedCastCharacter: React.FC<AnimatedCastCharacterProps> = ({
 
       // Tight soft dark sole-to-floor contact patches directly beneath BOTH left & right shoes
       const drawSoleContactShadow = (sx: number) => {
-        const soleRx = Math.max(logicalH * 0.03, rigAsset.joints.footSpreadWidth * 0.27);
-        const soleRy = Math.max(4.2, logicalH * 0.0088);
+        const soleRx = Math.max(logicalH * 0.032, rigAsset.joints.footSpreadWidth * 0.28);
+        const soleRy = Math.max(4.4, logicalH * 0.0092);
         const soleGrad = ctx.createRadialGradient(sx, footGroundY, 1, sx, footGroundY, soleRx);
-        soleGrad.addColorStop(0, 'rgba(2, 1, 6, 0.96)');
-        soleGrad.addColorStop(0.54, 'rgba(5, 3, 12, 0.66)');
+        soleGrad.addColorStop(0, 'rgba(2, 1, 6, 0.84)');
+        soleGrad.addColorStop(0.55, 'rgba(5, 3, 12, 0.46)');
         soleGrad.addColorStop(1, 'rgba(5, 3, 12, 0)');
         ctx.save();
         ctx.translate(sx, footGroundY);
